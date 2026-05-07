@@ -1,0 +1,33 @@
+{
+  "name": "lumen-grove",
+  "version-string": "0.1.0",
+  "dependencies": [
+    "vulkan",
+    "glfw3",
+    "volk",
+    "vk-bootstrap",
+    "vulkan-memory-allocator",
+    "glm",
+    {
+      "name": "imgui",
+      "features": [
+        "glfw-binding",
+        "vulkan-binding",
+        "docking-experimental"
+      ]
+    },
+    "fastgltf",
+    "meshoptimizer",
+    "stb",
+    {
+      "name": "ktx",
+      "features": [
+        "vulkan",
+        "tools"
+      ]
+    },
+    "spdlog",
+    "catch2",
+    "nlohmann-json"
+  ]
+}
