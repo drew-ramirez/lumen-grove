@@ -4,6 +4,7 @@
 #include "core/Logger.hpp"
 #include "platform/Window.hpp"
 #include "vk/Device.hpp"
+#include "vk/Swapchain.hpp"
 #include "vk/VulkanContext.hpp"
 
 #include <charconv>
@@ -84,6 +85,16 @@ int Application::run()
     }};
     vk::VulkanContext context{window, config_.validation_enabled};
     vk::Device device{context};
+    while (window.is_minimized() && !window.should_close()) {
+        window.wait_events();
+    }
+    if (window.should_close()) {
+        device.wait_idle();
+        log().info("Lumen Grove shutdown after 0 processed frame(s)");
+        return 0;
+    }
+
+    vk::Swapchain swapchain{device, context, window.framebuffer_extent()};
     FrameTimer timer{};
 
     std::uint32_t processed_frames = 0;
@@ -102,6 +113,10 @@ int Application::run()
             device.wait_idle();
             window.wait_events();
             continue;
+        }
+        if (window.consume_framebuffer_resized()) {
+            device.wait_idle();
+            swapchain.recreate(window.framebuffer_extent());
         }
 
         ++processed_frames;
