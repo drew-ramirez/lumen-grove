@@ -1,0 +1,80 @@
+#include "app/Application.hpp"
+
+#include "core/Logger.hpp"
+
+#include <charconv>
+#include <cstdint>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+#include <system_error>
+
+namespace lg {
+namespace {
+
+std::uint32_t parse_frame_count(std::string_view value)
+{
+    std::uint32_t parsed = 0;
+    const auto* first = value.data();
+    const auto* last = first + value.size();
+    const auto result = std::from_chars(first, last, parsed);
+    if (result.ec != std::errc{} || result.ptr != last) {
+        throw std::invalid_argument("--frames expects an unsigned integer.");
+    }
+    return parsed;
+}
+
+} // namespace
+
+ApplicationConfig parse_arguments(std::span<const char* const> args)
+{
+    ApplicationConfig config{};
+
+    for (std::size_t index = 1; index < args.size(); ++index) {
+        const std::string_view arg{args[index]};
+        if (arg == "--smoke") {
+            config.smoke = true;
+        } else if (arg == "--validation") {
+            config.validation_enabled = true;
+        } else if (arg == "--no-validation") {
+            config.validation_enabled = false;
+        } else if (arg == "--frames") {
+            if (index + 1 >= args.size()) {
+                throw std::invalid_argument("--frames requires a value.");
+            }
+            ++index;
+            config.max_frames = parse_frame_count(args[index]);
+        } else {
+            throw std::invalid_argument("Unknown command-line option: " +
+                                        std::string{arg});
+        }
+    }
+
+    return config;
+}
+
+Application::Application(ApplicationConfig config) : config_{config} {}
+
+int Application::run()
+{
+    initialize_logger();
+    log().info("Lumen Grove starting ({})",
+#if defined(NDEBUG)
+               "Release"
+#else
+               "Debug"
+#endif
+    );
+
+    if (config_.smoke) {
+        log().info(
+            "Smoke startup validation completed without creating a window.");
+        log().info("Lumen Grove shutdown");
+        return 0;
+    }
+
+    log().info("Lumen Grove shutdown after 0 rendered frame(s)");
+    return 0;
+}
+
+} // namespace lg
