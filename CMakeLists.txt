@@ -26,8 +26,11 @@ set(LUMEN_GROVE_CORE_SOURCES
     src/core/Logger.cpp
     src/platform/Window.cpp
     src/render/Camera.cpp
+    src/render/Renderer.cpp
+    src/vk/Commands.cpp
     src/vk/Device.cpp
     src/vk/Swapchain.cpp
+    src/vk/Sync.cpp
     src/vk/VulkanContext.cpp)
 
 set(LUMEN_GROVE_CORE_HEADERS
@@ -38,8 +41,12 @@ set(LUMEN_GROVE_CORE_HEADERS
     src/core/Math.hpp
     src/platform/Window.hpp
     src/render/Camera.hpp
+    src/render/Renderer.hpp
+    src/vk/Commands.hpp
     src/vk/Device.hpp
+    src/vk/FrameContext.hpp
     src/vk/Swapchain.hpp
+    src/vk/Sync.hpp
     src/vk/VulkanContext.hpp)
 
 add_library(lumen_grove_core STATIC

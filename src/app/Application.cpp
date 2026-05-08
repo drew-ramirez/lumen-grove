@@ -3,9 +3,7 @@
 #include "app/Time.hpp"
 #include "core/Logger.hpp"
 #include "platform/Window.hpp"
-#include "vk/Device.hpp"
-#include "vk/Swapchain.hpp"
-#include "vk/VulkanContext.hpp"
+#include "render/Renderer.hpp"
 
 #include <charconv>
 #include <cstdint>
@@ -83,18 +81,15 @@ int Application::run()
         .height = config_.height,
         .title = std::string{config_.title},
     }};
-    vk::VulkanContext context{window, config_.validation_enabled};
-    vk::Device device{context};
     while (window.is_minimized() && !window.should_close()) {
         window.wait_events();
     }
     if (window.should_close()) {
-        device.wait_idle();
         log().info("Lumen Grove shutdown after 0 processed frame(s)");
         return 0;
     }
 
-    vk::Swapchain swapchain{device, context, window.framebuffer_extent()};
+    Renderer renderer{window, config_.validation_enabled};
     FrameTimer timer{};
 
     std::uint32_t processed_frames = 0;
@@ -110,19 +105,16 @@ int Application::run()
 
         timer.tick();
         if (window.is_minimized()) {
-            device.wait_idle();
+            renderer.wait_idle();
             window.wait_events();
             continue;
         }
-        if (window.consume_framebuffer_resized()) {
-            device.wait_idle();
-            swapchain.recreate(window.framebuffer_extent());
-        }
+        renderer.handle_window_resize();
 
         ++processed_frames;
     }
 
-    device.wait_idle();
+    renderer.wait_idle();
     log().info("Lumen Grove shutdown after {} processed frame(s)",
                processed_frames);
     return 0;
