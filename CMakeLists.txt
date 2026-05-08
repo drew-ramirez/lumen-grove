@@ -136,6 +136,8 @@ add_dependencies(lumen_grove compile_shaders)
 
 add_executable(lumen_grove_tests
     tests/app/ApplicationTests.cpp
+    tests/app/InputTests.cpp
+    tests/app/TimeTests.cpp
     tests/math/CameraTests.cpp)
 target_link_libraries(lumen_grove_tests
     PRIVATE
@@ -153,6 +155,8 @@ set(LUMEN_GROVE_FORMAT_FILES
     ${LUMEN_GROVE_CORE_HEADERS}
     src/main.cpp
     tests/app/ApplicationTests.cpp
+    tests/app/InputTests.cpp
+    tests/app/TimeTests.cpp
     tests/math/CameraTests.cpp)
 
 if(WIN32)
