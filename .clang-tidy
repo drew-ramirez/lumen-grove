@@ -34,8 +34,6 @@ Checks: >
   -readability-math-missing-parentheses,
   -readability-suspicious-call-argument
 WarningsAsErrors: ''
-ExtraArgs:
-  - -Wno-everything
 HeaderFilterRegex: '.*[\\/](src|include)[\\/].*|^(src|include)[\\/].*'
 SystemHeaders: false
 HeaderFileExtensions:

@@ -75,7 +75,7 @@ target_compile_definitions(lumen_grove_core
         GLFW_INCLUDE_NONE
         GLM_FORCE_DEPTH_ZERO_TO_ONE
         GLM_FORCE_RADIANS
-        LG_SHADER_DIR="${CMAKE_BINARY_DIR}/shaders")
+        LG_SHADER_DIR=\"${CMAKE_BINARY_DIR}/shaders\")
 
 target_link_libraries(lumen_grove_core
     PUBLIC

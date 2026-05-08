@@ -37,8 +37,8 @@ Renderer::Renderer(Window& window, bool enable_validation)
 Renderer::~Renderer()
 {
     wait_idle();
-    destroy_swapchain_sync();
     destroy_frame_contexts();
+    destroy_swapchain_sync();
 }
 
 bool Renderer::draw_frame(double elapsed_seconds)
