@@ -11,10 +11,13 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
+find_package(Vulkan REQUIRED)
 find_package(Catch2 CONFIG REQUIRED)
 find_package(glfw3 CONFIG REQUIRED)
 find_package(glm CONFIG REQUIRED)
 find_package(spdlog CONFIG REQUIRED)
+find_package(vk-bootstrap CONFIG REQUIRED)
+find_package(volk CONFIG REQUIRED)
 
 set(LUMEN_GROVE_CORE_SOURCES
     src/app/Application.cpp
@@ -22,7 +25,8 @@ set(LUMEN_GROVE_CORE_SOURCES
     src/app/Time.cpp
     src/core/Logger.cpp
     src/platform/Window.cpp
-    src/render/Camera.cpp)
+    src/render/Camera.cpp
+    src/vk/VulkanContext.cpp)
 
 set(LUMEN_GROVE_CORE_HEADERS
     src/app/Application.hpp
@@ -31,7 +35,8 @@ set(LUMEN_GROVE_CORE_HEADERS
     src/core/Logger.hpp
     src/core/Math.hpp
     src/platform/Window.hpp
-    src/render/Camera.hpp)
+    src/render/Camera.hpp
+    src/vk/VulkanContext.hpp)
 
 add_library(lumen_grove_core STATIC
     ${LUMEN_GROVE_CORE_SOURCES}
@@ -52,7 +57,10 @@ target_link_libraries(lumen_grove_core
     PUBLIC
         glfw
         glm::glm
-        spdlog::spdlog)
+        spdlog::spdlog
+        vk-bootstrap::vk-bootstrap
+        volk::volk
+        Vulkan::Vulkan)
 
 if(MSVC)
     target_compile_options(lumen_grove_core PRIVATE /W4 /permissive-)

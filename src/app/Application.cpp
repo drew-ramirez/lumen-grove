@@ -3,6 +3,7 @@
 #include "app/Time.hpp"
 #include "core/Logger.hpp"
 #include "platform/Window.hpp"
+#include "vk/VulkanContext.hpp"
 
 #include <charconv>
 #include <cstdint>
@@ -80,6 +81,7 @@ int Application::run()
         .height = config_.height,
         .title = std::string{config_.title},
     }};
+    vk::VulkanContext context{window, config_.validation_enabled};
     FrameTimer timer{};
 
     std::uint32_t processed_frames = 0;
