@@ -18,7 +18,9 @@
         "CMAKE_CXX_COMPILER": "clang-cl",
         "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
         "CMAKE_TOOLCHAIN_FILE": "$env{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake",
-        "LUMEN_GROVE_ENABLE_CLANG_TIDY": "OFF"
+        "LUMEN_GROVE_ENABLE_CLANG_TIDY": "OFF",
+        "VCPKG_APPLOCAL_DEPS": "OFF",
+        "X_VCPKG_APPLOCAL_DEPS_INSTALL": "OFF"
       },
       "condition": {
         "type": "equals",

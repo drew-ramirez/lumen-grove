@@ -1,0 +1,38 @@
+#pragma once
+
+#include <cstdint>
+#include <optional>
+#include <span>
+#include <string_view>
+
+namespace lg {
+
+struct ApplicationConfig {
+    std::uint32_t width{1280};
+    std::uint32_t height{720};
+    std::string_view title{"Lumen Grove"};
+    bool smoke{false};
+    bool validation_enabled{
+#if defined(NDEBUG)
+        false
+#else
+        true
+#endif
+    };
+    std::optional<std::uint32_t> max_frames{};
+};
+
+[[nodiscard]] ApplicationConfig
+parse_arguments(std::span<const char* const> args);
+
+class Application {
+  public:
+    explicit Application(ApplicationConfig config);
+
+    [[nodiscard]] int run();
+
+  private:
+    ApplicationConfig config_;
+};
+
+} // namespace lg

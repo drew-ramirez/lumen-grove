@@ -11,21 +11,153 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-file(GLOB_RECURSE LUMEN_GROVE_FORMAT_FILES CONFIGURE_DEPENDS
-     "${CMAKE_SOURCE_DIR}/include/*.h"
-     "${CMAKE_SOURCE_DIR}/include/*.hpp"
-     "${CMAKE_SOURCE_DIR}/src/*.c"
-     "${CMAKE_SOURCE_DIR}/src/*.cc"
-     "${CMAKE_SOURCE_DIR}/src/*.cpp"
-     "${CMAKE_SOURCE_DIR}/src/*.cxx"
-     "${CMAKE_SOURCE_DIR}/src/*.h"
-     "${CMAKE_SOURCE_DIR}/src/*.hpp"
-     "${CMAKE_SOURCE_DIR}/tests/*.c"
-     "${CMAKE_SOURCE_DIR}/tests/*.cc"
-     "${CMAKE_SOURCE_DIR}/tests/*.cpp"
-     "${CMAKE_SOURCE_DIR}/tests/*.cxx"
-     "${CMAKE_SOURCE_DIR}/tests/*.h"
-     "${CMAKE_SOURCE_DIR}/tests/*.hpp")
+find_package(Vulkan REQUIRED)
+find_package(Catch2 CONFIG REQUIRED)
+find_package(glfw3 CONFIG REQUIRED)
+find_package(glm CONFIG REQUIRED)
+find_package(spdlog CONFIG REQUIRED)
+find_package(vk-bootstrap CONFIG REQUIRED)
+find_package(volk CONFIG REQUIRED)
+
+set(LUMEN_GROVE_CORE_SOURCES
+    src/app/Application.cpp
+    src/app/Input.cpp
+    src/app/Time.cpp
+    src/core/Logger.cpp
+    src/passes/ClearPass.cpp
+    src/passes/TrianglePass.cpp
+    src/platform/Window.cpp
+    src/render/Camera.cpp
+    src/render/Renderer.cpp
+    src/vk/Commands.cpp
+    src/vk/DebugUtils.cpp
+    src/vk/Device.cpp
+    src/vk/Image.cpp
+    src/vk/Pipeline.cpp
+    src/vk/ShaderModule.cpp
+    src/vk/Swapchain.cpp
+    src/vk/Sync.cpp
+    src/vk/VulkanContext.cpp)
+
+set(LUMEN_GROVE_CORE_HEADERS
+    src/app/Application.hpp
+    src/app/Input.hpp
+    src/app/Time.hpp
+    src/core/Logger.hpp
+    src/core/Math.hpp
+    src/passes/ClearPass.hpp
+    src/passes/TrianglePass.hpp
+    src/platform/Window.hpp
+    src/render/Camera.hpp
+    src/render/Renderer.hpp
+    src/vk/Commands.hpp
+    src/vk/DebugUtils.hpp
+    src/vk/Device.hpp
+    src/vk/FrameContext.hpp
+    src/vk/Image.hpp
+    src/vk/Pipeline.hpp
+    src/vk/ShaderModule.hpp
+    src/vk/Swapchain.hpp
+    src/vk/Sync.hpp
+    src/vk/VulkanContext.hpp)
+
+add_library(lumen_grove_core STATIC
+    ${LUMEN_GROVE_CORE_SOURCES}
+    ${LUMEN_GROVE_CORE_HEADERS})
+add_library(lumen_grove::core ALIAS lumen_grove_core)
+
+target_include_directories(lumen_grove_core
+    PUBLIC
+        ${CMAKE_CURRENT_SOURCE_DIR}/src)
+
+target_compile_definitions(lumen_grove_core
+    PUBLIC
+        GLFW_INCLUDE_NONE
+        GLM_FORCE_DEPTH_ZERO_TO_ONE
+        GLM_FORCE_RADIANS
+        LG_SHADER_DIR=\"${CMAKE_BINARY_DIR}/shaders\")
+
+target_link_libraries(lumen_grove_core
+    PUBLIC
+        glfw
+        glm::glm
+        spdlog::spdlog
+        vk-bootstrap::vk-bootstrap
+        volk::volk
+        Vulkan::Vulkan)
+
+if(MSVC)
+    target_compile_options(lumen_grove_core PRIVATE /W4 /permissive-)
+else()
+    target_compile_options(lumen_grove_core PRIVATE -Wall -Wextra -Wpedantic)
+endif()
+
+add_executable(lumen_grove src/main.cpp)
+target_link_libraries(lumen_grove PRIVATE lumen_grove::core)
+
+set(LUMEN_GROVE_SHADERS
+    ${CMAKE_SOURCE_DIR}/shaders/raster/triangle.frag
+    ${CMAKE_SOURCE_DIR}/shaders/raster/triangle.vert)
+
+find_program(GLSLC_EXE
+    NAMES glslc glslc.exe
+    HINTS "$ENV{VULKAN_SDK}/Bin")
+
+set(LUMEN_GROVE_SPIRV_OUTPUTS)
+foreach(shader ${LUMEN_GROVE_SHADERS})
+    file(RELATIVE_PATH shader_rel ${CMAKE_SOURCE_DIR}/shaders ${shader})
+    set(shader_output ${CMAKE_BINARY_DIR}/shaders/${shader_rel}.spv)
+    get_filename_component(shader_output_dir ${shader_output} DIRECTORY)
+
+    if(GLSLC_EXE)
+        add_custom_command(
+            OUTPUT ${shader_output}
+            COMMAND ${CMAKE_COMMAND} -E make_directory ${shader_output_dir}
+            COMMAND ${GLSLC_EXE} --target-env=vulkan1.3 ${shader}
+                    -o ${shader_output}
+            DEPENDS ${shader}
+            COMMENT "Compiling GLSL shader ${shader_rel}"
+            VERBATIM)
+    else()
+        add_custom_command(
+            OUTPUT ${shader_output}
+            COMMAND ${CMAKE_COMMAND} -E echo
+                    "glslc was not found while compiling ${shader_rel}."
+            COMMAND ${CMAKE_COMMAND} -E false
+            DEPENDS ${shader}
+            VERBATIM)
+    endif()
+
+    list(APPEND LUMEN_GROVE_SPIRV_OUTPUTS ${shader_output})
+endforeach()
+
+add_custom_target(compile_shaders DEPENDS ${LUMEN_GROVE_SPIRV_OUTPUTS})
+add_dependencies(lumen_grove compile_shaders)
+
+add_executable(lumen_grove_tests
+    tests/app/ApplicationTests.cpp
+    tests/app/InputTests.cpp
+    tests/app/TimeTests.cpp
+    tests/math/CameraTests.cpp)
+target_link_libraries(lumen_grove_tests
+    PRIVATE
+        Catch2::Catch2WithMain
+        lumen_grove::core)
+
+include(CTest)
+include(Catch)
+catch_discover_tests(lumen_grove_tests)
+
+add_test(NAME lumen_grove_smoke COMMAND lumen_grove --smoke)
+
+set(LUMEN_GROVE_FORMAT_FILES
+    ${LUMEN_GROVE_CORE_SOURCES}
+    ${LUMEN_GROVE_CORE_HEADERS}
+    src/main.cpp
+    tests/app/ApplicationTests.cpp
+    tests/app/InputTests.cpp
+    tests/app/TimeTests.cpp
+    tests/math/CameraTests.cpp)
 
 if(WIN32)
     list(APPEND LUMEN_GROVE_LLVM_HINTS
@@ -104,5 +236,3 @@ else()
         COMMAND ${CMAKE_COMMAND} -E false
         DEPENDS format-check)
 endif()
-
-enable_testing()
