@@ -3,6 +3,7 @@
 #include "app/Time.hpp"
 #include "core/Logger.hpp"
 #include "platform/Window.hpp"
+#include "vk/Device.hpp"
 #include "vk/VulkanContext.hpp"
 
 #include <charconv>
@@ -82,6 +83,7 @@ int Application::run()
         .title = std::string{config_.title},
     }};
     vk::VulkanContext context{window, config_.validation_enabled};
+    vk::Device device{context};
     FrameTimer timer{};
 
     std::uint32_t processed_frames = 0;
@@ -97,6 +99,7 @@ int Application::run()
 
         timer.tick();
         if (window.is_minimized()) {
+            device.wait_idle();
             window.wait_events();
             continue;
         }
@@ -104,6 +107,7 @@ int Application::run()
         ++processed_frames;
     }
 
+    device.wait_idle();
     log().info("Lumen Grove shutdown after {} processed frame(s)",
                processed_frames);
     return 0;
