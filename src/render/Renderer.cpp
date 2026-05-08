@@ -24,7 +24,8 @@ void check_vk(VkResult result, const char* message)
 
 Renderer::Renderer(Window& window, bool enable_validation)
     : window_{window}, context_{window, enable_validation}, device_{context_},
-      swapchain_{device_, context_, window.framebuffer_extent()}
+      swapchain_{device_, context_, window.framebuffer_extent()},
+      triangle_pass_{device_, swapchain_.format()}
 {
     create_frame_contexts();
     create_swapchain_sync();
@@ -213,6 +214,7 @@ void Renderer::recreate_swapchain()
     destroy_swapchain_sync();
     swapchain_.recreate(extent);
     create_swapchain_sync();
+    triangle_pass_.recreate(swapchain_.format());
 }
 
 void Renderer::record_command_buffer(VkCommandBuffer command_buffer,
@@ -243,6 +245,7 @@ void Renderer::record_command_buffer(VkCommandBuffer command_buffer,
         VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
 
     clear_pass_.begin(command_buffer, image_view, extent, elapsed_seconds);
+    triangle_pass_.record(command_buffer, extent);
     clear_pass_.end(command_buffer);
 
     vk::transition_color_image(command_buffer,

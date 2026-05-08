@@ -1,6 +1,7 @@
 #pragma once
 
 #include "passes/ClearPass.hpp"
+#include "passes/TrianglePass.hpp"
 #include "platform/Window.hpp"
 #include "vk/Device.hpp"
 #include "vk/FrameContext.hpp"
@@ -43,6 +44,7 @@ class Renderer {
     vk::Device device_;
     vk::Swapchain swapchain_;
     passes::ClearPass clear_pass_{};
+    passes::TrianglePass triangle_pass_;
     std::array<vk::FrameContext, frames_in_flight> frames_{};
     std::vector<VkSemaphore> image_render_finished_{};
     std::size_t current_frame_{0};

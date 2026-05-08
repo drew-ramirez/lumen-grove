@@ -25,6 +25,7 @@ set(LUMEN_GROVE_CORE_SOURCES
     src/app/Time.cpp
     src/core/Logger.cpp
     src/passes/ClearPass.cpp
+    src/passes/TrianglePass.cpp
     src/platform/Window.cpp
     src/render/Camera.cpp
     src/render/Renderer.cpp
@@ -44,6 +45,7 @@ set(LUMEN_GROVE_CORE_HEADERS
     src/core/Logger.hpp
     src/core/Math.hpp
     src/passes/ClearPass.hpp
+    src/passes/TrianglePass.hpp
     src/platform/Window.hpp
     src/render/Camera.hpp
     src/render/Renderer.hpp
@@ -70,7 +72,8 @@ target_compile_definitions(lumen_grove_core
     PUBLIC
         GLFW_INCLUDE_NONE
         GLM_FORCE_DEPTH_ZERO_TO_ONE
-        GLM_FORCE_RADIANS)
+        GLM_FORCE_RADIANS
+        LG_SHADER_DIR="${CMAKE_BINARY_DIR}/shaders")
 
 target_link_libraries(lumen_grove_core
     PUBLIC
@@ -89,6 +92,45 @@ endif()
 
 add_executable(lumen_grove src/main.cpp)
 target_link_libraries(lumen_grove PRIVATE lumen_grove::core)
+
+set(LUMEN_GROVE_SHADERS
+    ${CMAKE_SOURCE_DIR}/shaders/raster/triangle.frag
+    ${CMAKE_SOURCE_DIR}/shaders/raster/triangle.vert)
+
+find_program(GLSLC_EXE
+    NAMES glslc glslc.exe
+    HINTS "$ENV{VULKAN_SDK}/Bin")
+
+set(LUMEN_GROVE_SPIRV_OUTPUTS)
+foreach(shader ${LUMEN_GROVE_SHADERS})
+    file(RELATIVE_PATH shader_rel ${CMAKE_SOURCE_DIR}/shaders ${shader})
+    set(shader_output ${CMAKE_BINARY_DIR}/shaders/${shader_rel}.spv)
+    get_filename_component(shader_output_dir ${shader_output} DIRECTORY)
+
+    if(GLSLC_EXE)
+        add_custom_command(
+            OUTPUT ${shader_output}
+            COMMAND ${CMAKE_COMMAND} -E make_directory ${shader_output_dir}
+            COMMAND ${GLSLC_EXE} --target-env=vulkan1.3 ${shader}
+                    -o ${shader_output}
+            DEPENDS ${shader}
+            COMMENT "Compiling GLSL shader ${shader_rel}"
+            VERBATIM)
+    else()
+        add_custom_command(
+            OUTPUT ${shader_output}
+            COMMAND ${CMAKE_COMMAND} -E echo
+                    "glslc was not found while compiling ${shader_rel}."
+            COMMAND ${CMAKE_COMMAND} -E false
+            DEPENDS ${shader}
+            VERBATIM)
+    endif()
+
+    list(APPEND LUMEN_GROVE_SPIRV_OUTPUTS ${shader_output})
+endforeach()
+
+add_custom_target(compile_shaders DEPENDS ${LUMEN_GROVE_SPIRV_OUTPUTS})
+add_dependencies(lumen_grove compile_shaders)
 
 add_executable(lumen_grove_tests
     tests/app/ApplicationTests.cpp
