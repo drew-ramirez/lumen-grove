@@ -54,6 +54,7 @@ class Swapchain {
   private:
     void build(WindowExtent extent, VkSwapchainKHR old_swapchain);
     void destroy_swapchain_resources();
+    void name_resources();
 
     const Device& device_;
     const VulkanContext& context_;

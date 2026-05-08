@@ -1,6 +1,7 @@
 #include "vk/Swapchain.hpp"
 
 #include "core/Logger.hpp"
+#include "vk/DebugUtils.hpp"
 #include "vk/Device.hpp"
 #include "vk/VulkanContext.hpp"
 
@@ -8,6 +9,7 @@
 
 #include <cstdint>
 #include <stdexcept>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -89,6 +91,7 @@ void Swapchain::build(WindowExtent extent, VkSwapchainKHR old_swapchain)
 
     images_ = images_result.value();
     image_views_ = image_views_result.value();
+    name_resources();
 
     log().info("Swapchain created: {} image(s), format={}, extent={}x{}",
                images_.size(),
@@ -109,6 +112,21 @@ void Swapchain::destroy_swapchain_resources()
         vkDestroySwapchainKHR(device_.logical_device(), swapchain_, nullptr);
         swapchain_ = VK_NULL_HANDLE;
         log().info("Swapchain destroyed");
+    }
+}
+
+void Swapchain::name_resources()
+{
+    for (std::size_t index = 0; index < images_.size(); ++index) {
+        const auto suffix = std::to_string(index);
+        set_object_name(device_.logical_device(),
+                        VK_OBJECT_TYPE_IMAGE,
+                        object_handle(images_[index]),
+                        "Swapchain Image " + suffix);
+        set_object_name(device_.logical_device(),
+                        VK_OBJECT_TYPE_IMAGE_VIEW,
+                        object_handle(image_views_[index]),
+                        "Swapchain Image View " + suffix);
     }
 }
 

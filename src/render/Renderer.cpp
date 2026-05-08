@@ -2,6 +2,7 @@
 
 #include "core/Logger.hpp"
 #include "vk/Commands.hpp"
+#include "vk/DebugUtils.hpp"
 #include "vk/Image.hpp"
 #include "vk/Sync.hpp"
 
@@ -9,6 +10,7 @@
 #include <cstdint>
 #include <limits>
 #include <stdexcept>
+#include <string>
 
 namespace lg {
 namespace {
@@ -151,13 +153,32 @@ void Renderer::wait_idle() const
 void Renderer::create_frame_contexts()
 {
     const auto device = device_.logical_device();
-    for (auto& frame : frames_) {
+    for (std::size_t index = 0; index < frames_.size(); ++index) {
+        auto& frame = frames_[index];
         frame.command_pool =
             vk::create_command_pool(device, device_.queue_families().graphics);
         frame.command_buffer =
             vk::allocate_primary_command_buffer(device, frame.command_pool);
         frame.image_available = vk::create_binary_semaphore(device);
         frame.in_flight = vk::create_signaled_fence(device);
+
+        const auto suffix = std::to_string(index);
+        vk::set_object_name(device,
+                            VK_OBJECT_TYPE_COMMAND_POOL,
+                            vk::object_handle(frame.command_pool),
+                            "Frame Command Pool " + suffix);
+        vk::set_object_name(device,
+                            VK_OBJECT_TYPE_COMMAND_BUFFER,
+                            vk::object_handle(frame.command_buffer),
+                            "Frame Command Buffer " + suffix);
+        vk::set_object_name(device,
+                            VK_OBJECT_TYPE_SEMAPHORE,
+                            vk::object_handle(frame.image_available),
+                            "Image Available Semaphore " + suffix);
+        vk::set_object_name(device,
+                            VK_OBJECT_TYPE_FENCE,
+                            vk::object_handle(frame.in_flight),
+                            "Frame Fence " + suffix);
     }
 }
 
@@ -166,8 +187,14 @@ void Renderer::create_swapchain_sync()
     const auto device = device_.logical_device();
     image_render_finished_.resize(swapchain_.image_count(), VK_NULL_HANDLE);
 
-    for (auto& semaphore : image_render_finished_) {
-        semaphore = vk::create_binary_semaphore(device);
+    for (std::size_t index = 0; index < image_render_finished_.size();
+         ++index) {
+        image_render_finished_[index] = vk::create_binary_semaphore(device);
+        vk::set_object_name(device,
+                            VK_OBJECT_TYPE_SEMAPHORE,
+                            vk::object_handle(image_render_finished_[index]),
+                            "Swapchain Image Render Finished Semaphore " +
+                                std::to_string(index));
     }
 }
 
@@ -234,28 +261,39 @@ void Renderer::record_command_buffer(VkCommandBuffer command_buffer,
     const auto image_view = swapchain_.image_view(image_index);
     const auto extent = swapchain_.extent();
 
-    vk::transition_color_image(
-        command_buffer,
-        image,
-        VK_IMAGE_LAYOUT_UNDEFINED,
-        VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-        VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
-        VK_ACCESS_2_NONE,
-        VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
-        VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
+    {
+        const vk::ScopedCommandLabel frame_label{
+            command_buffer, "Frame", 0.1F, 0.4F, 0.9F};
 
-    clear_pass_.begin(command_buffer, image_view, extent, elapsed_seconds);
-    triangle_pass_.record(command_buffer, extent);
-    clear_pass_.end(command_buffer);
+        vk::transition_color_image(
+            command_buffer,
+            image,
+            VK_IMAGE_LAYOUT_UNDEFINED,
+            VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+            VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+            VK_ACCESS_2_NONE,
+            VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+            VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
 
-    vk::transition_color_image(command_buffer,
-                               image,
-                               VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-                               VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
-                               VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
-                               VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
-                               VK_PIPELINE_STAGE_2_NONE,
-                               VK_ACCESS_2_NONE);
+        {
+            const vk::ScopedCommandLabel clear_label{
+                command_buffer, "Clear + Triangle Pass", 0.2F, 0.8F, 0.3F};
+            clear_pass_.begin(
+                command_buffer, image_view, extent, elapsed_seconds);
+            triangle_pass_.record(command_buffer, extent);
+            clear_pass_.end(command_buffer);
+        }
+
+        vk::transition_color_image(
+            command_buffer,
+            image,
+            VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+            VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
+            VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+            VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
+            VK_PIPELINE_STAGE_2_NONE,
+            VK_ACCESS_2_NONE);
+    }
 
     check_vk(vkEndCommandBuffer(command_buffer),
              "Failed to end command buffer.");

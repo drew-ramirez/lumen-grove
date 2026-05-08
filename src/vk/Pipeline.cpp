@@ -1,5 +1,7 @@
 #include "vk/Pipeline.hpp"
 
+#include "vk/DebugUtils.hpp"
+
 #include <array>
 #include <cstdint>
 #include <stdexcept>
@@ -24,7 +26,7 @@ GraphicsPipeline::GraphicsPipeline(VkDevice device,
     };
     if (vkCreatePipelineLayout(device_, &layout_info, nullptr, &layout_) !=
         VK_SUCCESS) {
-        throw std::runtime_error("Failed to create graphics pipeline layout.");
+        throw std::runtime_error("Failed to create triangle pipeline layout.");
     }
 
     const std::array<VkPipelineShaderStageCreateInfo, 2> shader_stages{
@@ -164,8 +166,18 @@ GraphicsPipeline::GraphicsPipeline(VkDevice device,
     if (vkCreateGraphicsPipelines(
             device_, VK_NULL_HANDLE, 1, &pipeline_info, nullptr, &pipeline_) !=
         VK_SUCCESS) {
-        throw std::runtime_error("Failed to create graphics pipeline.");
+        throw std::runtime_error(
+            "Failed to create triangle graphics pipeline.");
     }
+
+    set_object_name(device_,
+                    VK_OBJECT_TYPE_PIPELINE_LAYOUT,
+                    object_handle(layout_),
+                    "Triangle Pipeline Layout");
+    set_object_name(device_,
+                    VK_OBJECT_TYPE_PIPELINE,
+                    object_handle(pipeline_),
+                    "Triangle Pipeline");
 }
 
 GraphicsPipeline::~GraphicsPipeline()

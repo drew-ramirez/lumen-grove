@@ -30,6 +30,7 @@ set(LUMEN_GROVE_CORE_SOURCES
     src/render/Camera.cpp
     src/render/Renderer.cpp
     src/vk/Commands.cpp
+    src/vk/DebugUtils.cpp
     src/vk/Device.cpp
     src/vk/Image.cpp
     src/vk/Pipeline.cpp
@@ -50,6 +51,7 @@ set(LUMEN_GROVE_CORE_HEADERS
     src/render/Camera.hpp
     src/render/Renderer.hpp
     src/vk/Commands.hpp
+    src/vk/DebugUtils.hpp
     src/vk/Device.hpp
     src/vk/FrameContext.hpp
     src/vk/Image.hpp

@@ -1,5 +1,7 @@
 #include "vk/ShaderModule.hpp"
 
+#include "vk/DebugUtils.hpp"
+
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -57,6 +59,11 @@ ShaderModule::ShaderModule(VkDevice device, const std::filesystem::path& path)
         throw std::runtime_error("Failed to create shader module: " +
                                  path.string());
     }
+
+    set_object_name(device_,
+                    VK_OBJECT_TYPE_SHADER_MODULE,
+                    object_handle(module_),
+                    path.filename().string());
 }
 
 ShaderModule::~ShaderModule()
