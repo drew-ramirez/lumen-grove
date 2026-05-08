@@ -31,6 +31,8 @@ set(LUMEN_GROVE_CORE_SOURCES
     src/vk/Commands.cpp
     src/vk/Device.cpp
     src/vk/Image.cpp
+    src/vk/Pipeline.cpp
+    src/vk/ShaderModule.cpp
     src/vk/Swapchain.cpp
     src/vk/Sync.cpp
     src/vk/VulkanContext.cpp)
@@ -49,6 +51,8 @@ set(LUMEN_GROVE_CORE_HEADERS
     src/vk/Device.hpp
     src/vk/FrameContext.hpp
     src/vk/Image.hpp
+    src/vk/Pipeline.hpp
+    src/vk/ShaderModule.hpp
     src/vk/Swapchain.hpp
     src/vk/Sync.hpp
     src/vk/VulkanContext.hpp)
