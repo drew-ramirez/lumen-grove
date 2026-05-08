@@ -13,6 +13,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 find_package(Catch2 CONFIG REQUIRED)
 find_package(glfw3 CONFIG REQUIRED)
+find_package(glm CONFIG REQUIRED)
 find_package(spdlog CONFIG REQUIRED)
 
 set(LUMEN_GROVE_CORE_SOURCES
@@ -20,14 +21,17 @@ set(LUMEN_GROVE_CORE_SOURCES
     src/app/Input.cpp
     src/app/Time.cpp
     src/core/Logger.cpp
-    src/platform/Window.cpp)
+    src/platform/Window.cpp
+    src/render/Camera.cpp)
 
 set(LUMEN_GROVE_CORE_HEADERS
     src/app/Application.hpp
     src/app/Input.hpp
     src/app/Time.hpp
     src/core/Logger.hpp
-    src/platform/Window.hpp)
+    src/core/Math.hpp
+    src/platform/Window.hpp
+    src/render/Camera.hpp)
 
 add_library(lumen_grove_core STATIC
     ${LUMEN_GROVE_CORE_SOURCES}
@@ -40,11 +44,14 @@ target_include_directories(lumen_grove_core
 
 target_compile_definitions(lumen_grove_core
     PUBLIC
-        GLFW_INCLUDE_NONE)
+        GLFW_INCLUDE_NONE
+        GLM_FORCE_DEPTH_ZERO_TO_ONE
+        GLM_FORCE_RADIANS)
 
 target_link_libraries(lumen_grove_core
     PUBLIC
         glfw
+        glm::glm
         spdlog::spdlog)
 
 if(MSVC)
@@ -57,7 +64,8 @@ add_executable(lumen_grove src/main.cpp)
 target_link_libraries(lumen_grove PRIVATE lumen_grove::core)
 
 add_executable(lumen_grove_tests
-    tests/app/ApplicationTests.cpp)
+    tests/app/ApplicationTests.cpp
+    tests/math/CameraTests.cpp)
 target_link_libraries(lumen_grove_tests
     PRIVATE
         Catch2::Catch2WithMain
@@ -73,7 +81,8 @@ set(LUMEN_GROVE_FORMAT_FILES
     ${LUMEN_GROVE_CORE_SOURCES}
     ${LUMEN_GROVE_CORE_HEADERS}
     src/main.cpp
-    tests/app/ApplicationTests.cpp)
+    tests/app/ApplicationTests.cpp
+    tests/math/CameraTests.cpp)
 
 if(WIN32)
     list(APPEND LUMEN_GROVE_LLVM_HINTS
