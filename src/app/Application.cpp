@@ -81,20 +81,12 @@ int Application::run()
         .height = config_.height,
         .title = std::string{config_.title},
     }};
-    while (window.is_minimized() && !window.should_close()) {
-        window.wait_events();
-    }
-    if (window.should_close()) {
-        log().info("Lumen Grove shutdown after 0 processed frame(s)");
-        return 0;
-    }
-
     Renderer renderer{window, config_.validation_enabled};
     FrameTimer timer{};
 
-    std::uint32_t processed_frames = 0;
+    std::uint32_t rendered_frames = 0;
     while (!window.should_close()) {
-        if (config_.max_frames && processed_frames >= *config_.max_frames) {
+        if (config_.max_frames && rendered_frames >= *config_.max_frames) {
             break;
         }
 
@@ -103,20 +95,21 @@ int Application::run()
             window.request_close();
         }
 
-        timer.tick();
+        const auto frame_time = timer.tick();
         if (window.is_minimized()) {
             renderer.wait_idle();
             window.wait_events();
             continue;
         }
-        renderer.handle_window_resize();
 
-        ++processed_frames;
+        if (renderer.draw_frame(frame_time.elapsed_seconds)) {
+            ++rendered_frames;
+        }
     }
 
     renderer.wait_idle();
-    log().info("Lumen Grove shutdown after {} processed frame(s)",
-               processed_frames);
+    log().info("Lumen Grove shutdown after {} rendered frame(s)",
+               rendered_frames);
     return 0;
 }
 

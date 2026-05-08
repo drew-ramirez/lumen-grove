@@ -1,0 +1,60 @@
+#include "passes/ClearPass.hpp"
+
+#include <array>
+#include <cmath>
+
+namespace lg::passes {
+
+void ClearPass::begin(VkCommandBuffer command_buffer,
+                      VkImageView target_view,
+                      VkExtent2D extent,
+                      double elapsed_seconds) const
+{
+    const float pulse =
+        0.5F + 0.5F * std::sin(static_cast<float>(elapsed_seconds));
+    const std::array<float, 4> color{
+        0.04F + 0.08F * pulse,
+        0.08F + 0.05F * (1.0F - pulse),
+        0.14F + 0.18F * pulse,
+        1.0F,
+    };
+    const VkClearValue clear_value{
+        .color = {.float32 = {color[0], color[1], color[2], color[3]}},
+    };
+    const VkRenderingAttachmentInfo color_attachment{
+        .sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
+        .pNext = nullptr,
+        .imageView = target_view,
+        .imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+        .resolveMode = VK_RESOLVE_MODE_NONE,
+        .resolveImageView = VK_NULL_HANDLE,
+        .resolveImageLayout = VK_IMAGE_LAYOUT_UNDEFINED,
+        .loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR,
+        .storeOp = VK_ATTACHMENT_STORE_OP_STORE,
+        .clearValue = clear_value,
+    };
+    const VkRenderingInfo rendering_info{
+        .sType = VK_STRUCTURE_TYPE_RENDERING_INFO,
+        .pNext = nullptr,
+        .flags = 0,
+        .renderArea =
+            VkRect2D{
+                .offset = VkOffset2D{.x = 0, .y = 0},
+                .extent = extent,
+            },
+        .layerCount = 1,
+        .viewMask = 0,
+        .colorAttachmentCount = 1,
+        .pColorAttachments = &color_attachment,
+        .pDepthAttachment = nullptr,
+        .pStencilAttachment = nullptr,
+    };
+    vkCmdBeginRendering(command_buffer, &rendering_info);
+}
+
+void ClearPass::end(VkCommandBuffer command_buffer) const
+{
+    vkCmdEndRendering(command_buffer);
+}
+
+} // namespace lg::passes

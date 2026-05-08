@@ -24,11 +24,13 @@ set(LUMEN_GROVE_CORE_SOURCES
     src/app/Input.cpp
     src/app/Time.cpp
     src/core/Logger.cpp
+    src/passes/ClearPass.cpp
     src/platform/Window.cpp
     src/render/Camera.cpp
     src/render/Renderer.cpp
     src/vk/Commands.cpp
     src/vk/Device.cpp
+    src/vk/Image.cpp
     src/vk/Swapchain.cpp
     src/vk/Sync.cpp
     src/vk/VulkanContext.cpp)
@@ -39,12 +41,14 @@ set(LUMEN_GROVE_CORE_HEADERS
     src/app/Time.hpp
     src/core/Logger.hpp
     src/core/Math.hpp
+    src/passes/ClearPass.hpp
     src/platform/Window.hpp
     src/render/Camera.hpp
     src/render/Renderer.hpp
     src/vk/Commands.hpp
     src/vk/Device.hpp
     src/vk/FrameContext.hpp
+    src/vk/Image.hpp
     src/vk/Swapchain.hpp
     src/vk/Sync.hpp
     src/vk/VulkanContext.hpp)

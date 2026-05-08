@@ -1,5 +1,6 @@
 #pragma once
 
+#include "passes/ClearPass.hpp"
 #include "platform/Window.hpp"
 #include "vk/Device.hpp"
 #include "vk/FrameContext.hpp"
@@ -7,6 +8,7 @@
 #include "vk/VulkanContext.hpp"
 
 #include <array>
+#include <cstdint>
 #include <vector>
 
 namespace lg {
@@ -21,7 +23,7 @@ class Renderer {
     Renderer(Renderer&&) = delete;
     Renderer& operator=(Renderer&&) = delete;
 
-    void handle_window_resize();
+    [[nodiscard]] bool draw_frame(double elapsed_seconds);
     void wait_idle() const;
 
   private:
@@ -32,13 +34,18 @@ class Renderer {
     void destroy_frame_contexts() noexcept;
     void destroy_swapchain_sync() noexcept;
     void recreate_swapchain();
+    void record_command_buffer(VkCommandBuffer command_buffer,
+                               std::uint32_t image_index,
+                               double elapsed_seconds);
 
     Window& window_;
     vk::VulkanContext context_;
     vk::Device device_;
     vk::Swapchain swapchain_;
+    passes::ClearPass clear_pass_{};
     std::array<vk::FrameContext, frames_in_flight> frames_{};
     std::vector<VkSemaphore> image_render_finished_{};
+    std::size_t current_frame_{0};
 };
 
 } // namespace lg
