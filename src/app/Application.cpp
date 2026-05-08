@@ -1,6 +1,8 @@
 #include "app/Application.hpp"
 
+#include "app/Time.hpp"
 #include "core/Logger.hpp"
+#include "platform/Window.hpp"
 
 #include <charconv>
 #include <cstdint>
@@ -73,7 +75,35 @@ int Application::run()
         return 0;
     }
 
-    log().info("Lumen Grove shutdown after 0 rendered frame(s)");
+    Window window{WindowConfig{
+        .width = config_.width,
+        .height = config_.height,
+        .title = std::string{config_.title},
+    }};
+    FrameTimer timer{};
+
+    std::uint32_t processed_frames = 0;
+    while (!window.should_close()) {
+        if (config_.max_frames && processed_frames >= *config_.max_frames) {
+            break;
+        }
+
+        window.poll_events();
+        if (window.input().is_key_down(Key::escape)) {
+            window.request_close();
+        }
+
+        timer.tick();
+        if (window.is_minimized()) {
+            window.wait_events();
+            continue;
+        }
+
+        ++processed_frames;
+    }
+
+    log().info("Lumen Grove shutdown after {} processed frame(s)",
+               processed_frames);
     return 0;
 }
 

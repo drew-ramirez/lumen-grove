@@ -11,21 +11,69 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-file(GLOB_RECURSE LUMEN_GROVE_FORMAT_FILES CONFIGURE_DEPENDS
-     "${CMAKE_SOURCE_DIR}/include/*.h"
-     "${CMAKE_SOURCE_DIR}/include/*.hpp"
-     "${CMAKE_SOURCE_DIR}/src/*.c"
-     "${CMAKE_SOURCE_DIR}/src/*.cc"
-     "${CMAKE_SOURCE_DIR}/src/*.cpp"
-     "${CMAKE_SOURCE_DIR}/src/*.cxx"
-     "${CMAKE_SOURCE_DIR}/src/*.h"
-     "${CMAKE_SOURCE_DIR}/src/*.hpp"
-     "${CMAKE_SOURCE_DIR}/tests/*.c"
-     "${CMAKE_SOURCE_DIR}/tests/*.cc"
-     "${CMAKE_SOURCE_DIR}/tests/*.cpp"
-     "${CMAKE_SOURCE_DIR}/tests/*.cxx"
-     "${CMAKE_SOURCE_DIR}/tests/*.h"
-     "${CMAKE_SOURCE_DIR}/tests/*.hpp")
+find_package(Catch2 CONFIG REQUIRED)
+find_package(glfw3 CONFIG REQUIRED)
+find_package(spdlog CONFIG REQUIRED)
+
+set(LUMEN_GROVE_CORE_SOURCES
+    src/app/Application.cpp
+    src/app/Input.cpp
+    src/app/Time.cpp
+    src/core/Logger.cpp
+    src/platform/Window.cpp)
+
+set(LUMEN_GROVE_CORE_HEADERS
+    src/app/Application.hpp
+    src/app/Input.hpp
+    src/app/Time.hpp
+    src/core/Logger.hpp
+    src/platform/Window.hpp)
+
+add_library(lumen_grove_core STATIC
+    ${LUMEN_GROVE_CORE_SOURCES}
+    ${LUMEN_GROVE_CORE_HEADERS})
+add_library(lumen_grove::core ALIAS lumen_grove_core)
+
+target_include_directories(lumen_grove_core
+    PUBLIC
+        ${CMAKE_CURRENT_SOURCE_DIR}/src)
+
+target_compile_definitions(lumen_grove_core
+    PUBLIC
+        GLFW_INCLUDE_NONE)
+
+target_link_libraries(lumen_grove_core
+    PUBLIC
+        glfw
+        spdlog::spdlog)
+
+if(MSVC)
+    target_compile_options(lumen_grove_core PRIVATE /W4 /permissive-)
+else()
+    target_compile_options(lumen_grove_core PRIVATE -Wall -Wextra -Wpedantic)
+endif()
+
+add_executable(lumen_grove src/main.cpp)
+target_link_libraries(lumen_grove PRIVATE lumen_grove::core)
+
+add_executable(lumen_grove_tests
+    tests/app/ApplicationTests.cpp)
+target_link_libraries(lumen_grove_tests
+    PRIVATE
+        Catch2::Catch2WithMain
+        lumen_grove::core)
+
+include(CTest)
+include(Catch)
+catch_discover_tests(lumen_grove_tests)
+
+add_test(NAME lumen_grove_smoke COMMAND lumen_grove --smoke)
+
+set(LUMEN_GROVE_FORMAT_FILES
+    ${LUMEN_GROVE_CORE_SOURCES}
+    ${LUMEN_GROVE_CORE_HEADERS}
+    src/main.cpp
+    tests/app/ApplicationTests.cpp)
 
 if(WIN32)
     list(APPEND LUMEN_GROVE_LLVM_HINTS
@@ -104,5 +152,3 @@ else()
         COMMAND ${CMAKE_COMMAND} -E false
         DEPENDS format-check)
 endif()
-
-enable_testing()
