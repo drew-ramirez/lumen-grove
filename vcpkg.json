@@ -5,7 +5,16 @@
     "catch2",
     "glfw3",
     "glm",
+    {
+      "name": "imgui",
+      "features": [
+        "glfw-binding",
+        "vulkan-binding"
+      ]
+    },
     "spdlog",
+    "stb",
+    "tinyobjloader",
     "vk-bootstrap",
     "volk",
     "vulkan",

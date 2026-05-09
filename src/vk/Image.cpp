@@ -10,7 +10,8 @@ namespace lg::vk {
 
 Image::Image(const Allocator& allocator, const ImageCreateInfo& create_info)
     : allocator_{allocator.handle()}, device_{allocator.device()},
-      extent_{create_info.extent}, format_{create_info.format}
+      extent_{create_info.extent}, format_{create_info.format},
+      mip_levels_{create_info.mip_levels}
 {
     if (allocator_ == VK_NULL_HANDLE || device_ == VK_NULL_HANDLE) {
         throw std::runtime_error(
@@ -18,6 +19,10 @@ Image::Image(const Allocator& allocator, const ImageCreateInfo& create_info)
     }
     if (create_info.extent.width == 0 || create_info.extent.height == 0) {
         throw std::runtime_error("Cannot create a zero-sized Vulkan image.");
+    }
+    if (create_info.mip_levels == 0) {
+        throw std::runtime_error(
+            "Cannot create an image with zero mip levels.");
     }
 
     const VkImageCreateInfo image_info{
@@ -32,7 +37,7 @@ Image::Image(const Allocator& allocator, const ImageCreateInfo& create_info)
                 .height = create_info.extent.height,
                 .depth = 1,
             },
-        .mipLevels = 1,
+        .mipLevels = create_info.mip_levels,
         .arrayLayers = 1,
         .samples = VK_SAMPLE_COUNT_1_BIT,
         .tiling = VK_IMAGE_TILING_OPTIMAL,
@@ -72,7 +77,7 @@ Image::Image(const Allocator& allocator, const ImageCreateInfo& create_info)
             VkImageSubresourceRange{
                 .aspectMask = create_info.aspect,
                 .baseMipLevel = 0,
-                .levelCount = 1,
+                .levelCount = create_info.mip_levels,
                 .baseArrayLayer = 0,
                 .layerCount = 1,
             },
@@ -108,7 +113,8 @@ Image::Image(Image&& other) noexcept
       view_{std::exchange(other.view_, VK_NULL_HANDLE)},
       allocation_{std::exchange(other.allocation_, VK_NULL_HANDLE)},
       extent_{std::exchange(other.extent_, VkExtent2D{})},
-      format_{std::exchange(other.format_, VK_FORMAT_UNDEFINED)}
+      format_{std::exchange(other.format_, VK_FORMAT_UNDEFINED)},
+      mip_levels_{std::exchange(other.mip_levels_, 1U)}
 {
 }
 
@@ -123,6 +129,7 @@ Image& Image::operator=(Image&& other) noexcept
         allocation_ = std::exchange(other.allocation_, VK_NULL_HANDLE);
         extent_ = std::exchange(other.extent_, VkExtent2D{});
         format_ = std::exchange(other.format_, VK_FORMAT_UNDEFINED);
+        mip_levels_ = std::exchange(other.mip_levels_, 1U);
     }
     return *this;
 }
@@ -148,7 +155,9 @@ void transition_image_layout(VkCommandBuffer command_buffer,
                              VkPipelineStageFlags2 src_stage,
                              VkAccessFlags2 src_access,
                              VkPipelineStageFlags2 dst_stage,
-                             VkAccessFlags2 dst_access)
+                             VkAccessFlags2 dst_access,
+                             std::uint32_t base_mip_level,
+                             std::uint32_t mip_levels)
 {
     const VkImageMemoryBarrier2 barrier{
         .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2,
@@ -165,8 +174,8 @@ void transition_image_layout(VkCommandBuffer command_buffer,
         .subresourceRange =
             VkImageSubresourceRange{
                 .aspectMask = aspect,
-                .baseMipLevel = 0,
-                .levelCount = 1,
+                .baseMipLevel = base_mip_level,
+                .levelCount = mip_levels,
                 .baseArrayLayer = 0,
                 .layerCount = 1,
             },
@@ -192,7 +201,9 @@ void transition_color_image(VkCommandBuffer command_buffer,
                             VkPipelineStageFlags2 src_stage,
                             VkAccessFlags2 src_access,
                             VkPipelineStageFlags2 dst_stage,
-                            VkAccessFlags2 dst_access)
+                            VkAccessFlags2 dst_access,
+                            std::uint32_t base_mip_level,
+                            std::uint32_t mip_levels)
 {
     transition_image_layout(command_buffer,
                             image,
@@ -202,7 +213,38 @@ void transition_color_image(VkCommandBuffer command_buffer,
                             src_stage,
                             src_access,
                             dst_stage,
-                            dst_access);
+                            dst_access,
+                            base_mip_level,
+                            mip_levels);
+}
+
+void copy_buffer_to_image(VkCommandBuffer command_buffer,
+                          VkBuffer source,
+                          VkImage destination,
+                          VkExtent2D extent)
+{
+    const VkBufferImageCopy copy_region{
+        .bufferOffset = 0,
+        .bufferRowLength = 0,
+        .bufferImageHeight = 0,
+        .imageSubresource =
+            VkImageSubresourceLayers{
+                .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
+                .mipLevel = 0,
+                .baseArrayLayer = 0,
+                .layerCount = 1,
+            },
+        .imageOffset = VkOffset3D{.x = 0, .y = 0, .z = 0},
+        .imageExtent = VkExtent3D{.width = extent.width,
+                                  .height = extent.height,
+                                  .depth = 1},
+    };
+    vkCmdCopyBufferToImage(command_buffer,
+                           source,
+                           destination,
+                           VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                           1,
+                           &copy_region);
 }
 
 } // namespace lg::vk

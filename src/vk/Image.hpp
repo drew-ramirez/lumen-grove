@@ -4,6 +4,7 @@
 
 #include <volk.h>
 
+#include <cstdint>
 #include <string_view>
 
 namespace lg::vk {
@@ -13,6 +14,7 @@ struct ImageCreateInfo {
     VkFormat format{VK_FORMAT_UNDEFINED};
     VkImageUsageFlags usage{0};
     VkImageAspectFlags aspect{0};
+    std::uint32_t mip_levels{1};
     VmaMemoryUsage memory_usage{VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE};
     std::string_view debug_name{};
 };
@@ -44,6 +46,10 @@ class Image {
     {
         return extent_;
     }
+    [[nodiscard]] std::uint32_t mip_levels() const noexcept
+    {
+        return mip_levels_;
+    }
 
   private:
     void destroy() noexcept;
@@ -55,6 +61,7 @@ class Image {
     VmaAllocation allocation_{VK_NULL_HANDLE};
     VkExtent2D extent_{};
     VkFormat format_{VK_FORMAT_UNDEFINED};
+    std::uint32_t mip_levels_{1};
 };
 
 void transition_image_layout(VkCommandBuffer command_buffer,
@@ -65,7 +72,9 @@ void transition_image_layout(VkCommandBuffer command_buffer,
                              VkPipelineStageFlags2 src_stage,
                              VkAccessFlags2 src_access,
                              VkPipelineStageFlags2 dst_stage,
-                             VkAccessFlags2 dst_access);
+                             VkAccessFlags2 dst_access,
+                             std::uint32_t base_mip_level = 0,
+                             std::uint32_t mip_levels = 1);
 
 void transition_color_image(VkCommandBuffer command_buffer,
                             VkImage image,
@@ -74,6 +83,13 @@ void transition_color_image(VkCommandBuffer command_buffer,
                             VkPipelineStageFlags2 src_stage,
                             VkAccessFlags2 src_access,
                             VkPipelineStageFlags2 dst_stage,
-                            VkAccessFlags2 dst_access);
+                            VkAccessFlags2 dst_access,
+                            std::uint32_t base_mip_level = 0,
+                            std::uint32_t mip_levels = 1);
+
+void copy_buffer_to_image(VkCommandBuffer command_buffer,
+                          VkBuffer source,
+                          VkImage destination,
+                          VkExtent2D extent);
 
 } // namespace lg::vk

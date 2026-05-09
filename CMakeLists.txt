@@ -15,7 +15,10 @@ find_package(Vulkan REQUIRED)
 find_package(Catch2 CONFIG REQUIRED)
 find_package(glfw3 CONFIG REQUIRED)
 find_package(glm CONFIG REQUIRED)
+find_package(imgui CONFIG REQUIRED)
 find_package(spdlog CONFIG REQUIRED)
+find_package(Stb REQUIRED)
+find_package(tinyobjloader CONFIG REQUIRED)
 find_package(vk-bootstrap CONFIG REQUIRED)
 find_package(volk CONFIG REQUIRED)
 find_package(VulkanMemoryAllocator CONFIG REQUIRED)
@@ -24,6 +27,8 @@ set(LUMEN_GROVE_CORE_SOURCES
     src/app/Application.cpp
     src/app/Input.cpp
     src/app/Time.cpp
+    src/assets/AssetPaths.cpp
+    src/assets/ImageLoader.cpp
     src/core/Logger.cpp
     src/passes/ClearPass.cpp
     src/passes/MeshPass.cpp
@@ -49,6 +54,8 @@ set(LUMEN_GROVE_CORE_HEADERS
     src/app/Application.hpp
     src/app/Input.hpp
     src/app/Time.hpp
+    src/assets/AssetPaths.hpp
+    src/assets/ImageLoader.hpp
     src/core/Logger.hpp
     src/core/Math.hpp
     src/passes/ClearPass.hpp
@@ -84,11 +91,14 @@ add_library(lumen_grove::core ALIAS lumen_grove_core)
 
 target_include_directories(lumen_grove_core
     PUBLIC
-        ${CMAKE_CURRENT_SOURCE_DIR}/src)
+        ${CMAKE_CURRENT_SOURCE_DIR}/src
+    PRIVATE
+        ${Stb_INCLUDE_DIR})
 
 target_compile_definitions(lumen_grove_core
     PUBLIC
         GLFW_INCLUDE_NONE
+        LG_ASSET_DIR=\"${CMAKE_SOURCE_DIR}/assets\"
         GLM_FORCE_DEPTH_ZERO_TO_ONE
         GLM_FORCE_RADIANS
         LG_SHADER_DIR=\"${CMAKE_BINARY_DIR}/shaders\"
@@ -100,7 +110,9 @@ target_link_libraries(lumen_grove_core
     PUBLIC
         glfw
         glm::glm
+        imgui::imgui
         spdlog::spdlog
+        tinyobjloader::tinyobjloader
         vk-bootstrap::vk-bootstrap
         volk::volk
         GPUOpen::VulkanMemoryAllocator
@@ -160,6 +172,7 @@ add_executable(lumen_grove_tests
     tests/app/ApplicationTests.cpp
     tests/app/InputTests.cpp
     tests/app/TimeTests.cpp
+    tests/assets/ImageLoaderTests.cpp
     tests/math/CameraTests.cpp
     tests/render/DescriptorModelTests.cpp
     tests/render/MeshTests.cpp
@@ -182,6 +195,7 @@ set(LUMEN_GROVE_FORMAT_FILES
     tests/app/ApplicationTests.cpp
     tests/app/InputTests.cpp
     tests/app/TimeTests.cpp
+    tests/assets/ImageLoaderTests.cpp
     tests/math/CameraTests.cpp
     tests/render/DescriptorModelTests.cpp
     tests/render/MeshTests.cpp
