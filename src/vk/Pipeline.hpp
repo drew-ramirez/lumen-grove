@@ -2,7 +2,23 @@
 
 #include <volk.h>
 
+#include <span>
+#include <string_view>
+
 namespace lg::vk {
+
+struct GraphicsPipelineCreateInfo {
+    VkFormat color_format{VK_FORMAT_UNDEFINED};
+    VkFormat depth_format{VK_FORMAT_UNDEFINED};
+    VkShaderModule vertex_shader{VK_NULL_HANDLE};
+    VkShaderModule fragment_shader{VK_NULL_HANDLE};
+    std::span<const VkVertexInputBindingDescription> vertex_bindings{};
+    std::span<const VkVertexInputAttributeDescription> vertex_attributes{};
+    std::span<const VkDescriptorSetLayout> descriptor_set_layouts{};
+    std::span<const VkPushConstantRange> push_constant_ranges{};
+    std::string_view debug_name{"Graphics"};
+    bool depth_test_enabled{false};
+};
 
 class GraphicsPipeline {
   public:
@@ -11,6 +27,8 @@ class GraphicsPipeline {
                      VkFormat color_format,
                      VkShaderModule vertex_shader,
                      VkShaderModule fragment_shader);
+    GraphicsPipeline(VkDevice device,
+                     const GraphicsPipelineCreateInfo& create_info);
     ~GraphicsPipeline();
 
     GraphicsPipeline(const GraphicsPipeline&) = delete;

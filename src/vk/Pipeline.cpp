@@ -5,6 +5,7 @@
 #include <array>
 #include <cstdint>
 #include <stdexcept>
+#include <string>
 #include <utility>
 
 namespace lg::vk {
@@ -13,20 +14,40 @@ GraphicsPipeline::GraphicsPipeline(VkDevice device,
                                    VkFormat color_format,
                                    VkShaderModule vertex_shader,
                                    VkShaderModule fragment_shader)
+    : GraphicsPipeline{device,
+                       GraphicsPipelineCreateInfo{
+                           .color_format = color_format,
+                           .depth_format = VK_FORMAT_UNDEFINED,
+                           .vertex_shader = vertex_shader,
+                           .fragment_shader = fragment_shader,
+                           .vertex_bindings = {},
+                           .vertex_attributes = {},
+                           .descriptor_set_layouts = {},
+                           .push_constant_ranges = {},
+                           .debug_name = "Triangle",
+                           .depth_test_enabled = false,
+                       }}
+{
+}
+
+GraphicsPipeline::GraphicsPipeline(
+    VkDevice device, const GraphicsPipelineCreateInfo& create_info)
     : device_{device}
 {
     const VkPipelineLayoutCreateInfo layout_info{
         .sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
         .pNext = nullptr,
         .flags = 0,
-        .setLayoutCount = 0,
-        .pSetLayouts = nullptr,
-        .pushConstantRangeCount = 0,
-        .pPushConstantRanges = nullptr,
+        .setLayoutCount = static_cast<std::uint32_t>(
+            create_info.descriptor_set_layouts.size()),
+        .pSetLayouts = create_info.descriptor_set_layouts.data(),
+        .pushConstantRangeCount =
+            static_cast<std::uint32_t>(create_info.push_constant_ranges.size()),
+        .pPushConstantRanges = create_info.push_constant_ranges.data(),
     };
     if (vkCreatePipelineLayout(device_, &layout_info, nullptr, &layout_) !=
         VK_SUCCESS) {
-        throw std::runtime_error("Failed to create triangle pipeline layout.");
+        throw std::runtime_error("Failed to create graphics pipeline layout.");
     }
 
     const std::array<VkPipelineShaderStageCreateInfo, 2> shader_stages{
@@ -35,7 +56,7 @@ GraphicsPipeline::GraphicsPipeline(VkDevice device,
             .pNext = nullptr,
             .flags = 0,
             .stage = VK_SHADER_STAGE_VERTEX_BIT,
-            .module = vertex_shader,
+            .module = create_info.vertex_shader,
             .pName = "main",
             .pSpecializationInfo = nullptr,
         },
@@ -44,7 +65,7 @@ GraphicsPipeline::GraphicsPipeline(VkDevice device,
             .pNext = nullptr,
             .flags = 0,
             .stage = VK_SHADER_STAGE_FRAGMENT_BIT,
-            .module = fragment_shader,
+            .module = create_info.fragment_shader,
             .pName = "main",
             .pSpecializationInfo = nullptr,
         },
@@ -54,10 +75,12 @@ GraphicsPipeline::GraphicsPipeline(VkDevice device,
         .sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO,
         .pNext = nullptr,
         .flags = 0,
-        .vertexBindingDescriptionCount = 0,
-        .pVertexBindingDescriptions = nullptr,
-        .vertexAttributeDescriptionCount = 0,
-        .pVertexAttributeDescriptions = nullptr,
+        .vertexBindingDescriptionCount =
+            static_cast<std::uint32_t>(create_info.vertex_bindings.size()),
+        .pVertexBindingDescriptions = create_info.vertex_bindings.data(),
+        .vertexAttributeDescriptionCount =
+            static_cast<std::uint32_t>(create_info.vertex_attributes.size()),
+        .pVertexAttributeDescriptions = create_info.vertex_attributes.data(),
     };
     const VkPipelineInputAssemblyStateCreateInfo input_assembly{
         .sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO,
@@ -101,6 +124,20 @@ GraphicsPipeline::GraphicsPipeline(VkDevice device,
         .alphaToCoverageEnable = VK_FALSE,
         .alphaToOneEnable = VK_FALSE,
     };
+    const VkPipelineDepthStencilStateCreateInfo depth_stencil{
+        .sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO,
+        .pNext = nullptr,
+        .flags = 0,
+        .depthTestEnable = create_info.depth_test_enabled ? VK_TRUE : VK_FALSE,
+        .depthWriteEnable = create_info.depth_test_enabled ? VK_TRUE : VK_FALSE,
+        .depthCompareOp = VK_COMPARE_OP_LESS,
+        .depthBoundsTestEnable = VK_FALSE,
+        .stencilTestEnable = VK_FALSE,
+        .front = VkStencilOpState{},
+        .back = VkStencilOpState{},
+        .minDepthBounds = 0.0F,
+        .maxDepthBounds = 1.0F,
+    };
     const VkPipelineColorBlendAttachmentState color_blend_attachment{
         .blendEnable = VK_FALSE,
         .srcColorBlendFactor = VK_BLEND_FACTOR_ONE,
@@ -138,8 +175,8 @@ GraphicsPipeline::GraphicsPipeline(VkDevice device,
         .pNext = nullptr,
         .viewMask = 0,
         .colorAttachmentCount = 1,
-        .pColorAttachmentFormats = &color_format,
-        .depthAttachmentFormat = VK_FORMAT_UNDEFINED,
+        .pColorAttachmentFormats = &create_info.color_format,
+        .depthAttachmentFormat = create_info.depth_format,
         .stencilAttachmentFormat = VK_FORMAT_UNDEFINED,
     };
     const VkGraphicsPipelineCreateInfo pipeline_info{
@@ -154,7 +191,9 @@ GraphicsPipeline::GraphicsPipeline(VkDevice device,
         .pViewportState = &viewport_state,
         .pRasterizationState = &rasterization,
         .pMultisampleState = &multisample,
-        .pDepthStencilState = nullptr,
+        .pDepthStencilState = create_info.depth_format == VK_FORMAT_UNDEFINED
+                                  ? nullptr
+                                  : &depth_stencil,
         .pColorBlendState = &color_blend,
         .pDynamicState = &dynamic_state,
         .layout = layout_,
@@ -166,18 +205,18 @@ GraphicsPipeline::GraphicsPipeline(VkDevice device,
     if (vkCreateGraphicsPipelines(
             device_, VK_NULL_HANDLE, 1, &pipeline_info, nullptr, &pipeline_) !=
         VK_SUCCESS) {
-        throw std::runtime_error(
-            "Failed to create triangle graphics pipeline.");
+        throw std::runtime_error("Failed to create graphics pipeline.");
     }
 
+    const std::string debug_name{create_info.debug_name};
     set_object_name(device_,
                     VK_OBJECT_TYPE_PIPELINE_LAYOUT,
                     object_handle(layout_),
-                    "Triangle Pipeline Layout");
+                    debug_name + " Pipeline Layout");
     set_object_name(device_,
                     VK_OBJECT_TYPE_PIPELINE,
                     object_handle(pipeline_),
-                    "Triangle Pipeline");
+                    debug_name + " Pipeline");
 }
 
 GraphicsPipeline::~GraphicsPipeline()
