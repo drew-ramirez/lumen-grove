@@ -30,6 +30,7 @@ set(LUMEN_GROVE_CORE_SOURCES
     src/platform/Window.cpp
     src/render/Camera.cpp
     src/render/Renderer.cpp
+    src/vk/Buffer.cpp
     src/vk/Commands.cpp
     src/vk/DebugUtils.cpp
     src/vk/Device.cpp
@@ -52,6 +53,7 @@ set(LUMEN_GROVE_CORE_HEADERS
     src/platform/Window.hpp
     src/render/Camera.hpp
     src/render/Renderer.hpp
+    src/vk/Buffer.hpp
     src/vk/Commands.hpp
     src/vk/DebugUtils.hpp
     src/vk/DeletionQueue.hpp
