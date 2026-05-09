@@ -33,6 +33,7 @@ set(LUMEN_GROVE_CORE_SOURCES
     src/vk/Buffer.cpp
     src/vk/Commands.cpp
     src/vk/DebugUtils.cpp
+    src/vk/Descriptor.cpp
     src/vk/Device.cpp
     src/vk/Image.cpp
     src/vk/Memory.cpp
@@ -52,11 +53,15 @@ set(LUMEN_GROVE_CORE_HEADERS
     src/passes/TrianglePass.hpp
     src/platform/Window.hpp
     src/render/Camera.hpp
+    src/render/DescriptorModel.hpp
+    src/render/DrawPacket.hpp
+    src/render/Materials.hpp
     src/render/Renderer.hpp
     src/vk/Buffer.hpp
     src/vk/Commands.hpp
     src/vk/DebugUtils.hpp
     src/vk/DeletionQueue.hpp
+    src/vk/Descriptor.hpp
     src/vk/Device.hpp
     src/vk/FrameContext.hpp
     src/vk/Image.hpp
