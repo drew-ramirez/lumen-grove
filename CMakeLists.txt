@@ -160,7 +160,10 @@ add_executable(lumen_grove_tests
     tests/app/ApplicationTests.cpp
     tests/app/InputTests.cpp
     tests/app/TimeTests.cpp
-    tests/math/CameraTests.cpp)
+    tests/math/CameraTests.cpp
+    tests/render/DescriptorModelTests.cpp
+    tests/render/MeshTests.cpp
+    tests/vk/DeletionQueueTests.cpp)
 target_link_libraries(lumen_grove_tests
     PRIVATE
         Catch2::Catch2WithMain
@@ -179,7 +182,10 @@ set(LUMEN_GROVE_FORMAT_FILES
     tests/app/ApplicationTests.cpp
     tests/app/InputTests.cpp
     tests/app/TimeTests.cpp
-    tests/math/CameraTests.cpp)
+    tests/math/CameraTests.cpp
+    tests/render/DescriptorModelTests.cpp
+    tests/render/MeshTests.cpp
+    tests/vk/DeletionQueueTests.cpp)
 
 if(WIN32)
     list(APPEND LUMEN_GROVE_LLVM_HINTS

@@ -27,7 +27,7 @@ void check_vk(VkResult result, const char* message)
 Renderer::Renderer(Window& window, bool enable_validation)
     : window_{window}, context_{window, enable_validation}, device_{context_},
       swapchain_{device_, context_, window.framebuffer_extent()},
-      triangle_pass_{device_, swapchain_.format()}
+      triangle_pass_{device_, swapchain_.format(), VK_FORMAT_UNDEFINED}
 {
     create_frame_contexts();
     create_swapchain_sync();
@@ -241,7 +241,7 @@ void Renderer::recreate_swapchain()
     destroy_swapchain_sync();
     swapchain_.recreate(extent);
     create_swapchain_sync();
-    triangle_pass_.recreate(swapchain_.format());
+    triangle_pass_.recreate(swapchain_.format(), VK_FORMAT_UNDEFINED);
 }
 
 void Renderer::record_command_buffer(VkCommandBuffer command_buffer,
