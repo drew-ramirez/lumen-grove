@@ -14,14 +14,16 @@ namespace lg::passes {
 class TrianglePass {
   public:
     TrianglePass() = default;
-    TrianglePass(const vk::Device& device, VkFormat color_format);
+    TrianglePass(const vk::Device& device,
+                 VkFormat color_format,
+                 VkFormat depth_format);
 
     TrianglePass(const TrianglePass&) = delete;
     TrianglePass& operator=(const TrianglePass&) = delete;
     TrianglePass(TrianglePass&&) = delete;
     TrianglePass& operator=(TrianglePass&&) = delete;
 
-    void recreate(VkFormat color_format);
+    void recreate(VkFormat color_format, VkFormat depth_format);
     void record(VkCommandBuffer command_buffer, VkExtent2D extent) const;
 
   private:

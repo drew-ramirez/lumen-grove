@@ -14,24 +14,45 @@ std::filesystem::path shader_path(const char* relative_path)
 
 } // namespace
 
-TrianglePass::TrianglePass(const vk::Device& device, VkFormat color_format)
+TrianglePass::TrianglePass(const vk::Device& device,
+                           VkFormat color_format,
+                           VkFormat depth_format)
     : device_{&device}, vertex_shader_{device.logical_device(),
                                        shader_path("raster/triangle.vert.spv")},
       fragment_shader_{device.logical_device(),
                        shader_path("raster/triangle.frag.spv")},
       pipeline_{device.logical_device(),
-                color_format,
-                vertex_shader_.handle(),
-                fragment_shader_.handle()}
+                vk::GraphicsPipelineCreateInfo{
+                    .color_format = color_format,
+                    .depth_format = depth_format,
+                    .vertex_shader = vertex_shader_.handle(),
+                    .fragment_shader = fragment_shader_.handle(),
+                    .vertex_bindings = {},
+                    .vertex_attributes = {},
+                    .descriptor_set_layouts = {},
+                    .push_constant_ranges = {},
+                    .debug_name = "Triangle",
+                    .depth_test_enabled = false,
+                }}
 {
 }
 
-void TrianglePass::recreate(VkFormat color_format)
+void TrianglePass::recreate(VkFormat color_format, VkFormat depth_format)
 {
-    pipeline_ = vk::GraphicsPipeline{device_->logical_device(),
-                                     color_format,
-                                     vertex_shader_.handle(),
-                                     fragment_shader_.handle()};
+    pipeline_ =
+        vk::GraphicsPipeline{device_->logical_device(),
+                             vk::GraphicsPipelineCreateInfo{
+                                 .color_format = color_format,
+                                 .depth_format = depth_format,
+                                 .vertex_shader = vertex_shader_.handle(),
+                                 .fragment_shader = fragment_shader_.handle(),
+                                 .vertex_bindings = {},
+                                 .vertex_attributes = {},
+                                 .descriptor_set_layouts = {},
+                                 .push_constant_ranges = {},
+                                 .debug_name = "Triangle",
+                                 .depth_test_enabled = false,
+                             }};
 }
 
 void TrianglePass::record(VkCommandBuffer command_buffer,

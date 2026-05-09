@@ -1,0 +1,15 @@
+#include "render/DescriptorModel.hpp"
+
+#include <catch2/catch_test_macros.hpp>
+
+TEST_CASE("Descriptor model v1 set and binding constants are stable",
+          "[render][descriptors]")
+{
+    REQUIRE(lg::render::descriptor_sets::global == 0);
+    REQUIRE(lg::render::descriptor_sets::material == 1);
+    REQUIRE(lg::render::descriptor_sets::object == 2);
+    REQUIRE(lg::render::descriptor_sets::count == 3);
+
+    REQUIRE(lg::render::descriptor_bindings::camera == 0);
+    REQUIRE(lg::render::descriptor_bindings::material_data == 0);
+}

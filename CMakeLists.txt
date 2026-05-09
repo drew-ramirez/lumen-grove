@@ -18,6 +18,7 @@ find_package(glm CONFIG REQUIRED)
 find_package(spdlog CONFIG REQUIRED)
 find_package(vk-bootstrap CONFIG REQUIRED)
 find_package(volk CONFIG REQUIRED)
+find_package(VulkanMemoryAllocator CONFIG REQUIRED)
 
 set(LUMEN_GROVE_CORE_SOURCES
     src/app/Application.cpp
@@ -25,14 +26,19 @@ set(LUMEN_GROVE_CORE_SOURCES
     src/app/Time.cpp
     src/core/Logger.cpp
     src/passes/ClearPass.cpp
+    src/passes/MeshPass.cpp
     src/passes/TrianglePass.cpp
     src/platform/Window.cpp
     src/render/Camera.cpp
+    src/render/Mesh.cpp
     src/render/Renderer.cpp
+    src/vk/Buffer.cpp
     src/vk/Commands.cpp
     src/vk/DebugUtils.cpp
+    src/vk/Descriptor.cpp
     src/vk/Device.cpp
     src/vk/Image.cpp
+    src/vk/Memory.cpp
     src/vk/Pipeline.cpp
     src/vk/ShaderModule.cpp
     src/vk/Swapchain.cpp
@@ -46,15 +52,25 @@ set(LUMEN_GROVE_CORE_HEADERS
     src/core/Logger.hpp
     src/core/Math.hpp
     src/passes/ClearPass.hpp
+    src/passes/MeshPass.hpp
     src/passes/TrianglePass.hpp
     src/platform/Window.hpp
     src/render/Camera.hpp
+    src/render/DescriptorModel.hpp
+    src/render/DrawPacket.hpp
+    src/render/Materials.hpp
+    src/render/Mesh.hpp
+    src/render/RenderTargets.hpp
     src/render/Renderer.hpp
+    src/vk/Buffer.hpp
     src/vk/Commands.hpp
     src/vk/DebugUtils.hpp
+    src/vk/DeletionQueue.hpp
+    src/vk/Descriptor.hpp
     src/vk/Device.hpp
     src/vk/FrameContext.hpp
     src/vk/Image.hpp
+    src/vk/Memory.hpp
     src/vk/Pipeline.hpp
     src/vk/ShaderModule.hpp
     src/vk/Swapchain.hpp
@@ -75,7 +91,10 @@ target_compile_definitions(lumen_grove_core
         GLFW_INCLUDE_NONE
         GLM_FORCE_DEPTH_ZERO_TO_ONE
         GLM_FORCE_RADIANS
-        LG_SHADER_DIR=\"${CMAKE_BINARY_DIR}/shaders\")
+        LG_SHADER_DIR=\"${CMAKE_BINARY_DIR}/shaders\"
+        VK_NO_PROTOTYPES
+        VMA_DYNAMIC_VULKAN_FUNCTIONS=1
+        VMA_STATIC_VULKAN_FUNCTIONS=0)
 
 target_link_libraries(lumen_grove_core
     PUBLIC
@@ -84,6 +103,7 @@ target_link_libraries(lumen_grove_core
         spdlog::spdlog
         vk-bootstrap::vk-bootstrap
         volk::volk
+        GPUOpen::VulkanMemoryAllocator
         Vulkan::Vulkan)
 
 if(MSVC)
@@ -96,6 +116,8 @@ add_executable(lumen_grove src/main.cpp)
 target_link_libraries(lumen_grove PRIVATE lumen_grove::core)
 
 set(LUMEN_GROVE_SHADERS
+    ${CMAKE_SOURCE_DIR}/shaders/raster/mesh.frag
+    ${CMAKE_SOURCE_DIR}/shaders/raster/mesh.vert
     ${CMAKE_SOURCE_DIR}/shaders/raster/triangle.frag
     ${CMAKE_SOURCE_DIR}/shaders/raster/triangle.vert)
 
@@ -138,7 +160,10 @@ add_executable(lumen_grove_tests
     tests/app/ApplicationTests.cpp
     tests/app/InputTests.cpp
     tests/app/TimeTests.cpp
-    tests/math/CameraTests.cpp)
+    tests/math/CameraTests.cpp
+    tests/render/DescriptorModelTests.cpp
+    tests/render/MeshTests.cpp
+    tests/vk/DeletionQueueTests.cpp)
 target_link_libraries(lumen_grove_tests
     PRIVATE
         Catch2::Catch2WithMain
@@ -157,7 +182,10 @@ set(LUMEN_GROVE_FORMAT_FILES
     tests/app/ApplicationTests.cpp
     tests/app/InputTests.cpp
     tests/app/TimeTests.cpp
-    tests/math/CameraTests.cpp)
+    tests/math/CameraTests.cpp
+    tests/render/DescriptorModelTests.cpp
+    tests/render/MeshTests.cpp
+    tests/vk/DeletionQueueTests.cpp)
 
 if(WIN32)
     list(APPEND LUMEN_GROVE_LLVM_HINTS

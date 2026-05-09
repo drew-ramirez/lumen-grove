@@ -1,0 +1,240 @@
+#include "passes/MeshPass.hpp"
+
+#include "render/Camera.hpp"
+#include "render/DescriptorModel.hpp"
+#include "render/DrawPacket.hpp"
+#include "vk/Device.hpp"
+#include "vk/FrameContext.hpp"
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
+#include <stdexcept>
+#include <vector>
+
+namespace lg::passes {
+namespace {
+
+std::filesystem::path shader_path(const char* relative_path)
+{
+    return std::filesystem::path{LG_SHADER_DIR} / relative_path;
+}
+
+[[nodiscard]] std::span<const std::byte>
+material_bytes(const render::MaterialGpuData& material)
+{
+    return std::as_bytes(std::span{&material, 1});
+}
+
+} // namespace
+
+MeshPass::MeshPass(const vk::Device& device,
+                   const vk::Allocator& allocator,
+                   VkFormat color_format,
+                   VkFormat depth_format)
+    : device_{&device}, vertex_shader_{device.logical_device(),
+                                       shader_path("raster/mesh.vert.spv")},
+      fragment_shader_{device.logical_device(),
+                       shader_path("raster/mesh.frag.spv")},
+      cube_mesh_{render::create_cube_mesh(allocator, device)},
+      material_buffer_{
+          allocator,
+          vk::BufferCreateInfo{
+              .size = sizeof(render::MaterialGpuData),
+              .usage = VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
+              .memory_usage = VMA_MEMORY_USAGE_AUTO,
+              .allocation_flags =
+                  VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT |
+                  VMA_ALLOCATION_CREATE_MAPPED_BIT,
+              .debug_name = "Default Material Uniform Buffer",
+          },
+      }
+{
+    const render::MaterialGpuData material{
+        .base_color = {0.92F, 0.96F, 1.0F, 1.0F},
+    };
+    material_buffer_.write(material_bytes(material));
+    create_layouts();
+    create_pipeline(color_format, depth_format);
+}
+
+void MeshPass::recreate(VkFormat color_format, VkFormat depth_format)
+{
+    create_pipeline(color_format, depth_format);
+}
+
+void MeshPass::create_descriptors(std::span<vk::FrameContext> frames)
+{
+    const std::array pool_sizes{
+        VkDescriptorPoolSize{
+            .type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
+            .descriptorCount = static_cast<std::uint32_t>(frames.size() + 1),
+        },
+    };
+    descriptor_pool_ =
+        vk::DescriptorPool{device_->logical_device(),
+                           pool_sizes,
+                           static_cast<std::uint32_t>(frames.size() + 1),
+                           "Mesh Descriptor Pool"};
+
+    std::array<VkDescriptorSetLayout, 1> material_layouts{
+        material_layout_.handle(),
+    };
+    material_descriptor_set_ =
+        descriptor_pool_.allocate(material_layouts).front();
+    vk::write_uniform_buffer_descriptor(
+        device_->logical_device(),
+        material_descriptor_set_,
+        render::descriptor_bindings::material_data,
+        material_buffer_.handle(),
+        sizeof(render::MaterialGpuData));
+
+    std::vector<VkDescriptorSetLayout> global_layouts(frames.size(),
+                                                      global_layout_.handle());
+    const auto global_sets = descriptor_pool_.allocate(global_layouts);
+    for (std::size_t index = 0; index < frames.size(); ++index) {
+        frames[index].global_descriptor_set = global_sets[index];
+        vk::write_uniform_buffer_descriptor(
+            device_->logical_device(),
+            frames[index].global_descriptor_set,
+            render::descriptor_bindings::camera,
+            frames[index].camera_buffer.handle(),
+            sizeof(CameraGpuData));
+    }
+}
+
+void MeshPass::record(VkCommandBuffer command_buffer,
+                      VkExtent2D extent,
+                      const vk::FrameContext& frame,
+                      std::span<const render::DrawPacket> draws) const
+{
+    if (material_descriptor_set_ == VK_NULL_HANDLE ||
+        frame.global_descriptor_set == VK_NULL_HANDLE) {
+        throw std::runtime_error("Mesh descriptors were not created.");
+    }
+
+    const VkViewport viewport{
+        .x = 0.0F,
+        .y = 0.0F,
+        .width = static_cast<float>(extent.width),
+        .height = static_cast<float>(extent.height),
+        .minDepth = 0.0F,
+        .maxDepth = 1.0F,
+    };
+    const VkRect2D scissor{
+        .offset = VkOffset2D{.x = 0, .y = 0},
+        .extent = extent,
+    };
+
+    vkCmdBindPipeline(
+        command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline_.handle());
+    vkCmdSetViewport(command_buffer, 0, 1, &viewport);
+    vkCmdSetScissor(command_buffer, 0, 1, &scissor);
+
+    const std::array descriptor_sets{
+        frame.global_descriptor_set,
+        material_descriptor_set_,
+    };
+    vkCmdBindDescriptorSets(command_buffer,
+                            VK_PIPELINE_BIND_POINT_GRAPHICS,
+                            pipeline_.layout(),
+                            0,
+                            static_cast<std::uint32_t>(descriptor_sets.size()),
+                            descriptor_sets.data(),
+                            0,
+                            nullptr);
+
+    for (const auto& draw : draws) {
+        if (draw.mesh == nullptr || draw.mesh->index_count() == 0) {
+            continue;
+        }
+
+        const std::array<VkBuffer, 1> vertex_buffers{
+            draw.mesh->vertex_buffer(),
+        };
+        const std::array<VkDeviceSize, 1> offsets{0};
+        vkCmdBindVertexBuffers(
+            command_buffer,
+            0,
+            static_cast<std::uint32_t>(vertex_buffers.size()),
+            vertex_buffers.data(),
+            offsets.data());
+        vkCmdBindIndexBuffer(
+            command_buffer, draw.mesh->index_buffer(), 0, VK_INDEX_TYPE_UINT32);
+
+        vkCmdPushConstants(command_buffer,
+                           pipeline_.layout(),
+                           VK_SHADER_STAGE_VERTEX_BIT,
+                           0,
+                           sizeof(glm::mat4),
+                           &draw.model);
+        vkCmdDrawIndexed(command_buffer, draw.mesh->index_count(), 1, 0, 0, 0);
+    }
+}
+
+void MeshPass::create_layouts()
+{
+    const VkDescriptorSetLayoutBinding camera_binding{
+        .binding = render::descriptor_bindings::camera,
+        .descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
+        .descriptorCount = 1,
+        .stageFlags = VK_SHADER_STAGE_VERTEX_BIT,
+        .pImmutableSamplers = nullptr,
+    };
+    const VkDescriptorSetLayoutBinding material_binding{
+        .binding = render::descriptor_bindings::material_data,
+        .descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
+        .descriptorCount = 1,
+        .stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT,
+        .pImmutableSamplers = nullptr,
+    };
+    global_layout_ =
+        vk::DescriptorSetLayout{device_->logical_device(),
+                                std::span{&camera_binding, 1},
+                                "Global Frame Descriptor Set Layout"};
+    material_layout_ =
+        vk::DescriptorSetLayout{device_->logical_device(),
+                                std::span{&material_binding, 1},
+                                "Material Descriptor Set Layout"};
+    object_layout_ =
+        vk::DescriptorSetLayout{device_->logical_device(),
+                                std::span<const VkDescriptorSetLayoutBinding>{},
+                                "Reserved Object Descriptor Set Layout"};
+}
+
+void MeshPass::create_pipeline(VkFormat color_format, VkFormat depth_format)
+{
+    const auto binding = render::vertex_binding_description();
+    const auto attributes = render::vertex_attribute_descriptions();
+    const std::array descriptor_layouts{
+        global_layout_.handle(),
+        material_layout_.handle(),
+        object_layout_.handle(),
+    };
+    const VkPushConstantRange model_push_constants{
+        .stageFlags = VK_SHADER_STAGE_VERTEX_BIT,
+        .offset = 0,
+        .size = sizeof(glm::mat4),
+    };
+
+    // The pipeline layout mirrors the descriptor model: set 0 is per-frame
+    // camera data, set 1 is material data, and set 2 is reserved for object or
+    // storage data
+    pipeline_ = vk::GraphicsPipeline{
+        device_->logical_device(),
+        vk::GraphicsPipelineCreateInfo{
+            .color_format = color_format,
+            .depth_format = depth_format,
+            .vertex_shader = vertex_shader_.handle(),
+            .fragment_shader = fragment_shader_.handle(),
+            .vertex_bindings = std::span{&binding, 1},
+            .vertex_attributes = attributes,
+            .descriptor_set_layouts = descriptor_layouts,
+            .push_constant_ranges = std::span{&model_push_constants, 1},
+            .debug_name = "Mesh",
+            .depth_test_enabled = true,
+        }};
+}
+
+} // namespace lg::passes

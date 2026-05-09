@@ -8,6 +8,7 @@
     "spdlog",
     "vk-bootstrap",
     "volk",
-    "vulkan"
+    "vulkan",
+    "vulkan-memory-allocator"
   ]
 }

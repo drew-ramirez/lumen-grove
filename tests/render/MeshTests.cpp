@@ -1,0 +1,25 @@
+#include "render/Mesh.hpp"
+
+#include <catch2/catch_test_macros.hpp>
+
+#include <cstddef>
+
+TEST_CASE("Vertex layout matches shader input contract", "[render][mesh]")
+{
+    const auto binding = lg::render::vertex_binding_description();
+    const auto attributes = lg::render::vertex_attribute_descriptions();
+
+    REQUIRE(binding.binding == 0);
+    REQUIRE(binding.stride == sizeof(lg::render::Vertex));
+    REQUIRE(binding.inputRate == VK_VERTEX_INPUT_RATE_VERTEX);
+
+    REQUIRE(attributes[0].location == 0);
+    REQUIRE(attributes[0].binding == 0);
+    REQUIRE(attributes[0].format == VK_FORMAT_R32G32B32_SFLOAT);
+    REQUIRE(attributes[0].offset == offsetof(lg::render::Vertex, position));
+
+    REQUIRE(attributes[1].location == 1);
+    REQUIRE(attributes[1].binding == 0);
+    REQUIRE(attributes[1].format == VK_FORMAT_R32G32B32_SFLOAT);
+    REQUIRE(attributes[1].offset == offsetof(lg::render::Vertex, color));
+}

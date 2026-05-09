@@ -1,0 +1,19 @@
+#pragma once
+
+#include <cstdint>
+
+namespace lg::render {
+
+namespace descriptor_sets {
+inline constexpr std::uint32_t global = 0;
+inline constexpr std::uint32_t material = 1;
+inline constexpr std::uint32_t object = 2;
+inline constexpr std::uint32_t count = 3;
+} // namespace descriptor_sets
+
+namespace descriptor_bindings {
+inline constexpr std::uint32_t camera = 0;
+inline constexpr std::uint32_t material_data = 0;
+} // namespace descriptor_bindings
+
+} // namespace lg::render
