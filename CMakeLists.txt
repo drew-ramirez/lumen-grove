@@ -26,9 +26,11 @@ set(LUMEN_GROVE_CORE_SOURCES
     src/app/Time.cpp
     src/core/Logger.cpp
     src/passes/ClearPass.cpp
+    src/passes/MeshPass.cpp
     src/passes/TrianglePass.cpp
     src/platform/Window.cpp
     src/render/Camera.cpp
+    src/render/Mesh.cpp
     src/render/Renderer.cpp
     src/vk/Buffer.cpp
     src/vk/Commands.cpp
@@ -50,12 +52,15 @@ set(LUMEN_GROVE_CORE_HEADERS
     src/core/Logger.hpp
     src/core/Math.hpp
     src/passes/ClearPass.hpp
+    src/passes/MeshPass.hpp
     src/passes/TrianglePass.hpp
     src/platform/Window.hpp
     src/render/Camera.hpp
     src/render/DescriptorModel.hpp
     src/render/DrawPacket.hpp
     src/render/Materials.hpp
+    src/render/Mesh.hpp
+    src/render/RenderTargets.hpp
     src/render/Renderer.hpp
     src/vk/Buffer.hpp
     src/vk/Commands.hpp

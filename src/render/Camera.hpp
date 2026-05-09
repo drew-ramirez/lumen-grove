@@ -1,6 +1,7 @@
 #pragma once
 
 #include <glm/mat4x4.hpp>
+#include <glm/vec4.hpp>
 #include <glm/vec3.hpp>
 
 namespace lg {
@@ -20,6 +21,14 @@ struct Camera {
     float far_plane{1000.0F};
 };
 
+struct CameraGpuData {
+    glm::mat4 view{1.0F};
+    glm::mat4 projection{1.0F};
+    glm::mat4 view_projection{1.0F};
+    glm::vec4 camera_position{0.0F, 0.0F, 0.0F, 1.0F};
+};
+
+static_assert(sizeof(CameraGpuData) % 16 == 0);
 [[nodiscard]] CameraBasis camera_basis(const Camera& camera);
 [[nodiscard]] glm::mat4 camera_view_matrix(const Camera& camera);
 [[nodiscard]] glm::mat4 camera_projection_matrix(const Camera& camera,
