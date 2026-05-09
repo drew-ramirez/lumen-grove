@@ -48,3 +48,41 @@ TEST_CASE("Yaw rotates camera forward toward positive X", "[math][camera]")
     REQUIRE(basis.forward.x == Catch::Approx(1.0F).margin(0.0001F));
     REQUIRE(basis.forward.z == Catch::Approx(0.0F).margin(0.0001F));
 }
+
+TEST_CASE("Fly camera movement is frame-time scaled", "[math][camera]")
+{
+    lg::Camera camera{};
+    const auto start = camera.position;
+
+    lg::update_fly_camera(camera,
+                          lg::CameraControlState{
+                              .move_forward = true,
+                              .delta_seconds = 0.5F,
+                          },
+                          lg::CameraController{.move_speed = 4.0F});
+
+    REQUIRE(camera.position.x == Catch::Approx(start.x).margin(0.0001F));
+    REQUIRE(camera.position.y == Catch::Approx(start.y).margin(0.0001F));
+    REQUIRE(camera.position.z == Catch::Approx(start.z - 2.0F).margin(0.0001F));
+}
+
+TEST_CASE("Fly camera mouse look and pitch clamp are applied", "[math][camera]")
+{
+    lg::Camera camera{};
+    constexpr float pitch_limit = 0.25F;
+
+    lg::update_fly_camera(camera,
+                          lg::CameraControlState{
+                              .look_enabled = true,
+                              .mouse_delta_x = 10.0F,
+                              .mouse_delta_y = -1000.0F,
+                          },
+                          lg::CameraController{
+                              .move_speed = 1.0F,
+                              .mouse_sensitivity = 0.01F,
+                              .pitch_limit_radians = pitch_limit,
+                          });
+
+    REQUIRE(camera.yaw_radians == Catch::Approx(0.1F).margin(0.0001F));
+    REQUIRE(camera.pitch_radians == Catch::Approx(pitch_limit).margin(0.0001F));
+}
