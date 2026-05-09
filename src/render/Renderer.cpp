@@ -1,16 +1,21 @@
 #include "render/Renderer.hpp"
 
 #include "core/Logger.hpp"
+#include "render/DrawPacket.hpp"
 #include "vk/Commands.hpp"
 #include "vk/DebugUtils.hpp"
 #include "vk/Image.hpp"
 #include "vk/Sync.hpp"
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <span>
 #include <stdexcept>
 #include <string>
+
+#include <glm/gtc/matrix_transform.hpp>
 
 namespace lg {
 namespace {
@@ -22,14 +27,46 @@ void check_vk(VkResult result, const char* message)
     }
 }
 
+VkFormat select_depth_format(VkPhysicalDevice physical_device)
+{
+    constexpr std::array candidates{
+        VK_FORMAT_D32_SFLOAT,
+        VK_FORMAT_D32_SFLOAT_S8_UINT,
+        VK_FORMAT_D24_UNORM_S8_UINT,
+    };
+
+    for (const auto format : candidates) {
+        VkFormatProperties properties{};
+        vkGetPhysicalDeviceFormatProperties(
+            physical_device, format, &properties);
+        if ((properties.optimalTilingFeatures &
+             VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT) != 0U) {
+            return format;
+        }
+    }
+
+    throw std::runtime_error("Failed to find a supported depth format.");
+}
+
+[[nodiscard]] std::span<const std::byte>
+camera_bytes(const CameraGpuData& camera_data)
+{
+    return std::as_bytes(std::span{&camera_data, 1});
+}
+
 } // namespace
 
 Renderer::Renderer(Window& window, bool enable_validation)
     : window_{window}, context_{window, enable_validation}, device_{context_},
+      allocator_{context_, device_},
       swapchain_{device_, context_, window.framebuffer_extent()},
-      triangle_pass_{device_, swapchain_.format(), VK_FORMAT_UNDEFINED}
+      depth_format_{select_depth_format(device_.physical_device())},
+      triangle_pass_{device_, swapchain_.format(), depth_format_},
+      mesh_pass_{device_, allocator_, swapchain_.format(), depth_format_}
 {
+    create_depth_resources();
     create_frame_contexts();
+    mesh_pass_.create_descriptors(frames_);
     create_swapchain_sync();
     log().info("Renderer initialized");
 }
@@ -41,7 +78,7 @@ Renderer::~Renderer()
     destroy_swapchain_sync();
 }
 
-bool Renderer::draw_frame(double elapsed_seconds)
+bool Renderer::draw_frame(double delta_seconds, double elapsed_seconds)
 {
     if (window_.consume_framebuffer_resized()) {
         recreate_swapchain();
@@ -57,6 +94,7 @@ bool Renderer::draw_frame(double elapsed_seconds)
                              VK_TRUE,
                              std::numeric_limits<std::uint64_t>::max()),
              "Failed while waiting for a frame fence.");
+    frame.deferred_deletions.flush();
 
     std::uint32_t image_index = 0;
     const VkResult acquire_result =
@@ -80,7 +118,9 @@ bool Renderer::draw_frame(double elapsed_seconds)
     check_vk(vkResetCommandPool(device, frame.command_pool, 0),
              "Failed to reset command pool.");
 
-    record_command_buffer(frame.command_buffer, image_index, elapsed_seconds);
+    update_camera_buffer(frame, delta_seconds);
+    record_command_buffer(
+        frame.command_buffer, image_index, frame, elapsed_seconds);
 
     const VkSemaphoreSubmitInfo wait_semaphore{
         .sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO,
@@ -163,6 +203,20 @@ void Renderer::create_frame_contexts()
         frame.in_flight = vk::create_signaled_fence(device);
 
         const auto suffix = std::to_string(index);
+        const auto camera_name = "Camera Uniform Buffer " + suffix;
+        frame.camera_buffer = vk::Buffer{
+            allocator_,
+            vk::BufferCreateInfo{
+                .size = sizeof(CameraGpuData),
+                .usage = VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
+                .memory_usage = VMA_MEMORY_USAGE_AUTO,
+                .allocation_flags =
+                    VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT |
+                    VMA_ALLOCATION_CREATE_MAPPED_BIT,
+                .debug_name = camera_name,
+            },
+        };
+
         vk::set_object_name(device,
                             VK_OBJECT_TYPE_COMMAND_POOL,
                             vk::object_handle(frame.command_pool),
@@ -180,6 +234,21 @@ void Renderer::create_frame_contexts()
                             vk::object_handle(frame.in_flight),
                             "Frame Fence " + suffix);
     }
+}
+
+void Renderer::create_depth_resources()
+{
+    depth_image_ = vk::Image{
+        allocator_,
+        vk::ImageCreateInfo{
+            .extent = swapchain_.extent(),
+            .format = depth_format_,
+            .usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT,
+            .aspect = VK_IMAGE_ASPECT_DEPTH_BIT,
+            .memory_usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE,
+            .debug_name = "Swapchain Depth Image",
+        },
+    };
 }
 
 void Renderer::create_swapchain_sync()
@@ -202,6 +271,7 @@ void Renderer::destroy_frame_contexts() noexcept
 {
     const auto device = device_.logical_device();
     for (auto& frame : frames_) {
+        frame.deferred_deletions.flush();
         if (frame.in_flight != VK_NULL_HANDLE) {
             vkDestroyFence(device, frame.in_flight, nullptr);
             frame.in_flight = VK_NULL_HANDLE;
@@ -240,12 +310,42 @@ void Renderer::recreate_swapchain()
     wait_idle();
     destroy_swapchain_sync();
     swapchain_.recreate(extent);
+    create_depth_resources();
     create_swapchain_sync();
-    triangle_pass_.recreate(swapchain_.format(), VK_FORMAT_UNDEFINED);
+    triangle_pass_.recreate(swapchain_.format(), depth_format_);
+    mesh_pass_.recreate(swapchain_.format(), depth_format_);
+}
+
+void Renderer::update_camera_buffer(vk::FrameContext& frame,
+                                    double delta_seconds)
+{
+    auto& input = window_.input();
+    const auto cursor_delta = input.consume_cursor_delta();
+    const CameraControlState controls{
+        .move_forward = input.is_key_down(Key::w),
+        .move_backward = input.is_key_down(Key::s),
+        .move_left = input.is_key_down(Key::a),
+        .move_right = input.is_key_down(Key::d),
+        .move_up = input.is_key_down(Key::e),
+        .move_down = input.is_key_down(Key::q),
+        .look_enabled = input.is_cursor_captured() ||
+                        input.is_mouse_button_down(MouseButton::right),
+        .mouse_delta_x = static_cast<float>(cursor_delta.x),
+        .mouse_delta_y = static_cast<float>(cursor_delta.y),
+        .delta_seconds = static_cast<float>(delta_seconds),
+    };
+    update_fly_camera(camera_, controls, camera_controller_);
+
+    const auto extent = swapchain_.extent();
+    const float aspect_ratio =
+        static_cast<float>(extent.width) / static_cast<float>(extent.height);
+    const auto gpu_data = camera_gpu_data(camera_, aspect_ratio);
+    frame.camera_buffer.write(camera_bytes(gpu_data));
 }
 
 void Renderer::record_command_buffer(VkCommandBuffer command_buffer,
                                      std::uint32_t image_index,
+                                     const vk::FrameContext& frame,
                                      double elapsed_seconds)
 {
     const VkCommandBufferBeginInfo begin_info{
@@ -275,12 +375,55 @@ void Renderer::record_command_buffer(VkCommandBuffer command_buffer,
             VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
             VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
 
+        // Depth is cleared every frame, so transitioning from UNDEFINED is
+        // valid and intentionally discards the previous frame's contents.
+        vk::transition_image_layout(
+            command_buffer,
+            depth_image_.handle(),
+            VK_IMAGE_ASPECT_DEPTH_BIT,
+            VK_IMAGE_LAYOUT_UNDEFINED,
+            VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL,
+            VK_PIPELINE_STAGE_2_NONE,
+            VK_ACCESS_2_NONE,
+            VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT |
+                VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT,
+            VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT);
+
         {
             const vk::ScopedCommandLabel clear_label{
-                command_buffer, "Clear + Triangle Pass", 0.2F, 0.8F, 0.3F};
-            clear_pass_.begin(
-                command_buffer, image_view, extent, elapsed_seconds);
-            triangle_pass_.record(command_buffer, extent);
+                command_buffer,
+                "Clear + Triangle + Mesh Pass",
+                0.2F,
+                0.8F,
+                0.3F};
+            clear_pass_.begin(command_buffer,
+                              image_view,
+                              depth_image_.view(),
+                              extent,
+                              elapsed_seconds);
+            // Optional triangle comparison draw; leave disabled for the cube
+            // scene so it has no per-frame GPU cost.
+            // triangle_pass_.record(command_buffer, extent);
+
+            const float time = static_cast<float>(elapsed_seconds);
+            const auto first_model = glm::rotate(
+                glm::mat4{1.0F}, time * 0.45F, glm::vec3{0.0F, 1.0F, 0.0F});
+            const auto second_model =
+                glm::translate(glm::mat4{1.0F}, glm::vec3{1.2F, 0.0F, -1.1F}) *
+                glm::rotate(glm::mat4{1.0F},
+                            -time * 0.35F,
+                            glm::vec3{0.3F, 1.0F, 0.0F});
+            const std::array<render::DrawPacket, 2> draws{
+                render::DrawPacket{
+                    .mesh = &mesh_pass_.cube_mesh(),
+                    .model = first_model,
+                },
+                render::DrawPacket{
+                    .mesh = &mesh_pass_.cube_mesh(),
+                    .model = second_model,
+                },
+            };
+            mesh_pass_.record(command_buffer, extent, frame, draws);
             clear_pass_.end(command_buffer);
         }
 

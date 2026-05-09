@@ -102,7 +102,8 @@ int Application::run()
             continue;
         }
 
-        if (renderer.draw_frame(frame_time.elapsed_seconds)) {
+        if (renderer.draw_frame(frame_time.delta_seconds,
+                                frame_time.elapsed_seconds)) {
             ++rendered_frames;
         }
     }

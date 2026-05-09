@@ -1,10 +1,14 @@
 #pragma once
 
 #include "passes/ClearPass.hpp"
+#include "passes/MeshPass.hpp"
 #include "passes/TrianglePass.hpp"
 #include "platform/Window.hpp"
+#include "render/Camera.hpp"
 #include "vk/Device.hpp"
 #include "vk/FrameContext.hpp"
+#include "vk/Image.hpp"
+#include "vk/Memory.hpp"
 #include "vk/Swapchain.hpp"
 #include "vk/VulkanContext.hpp"
 
@@ -24,7 +28,7 @@ class Renderer {
     Renderer(Renderer&&) = delete;
     Renderer& operator=(Renderer&&) = delete;
 
-    [[nodiscard]] bool draw_frame(double elapsed_seconds);
+    [[nodiscard]] bool draw_frame(double delta_seconds, double elapsed_seconds);
     void wait_idle() const;
 
   private:
@@ -32,21 +36,30 @@ class Renderer {
 
     void create_frame_contexts();
     void create_swapchain_sync();
+    void create_depth_resources();
     void destroy_frame_contexts() noexcept;
     void destroy_swapchain_sync() noexcept;
     void recreate_swapchain();
+    void update_camera_buffer(vk::FrameContext& frame, double delta_seconds);
     void record_command_buffer(VkCommandBuffer command_buffer,
                                std::uint32_t image_index,
+                               const vk::FrameContext& frame,
                                double elapsed_seconds);
 
     Window& window_;
     vk::VulkanContext context_;
     vk::Device device_;
+    vk::Allocator allocator_;
     vk::Swapchain swapchain_;
+    VkFormat depth_format_{VK_FORMAT_UNDEFINED};
+    vk::Image depth_image_{};
     passes::ClearPass clear_pass_{};
     passes::TrianglePass triangle_pass_;
+    passes::MeshPass mesh_pass_;
     std::array<vk::FrameContext, frames_in_flight> frames_{};
     std::vector<VkSemaphore> image_render_finished_{};
+    Camera camera_{};
+    CameraController camera_controller_{};
     std::size_t current_frame_{0};
 };
 

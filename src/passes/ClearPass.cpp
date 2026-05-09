@@ -7,6 +7,7 @@ namespace lg::passes {
 
 void ClearPass::begin(VkCommandBuffer command_buffer,
                       VkImageView target_view,
+                      VkImageView depth_view,
                       VkExtent2D extent,
                       double elapsed_seconds) const
 {
@@ -33,6 +34,21 @@ void ClearPass::begin(VkCommandBuffer command_buffer,
         .storeOp = VK_ATTACHMENT_STORE_OP_STORE,
         .clearValue = clear_value,
     };
+    const VkClearValue depth_clear_value{
+        .depthStencil = {.depth = 1.0F, .stencil = 0},
+    };
+    const VkRenderingAttachmentInfo depth_attachment{
+        .sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
+        .pNext = nullptr,
+        .imageView = depth_view,
+        .imageLayout = VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL,
+        .resolveMode = VK_RESOLVE_MODE_NONE,
+        .resolveImageView = VK_NULL_HANDLE,
+        .resolveImageLayout = VK_IMAGE_LAYOUT_UNDEFINED,
+        .loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR,
+        .storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE,
+        .clearValue = depth_clear_value,
+    };
     const VkRenderingInfo rendering_info{
         .sType = VK_STRUCTURE_TYPE_RENDERING_INFO,
         .pNext = nullptr,
@@ -46,7 +62,8 @@ void ClearPass::begin(VkCommandBuffer command_buffer,
         .viewMask = 0,
         .colorAttachmentCount = 1,
         .pColorAttachments = &color_attachment,
-        .pDepthAttachment = nullptr,
+        .pDepthAttachment =
+            depth_view == VK_NULL_HANDLE ? nullptr : &depth_attachment,
         .pStencilAttachment = nullptr,
     };
     vkCmdBeginRendering(command_buffer, &rendering_info);
