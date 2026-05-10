@@ -152,6 +152,9 @@ set(LUMEN_GROVE_SHADERS
     ${CMAKE_SOURCE_DIR}/shaders/raster/triangle.frag
     ${CMAKE_SOURCE_DIR}/shaders/raster/triangle.vert)
 
+set(LUMEN_GROVE_SHADER_INCLUDES
+    ${CMAKE_SOURCE_DIR}/shaders/common/lights.glsl)
+
 find_program(GLSLC_EXE
     NAMES glslc glslc.exe
     HINTS "$ENV{VULKAN_SDK}/Bin")
@@ -166,9 +169,10 @@ foreach(shader ${LUMEN_GROVE_SHADERS})
         add_custom_command(
             OUTPUT ${shader_output}
             COMMAND ${CMAKE_COMMAND} -E make_directory ${shader_output_dir}
-            COMMAND ${GLSLC_EXE} --target-env=vulkan1.3 ${shader}
+            COMMAND ${GLSLC_EXE} --target-env=vulkan1.3
+                    -I ${CMAKE_SOURCE_DIR}/shaders ${shader}
                     -o ${shader_output}
-            DEPENDS ${shader}
+            DEPENDS ${shader} ${LUMEN_GROVE_SHADER_INCLUDES}
             COMMENT "Compiling GLSL shader ${shader_rel}"
             VERBATIM)
     else()

@@ -215,7 +215,10 @@ void ImGuiLayer::begin_frame()
     ImGui::NewFrame();
 }
 
-void ImGuiLayer::build_debug_panel(const RendererStats& stats)
+void ImGuiLayer::build_debug_panel(
+    const RendererStats& stats,
+    std::span<DirectionalLight> directional_lights,
+    std::span<PointLight> point_lights)
 {
     if (!initialized_ || !show_stats_) {
         return;
@@ -230,6 +233,9 @@ void ImGuiLayer::build_debug_panel(const RendererStats& stats)
     ImGui::Text("Format %d", static_cast<int>(stats.swapchain_format));
     ImGui::Text(
         "Draws %u, instances %u", stats.draw_count, stats.instance_count);
+    ImGui::Text("Lights %u directional, %u point",
+                stats.directional_light_count,
+                stats.point_light_count);
     ImGui::Text("Texture mips %u", stats.texture_mip_levels);
     ImGui::Text("GPU estimate %.2f MiB",
                 static_cast<double>(stats.estimated_gpu_bytes) /
@@ -239,6 +245,32 @@ void ImGuiLayer::build_debug_panel(const RendererStats& stats)
     ImGui::BeginDisabled(!use_debug_clear_color_);
     ImGui::ColorEdit3("Clear color", debug_clear_color_.data());
     ImGui::EndDisabled();
+
+    if (ImGui::CollapsingHeader("Lights", ImGuiTreeNodeFlags_DefaultOpen)) {
+        for (std::size_t index = 0; index < directional_lights.size();
+             ++index) {
+            auto& light = directional_lights[index];
+            ImGui::PushID(static_cast<int>(index));
+            ImGui::SeparatorText(
+                ("Directional " + std::to_string(index + 1U)).c_str());
+            ImGui::SliderFloat3("Direction", &light.direction.x, -1.0F, 1.0F);
+            ImGui::ColorEdit3("Color", &light.color.x);
+            ImGui::SliderFloat("Intensity", &light.intensity, 0.0F, 8.0F);
+            ImGui::PopID();
+        }
+
+        for (std::size_t index = 0; index < point_lights.size(); ++index) {
+            auto& light = point_lights[index];
+            ImGui::PushID(static_cast<int>(index + directional_lights.size()));
+            ImGui::SeparatorText(
+                ("Point " + std::to_string(index + 1U)).c_str());
+            ImGui::SliderFloat3("Position", &light.position.x, -6.0F, 6.0F);
+            ImGui::ColorEdit3("Color", &light.color.x);
+            ImGui::SliderFloat("Intensity", &light.intensity, 0.0F, 12.0F);
+            ImGui::SliderFloat("Radius", &light.radius, 0.1F, 12.0F);
+            ImGui::PopID();
+        }
+    }
     ImGui::End();
 }
 

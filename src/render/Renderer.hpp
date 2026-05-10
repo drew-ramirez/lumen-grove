@@ -46,6 +46,7 @@ class Renderer {
     void recreate_swapchain();
     void update_stats(double delta_seconds);
     void update_camera_buffer(vk::FrameContext& frame, double delta_seconds);
+    void update_lighting_buffer(vk::FrameContext& frame);
     void record_command_buffer(VkCommandBuffer command_buffer,
                                std::uint32_t image_index,
                                const vk::FrameContext& frame,

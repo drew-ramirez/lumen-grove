@@ -53,6 +53,12 @@ camera_bytes(const CameraGpuData& camera_data)
     return std::as_bytes(std::span{&camera_data, 1});
 }
 
+[[nodiscard]] std::span<const std::byte>
+lighting_bytes(const render::LightingGpuData& lighting_data)
+{
+    return std::as_bytes(std::span{&lighting_data, 1});
+}
+
 [[nodiscard]] std::vector<VkImageView>
 swapchain_image_views(const vk::Swapchain& swapchain)
 {
@@ -157,8 +163,10 @@ bool Renderer::draw_frame(double delta_seconds, double elapsed_seconds)
 
     update_stats(delta_seconds);
     imgui_layer_->begin_frame();
-    imgui_layer_->build_debug_panel(stats_);
+    imgui_layer_->build_debug_panel(
+        stats_, scene_.directional_lights(), scene_.point_lights());
     update_camera_buffer(frame, delta_seconds);
+    update_lighting_buffer(frame);
     record_command_buffer(
         frame.command_buffer, image_index, frame, elapsed_seconds);
 
@@ -254,6 +262,19 @@ void Renderer::create_frame_contexts()
                     VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT |
                     VMA_ALLOCATION_CREATE_MAPPED_BIT,
                 .debug_name = camera_name,
+            },
+        };
+        const auto lighting_name = "Lighting Uniform Buffer " + suffix;
+        frame.lighting_buffer = vk::Buffer{
+            allocator_,
+            vk::BufferCreateInfo{
+                .size = sizeof(render::LightingGpuData),
+                .usage = VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
+                .memory_usage = VMA_MEMORY_USAGE_AUTO,
+                .allocation_flags =
+                    VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT |
+                    VMA_ALLOCATION_CREATE_MAPPED_BIT,
+                .debug_name = lighting_name,
             },
         };
 
@@ -374,6 +395,10 @@ void Renderer::update_stats(double delta_seconds)
         .swapchain_image_count = swapchain_.image_count(),
         .draw_count = static_cast<std::uint32_t>(scene_.renderable_count()),
         .instance_count = static_cast<std::uint32_t>(scene_.renderable_count()),
+        .directional_light_count =
+            static_cast<std::uint32_t>(scene_.directional_light_count()),
+        .point_light_count =
+            static_cast<std::uint32_t>(scene_.point_light_count()),
         .texture_mip_levels = mesh_pass_.texture_mip_levels(),
         .estimated_gpu_bytes = tools::estimate_tiny_renderer_gpu_bytes(
             extent,
@@ -414,6 +439,12 @@ void Renderer::update_camera_buffer(vk::FrameContext& frame,
         static_cast<float>(extent.width) / static_cast<float>(extent.height);
     const auto gpu_data = camera_gpu_data(camera_, aspect_ratio);
     frame.camera_buffer.write(camera_bytes(gpu_data));
+}
+
+void Renderer::update_lighting_buffer(vk::FrameContext& frame)
+{
+    const auto lighting_data = scene_.lighting_gpu_data();
+    frame.lighting_buffer.write(lighting_bytes(lighting_data));
 }
 
 void Renderer::record_command_buffer(VkCommandBuffer command_buffer,

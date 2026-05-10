@@ -20,4 +20,6 @@ TEST_CASE("Textured shader sources exist", "[smoke][shaders]")
         std::filesystem::path{LG_SOURCE_DIR} / "shaders/raster/textured.vert"));
     REQUIRE(std::filesystem::is_regular_file(
         std::filesystem::path{LG_SOURCE_DIR} / "shaders/raster/textured.frag"));
+    REQUIRE(std::filesystem::is_regular_file(
+        std::filesystem::path{LG_SOURCE_DIR} / "shaders/common/lights.glsl"));
 }

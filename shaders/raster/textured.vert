@@ -19,12 +19,14 @@ layout(push_constant) uniform ObjectPushConstants {
 layout(location = 0) out vec3 outColor;
 layout(location = 1) out vec2 outUv;
 layout(location = 2) out vec3 outNormal;
+layout(location = 3) out vec3 outWorldPosition;
 
 void main()
 {
-    gl_Position =
-        cameraData.viewProjection * objectData.model * vec4(inPosition, 1.0);
+    vec4 worldPosition = objectData.model * vec4(inPosition, 1.0);
+    gl_Position = cameraData.viewProjection * worldPosition;
     outColor = inColor;
     outUv = inUv;
     outNormal = mat3(transpose(inverse(objectData.model))) * inNormal;
+    outWorldPosition = worldPosition.xyz;
 }

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "render/Lighting.hpp"
 #include "render/RendererStats.hpp"
 
 #include <volk.h>
@@ -39,7 +40,9 @@ class ImGuiLayer {
     ImGuiLayer& operator=(ImGuiLayer&&) = delete;
 
     void begin_frame();
-    void build_debug_panel(const RendererStats& stats);
+    void build_debug_panel(const RendererStats& stats,
+                           std::span<DirectionalLight> directional_lights,
+                           std::span<PointLight> point_lights);
     void render(VkCommandBuffer command_buffer, std::uint32_t image_index);
     void release_swapchain_resources() noexcept;
     void recreate_framebuffers(VkExtent2D extent,
