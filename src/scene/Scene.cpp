@@ -62,6 +62,51 @@ std::size_t Scene::renderable_count() const noexcept
     return renderables_.size();
 }
 
+void Scene::add_directional_light(DirectionalLight light)
+{
+    directional_lights_.push_back(light);
+}
+
+void Scene::add_point_light(PointLight light)
+{
+    point_lights_.push_back(light);
+}
+
+std::size_t Scene::directional_light_count() const noexcept
+{
+    return directional_lights_.size();
+}
+
+std::size_t Scene::point_light_count() const noexcept
+{
+    return point_lights_.size();
+}
+
+std::span<DirectionalLight> Scene::directional_lights() noexcept
+{
+    return directional_lights_;
+}
+
+std::span<const DirectionalLight> Scene::directional_lights() const noexcept
+{
+    return directional_lights_;
+}
+
+std::span<PointLight> Scene::point_lights() noexcept
+{
+    return point_lights_;
+}
+
+std::span<const PointLight> Scene::point_lights() const noexcept
+{
+    return point_lights_;
+}
+
+render::LightingGpuData Scene::lighting_gpu_data() const
+{
+    return render::build_lighting_gpu_data(directional_lights_, point_lights_);
+}
+
 std::vector<render::DrawPacket>
 Scene::build_draw_packets(const MeshRegistry& meshes,
                           double elapsed_seconds) const
@@ -122,6 +167,24 @@ Scene create_demo_scene()
         .rotation_axis = {0.0F, 1.0F, 0.0F},
         .rotation_speed = static_cast<float>(std::numbers::pi) * 0.1F,
         .sort_key = sort_key++,
+    });
+
+    scene.add_directional_light(DirectionalLight{
+        .direction = {-0.35F, -0.85F, -0.4F},
+        .intensity = 1.2F,
+        .color = {1.0F, 0.96F, 0.86F},
+    });
+    scene.add_point_light(PointLight{
+        .position = {-1.4F, 0.8F, 0.6F},
+        .radius = 3.4F,
+        .color = {0.35F, 0.6F, 1.0F},
+        .intensity = 1.6F,
+    });
+    scene.add_point_light(PointLight{
+        .position = {1.5F, 0.65F, -2.1F},
+        .radius = 2.6F,
+        .color = {1.0F, 0.45F, 0.25F},
+        .intensity = 1.1F,
     });
 
     return scene;

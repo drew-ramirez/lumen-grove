@@ -37,6 +37,7 @@ set(LUMEN_GROVE_CORE_SOURCES
     src/platform/Window.cpp
     src/render/Camera.cpp
     src/render/ImGuiLayer.cpp
+    src/render/Lighting.cpp
     src/render/Mesh.cpp
     src/render/Renderer.cpp
     src/render/Texture.cpp
@@ -73,6 +74,7 @@ set(LUMEN_GROVE_CORE_HEADERS
     src/render/DescriptorModel.hpp
     src/render/DrawPacket.hpp
     src/render/ImGuiLayer.hpp
+    src/render/Lighting.hpp
     src/render/Materials.hpp
     src/render/Mesh.hpp
     src/render/RenderTargets.hpp
@@ -80,6 +82,7 @@ set(LUMEN_GROVE_CORE_HEADERS
     src/render/RendererStats.hpp
     src/render/Texture.hpp
     src/scene/Scene.hpp
+    src/scene/Components.hpp
     src/tools/GpuProfiler.hpp
     src/vk/Buffer.hpp
     src/vk/Commands.hpp
@@ -192,6 +195,7 @@ add_executable(lumen_grove_tests
     tests/assets/ObjLoaderTests.cpp
     tests/math/CameraTests.cpp
     tests/render/DescriptorModelTests.cpp
+    tests/render/LightingTests.cpp
     tests/render/MeshTests.cpp
     tests/scene/SceneTests.cpp
     tests/smoke/basic_renderer_smoke.cpp
@@ -220,6 +224,7 @@ set(LUMEN_GROVE_FORMAT_FILES
     tests/assets/ObjLoaderTests.cpp
     tests/math/CameraTests.cpp
     tests/render/DescriptorModelTests.cpp
+    tests/render/LightingTests.cpp
     tests/render/MeshTests.cpp
     tests/scene/SceneTests.cpp
     tests/smoke/basic_renderer_smoke.cpp
