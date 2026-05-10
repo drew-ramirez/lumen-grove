@@ -12,6 +12,8 @@ TEST_CASE("Application arguments support smoke and validation controls",
         "--smoke",
         "--frames",
         "4",
+        "--shadow-resolution",
+        "2048",
         "--no-validation",
     };
 
@@ -21,6 +23,7 @@ TEST_CASE("Application arguments support smoke and validation controls",
     REQUIRE(config.max_frames.has_value());
     REQUIRE(*config.max_frames == 4);
     REQUIRE_FALSE(config.validation_enabled);
+    REQUIRE(config.shadow_resolution == 2048);
 }
 
 TEST_CASE("Smoke run does not require a window or Vulkan device",

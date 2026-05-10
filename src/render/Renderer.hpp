@@ -2,6 +2,7 @@
 
 #include "passes/ClearPass.hpp"
 #include "passes/MeshPass.hpp"
+#include "passes/ShadowPass.hpp"
 #include "passes/TrianglePass.hpp"
 #include "platform/Window.hpp"
 #include "render/Camera.hpp"
@@ -24,7 +25,9 @@ namespace lg {
 
 class Renderer {
   public:
-    Renderer(Window& window, bool enable_validation);
+    Renderer(Window& window,
+             bool enable_validation,
+             std::uint32_t shadow_resolution);
     ~Renderer();
 
     Renderer(const Renderer&) = delete;
@@ -63,6 +66,7 @@ class Renderer {
     passes::ClearPass clear_pass_{};
     passes::TrianglePass triangle_pass_;
     passes::MeshPass mesh_pass_;
+    passes::ShadowPass shadow_pass_;
     scene::Scene scene_;
     std::unique_ptr<render::ImGuiLayer> imgui_layer_;
     std::array<vk::FrameContext, frames_in_flight> frames_{};

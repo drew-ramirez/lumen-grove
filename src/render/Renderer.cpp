@@ -73,13 +73,16 @@ swapchain_image_views(const vk::Swapchain& swapchain)
 
 } // namespace
 
-Renderer::Renderer(Window& window, bool enable_validation)
+Renderer::Renderer(Window& window,
+                   bool enable_validation,
+                   std::uint32_t shadow_resolution)
     : window_{window}, context_{window, enable_validation}, device_{context_},
       allocator_{context_, device_},
       swapchain_{device_, context_, window.framebuffer_extent()},
       depth_format_{select_depth_format(device_.physical_device())},
       triangle_pass_{device_, swapchain_.format(), depth_format_},
       mesh_pass_{device_, allocator_, swapchain_.format(), depth_format_},
+      shadow_pass_{device_, allocator_, depth_format_, shadow_resolution},
       scene_{scene::create_demo_scene()}
 {
     try {

@@ -33,6 +33,7 @@ set(LUMEN_GROVE_CORE_SOURCES
     src/core/Logger.cpp
     src/passes/ClearPass.cpp
     src/passes/MeshPass.cpp
+    src/passes/ShadowPass.cpp
     src/passes/TrianglePass.cpp
     src/platform/Window.cpp
     src/render/Camera.cpp
@@ -41,6 +42,7 @@ set(LUMEN_GROVE_CORE_SOURCES
     src/render/Lighting.cpp
     src/render/Mesh.cpp
     src/render/Renderer.cpp
+    src/render/ShadowConfig.cpp
     src/render/TangentBuilder.cpp
     src/render/Texture.cpp
     src/scene/Scene.cpp
@@ -70,6 +72,7 @@ set(LUMEN_GROVE_CORE_HEADERS
     src/core/Math.hpp
     src/passes/ClearPass.hpp
     src/passes/MeshPass.hpp
+    src/passes/ShadowPass.hpp
     src/passes/TrianglePass.hpp
     src/platform/Window.hpp
     src/render/Camera.hpp
@@ -83,6 +86,7 @@ set(LUMEN_GROVE_CORE_HEADERS
     src/render/RenderTargets.hpp
     src/render/Renderer.hpp
     src/render/RendererStats.hpp
+    src/render/ShadowConfig.hpp
     src/render/TangentBuilder.hpp
     src/render/Texture.hpp
     src/scene/Scene.hpp
@@ -151,6 +155,7 @@ target_link_libraries(lumen_grove PRIVATE lumen_grove::core)
 set(LUMEN_GROVE_SHADERS
     ${CMAKE_SOURCE_DIR}/shaders/raster/mesh.frag
     ${CMAKE_SOURCE_DIR}/shaders/raster/mesh.vert
+    ${CMAKE_SOURCE_DIR}/shaders/raster/shadow_depth.vert
     ${CMAKE_SOURCE_DIR}/shaders/raster/textured.frag
     ${CMAKE_SOURCE_DIR}/shaders/raster/textured.vert
     ${CMAKE_SOURCE_DIR}/shaders/raster/triangle.frag
@@ -207,6 +212,7 @@ add_executable(lumen_grove_tests
     tests/render/LightingTests.cpp
     tests/render/MaterialTests.cpp
     tests/render/MeshTests.cpp
+    tests/render/ShadowConfigTests.cpp
     tests/render/TangentBuilderTests.cpp
     tests/render/TextureTests.cpp
     tests/scene/SceneTests.cpp
@@ -240,6 +246,7 @@ set(LUMEN_GROVE_FORMAT_FILES
     tests/render/LightingTests.cpp
     tests/render/MaterialTests.cpp
     tests/render/MeshTests.cpp
+    tests/render/ShadowConfigTests.cpp
     tests/render/TangentBuilderTests.cpp
     tests/render/TextureTests.cpp
     tests/scene/SceneTests.cpp

@@ -17,14 +17,15 @@
 namespace lg {
 namespace {
 
-std::uint32_t parse_frame_count(std::string_view value)
+std::uint32_t parse_u32_option(std::string_view value, std::string_view option)
 {
     std::uint32_t parsed = 0;
     const auto* first = value.data();
     const auto* last = first + value.size();
     const auto result = std::from_chars(first, last, parsed);
     if (result.ec != std::errc{} || result.ptr != last) {
-        throw std::invalid_argument("--frames expects an unsigned integer.");
+        throw std::invalid_argument(std::string{option} +
+                                    " expects an unsigned integer.");
     }
     return parsed;
 }
@@ -57,7 +58,15 @@ ApplicationConfig parse_arguments(std::span<const char* const> args)
                 throw std::invalid_argument("--frames requires a value.");
             }
             ++index;
-            config.max_frames = parse_frame_count(args[index]);
+            config.max_frames = parse_u32_option(args[index], "--frames");
+        } else if (arg == "--shadow-resolution") {
+            if (index + 1 >= args.size()) {
+                throw std::invalid_argument(
+                    "--shadow-resolution requires a value.");
+            }
+            ++index;
+            config.shadow_resolution = render::clamp_shadow_resolution(
+                parse_u32_option(args[index], "--shadow-resolution"));
         } else {
             throw std::invalid_argument("Unknown command-line option: " +
                                         std::string{arg});
@@ -91,6 +100,9 @@ int Application::run()
         require_existing_file(std::filesystem::path{LG_SHADER_DIR} /
                                   "raster/textured.frag.spv",
                               "textured fragment shader");
+        require_existing_file(std::filesystem::path{LG_SHADER_DIR} /
+                                  "raster/shadow_depth.vert.spv",
+                              "shadow depth vertex shader");
         log().info(
             "Smoke startup validation completed without creating a window.");
         log().info("Lumen Grove shutdown");
@@ -102,7 +114,8 @@ int Application::run()
         .height = config_.height,
         .title = std::string{config_.title},
     }};
-    Renderer renderer{window, config_.validation_enabled};
+    Renderer renderer{
+        window, config_.validation_enabled, config_.shadow_resolution};
     FrameTimer timer{};
 
     std::uint32_t rendered_frames = 0;

@@ -70,6 +70,8 @@ GraphicsPipeline::GraphicsPipeline(
             .pSpecializationInfo = nullptr,
         },
     };
+    const auto shader_stage_count =
+        create_info.fragment_shader == VK_NULL_HANDLE ? 1U : 2U;
 
     const VkPipelineVertexInputStateCreateInfo vertex_input{
         .sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO,
@@ -155,8 +157,11 @@ GraphicsPipeline::GraphicsPipeline(
         .flags = 0,
         .logicOpEnable = VK_FALSE,
         .logicOp = VK_LOGIC_OP_COPY,
-        .attachmentCount = 1,
-        .pAttachments = &color_blend_attachment,
+        .attachmentCount =
+            create_info.color_format == VK_FORMAT_UNDEFINED ? 0U : 1U,
+        .pAttachments = create_info.color_format == VK_FORMAT_UNDEFINED
+                            ? nullptr
+                            : &color_blend_attachment,
         .blendConstants = {0.0F, 0.0F, 0.0F, 0.0F},
     };
     const std::array dynamic_states{
@@ -174,8 +179,12 @@ GraphicsPipeline::GraphicsPipeline(
         .sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO,
         .pNext = nullptr,
         .viewMask = 0,
-        .colorAttachmentCount = 1,
-        .pColorAttachmentFormats = &create_info.color_format,
+        .colorAttachmentCount =
+            create_info.color_format == VK_FORMAT_UNDEFINED ? 0U : 1U,
+        .pColorAttachmentFormats =
+            create_info.color_format == VK_FORMAT_UNDEFINED
+                ? nullptr
+                : &create_info.color_format,
         .depthAttachmentFormat = create_info.depth_format,
         .stencilAttachmentFormat = VK_FORMAT_UNDEFINED,
     };
@@ -183,7 +192,7 @@ GraphicsPipeline::GraphicsPipeline(
         .sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO,
         .pNext = &rendering_info,
         .flags = 0,
-        .stageCount = static_cast<std::uint32_t>(shader_stages.size()),
+        .stageCount = shader_stage_count,
         .pStages = shader_stages.data(),
         .pVertexInputState = &vertex_input,
         .pInputAssemblyState = &input_assembly,
