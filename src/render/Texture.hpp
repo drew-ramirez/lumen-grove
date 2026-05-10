@@ -15,13 +15,22 @@ class Device;
 
 namespace lg::render {
 
+enum class TextureColorSpace {
+    srgb,
+    linear,
+};
+
+[[nodiscard]] VkFormat
+texture_format_for_color_space(TextureColorSpace color_space) noexcept;
+
 class Texture {
   public:
     Texture() = default;
     Texture(const vk::Allocator& allocator,
             const vk::Device& device,
             const assets::ImageData& image,
-            std::string_view debug_name);
+            std::string_view debug_name,
+            TextureColorSpace color_space = TextureColorSpace::srgb);
     ~Texture();
 
     Texture(const Texture&) = delete;
@@ -45,6 +54,10 @@ class Texture {
     {
         return VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
     }
+    [[nodiscard]] VkFormat format() const noexcept
+    {
+        return format_;
+    }
 
   private:
     void destroy_sampler() noexcept;
@@ -52,6 +65,7 @@ class Texture {
     VkDevice device_{VK_NULL_HANDLE};
     vk::Image image_{};
     VkSampler sampler_{VK_NULL_HANDLE};
+    VkFormat format_{VK_FORMAT_UNDEFINED};
 };
 
 } // namespace lg::render

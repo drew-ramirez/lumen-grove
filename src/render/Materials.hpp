@@ -7,6 +7,8 @@ namespace lg::render {
 enum class MaterialDebugMode : int {
     lit = 0,
     normals = 1,
+    tangents = 2,
+    bitangents = 3,
 };
 
 struct MaterialGpuData {

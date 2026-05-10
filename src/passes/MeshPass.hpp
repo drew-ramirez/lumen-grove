@@ -58,6 +58,10 @@ class MeshPass {
     {
         return base_color_texture_.mip_levels();
     }
+    [[nodiscard]] VkFormat normal_texture_format() const noexcept
+    {
+        return normal_texture_.format();
+    }
     [[nodiscard]] render::MaterialGpuData& material_data() noexcept
     {
         return material_data_;
@@ -73,6 +77,7 @@ class MeshPass {
     render::Mesh cube_mesh_{};
     render::Mesh obj_mesh_{};
     render::Texture base_color_texture_{};
+    render::Texture normal_texture_{};
     render::MaterialGpuData material_data_{};
     vk::Buffer material_buffer_{};
     vk::DescriptorSetLayout global_layout_{};

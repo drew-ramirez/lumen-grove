@@ -54,6 +54,12 @@ MeshPass::MeshPass(const vk::Device& device,
           device,
           assets::load_rgba8_image(assets::asset_path("textures/checker.ppm")),
           "Checker Base Color Texture"},
+      normal_texture_{allocator,
+                      device,
+                      assets::load_rgba8_image(
+                          assets::asset_path("textures/flat_normal.ppm")),
+                      "Flat Normal Map",
+                      render::TextureColorSpace::linear},
       material_buffer_{
           allocator,
           vk::BufferCreateInfo{
@@ -95,7 +101,7 @@ void MeshPass::create_descriptors(std::span<vk::FrameContext> frames)
         },
         VkDescriptorPoolSize{
             .type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
-            .descriptorCount = 1,
+            .descriptorCount = 2,
         },
     };
     descriptor_pool_ =
@@ -122,6 +128,13 @@ void MeshPass::create_descriptors(std::span<vk::FrameContext> frames)
         base_color_texture_.sampler(),
         base_color_texture_.image_view(),
         base_color_texture_.descriptor_layout());
+    vk::write_combined_image_sampler_descriptor(
+        device_->logical_device(),
+        material_descriptor_set_,
+        render::descriptor_bindings::normal_texture,
+        normal_texture_.sampler(),
+        normal_texture_.image_view(),
+        normal_texture_.descriptor_layout());
 
     std::vector<VkDescriptorSetLayout> global_layouts(frames.size(),
                                                       global_layout_.handle());
@@ -242,12 +255,23 @@ void MeshPass::create_layouts()
         .stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT,
         .pImmutableSamplers = nullptr,
     };
+    const VkDescriptorSetLayoutBinding normal_texture_binding{
+        .binding = render::descriptor_bindings::normal_texture,
+        .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+        .descriptorCount = 1,
+        .stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT,
+        .pImmutableSamplers = nullptr,
+    };
     const std::array global_bindings{camera_binding, lighting_binding};
     global_layout_ =
         vk::DescriptorSetLayout{device_->logical_device(),
                                 std::span{global_bindings},
                                 "Global Frame Descriptor Set Layout"};
-    const std::array material_bindings{material_binding, texture_binding};
+    const std::array material_bindings{
+        material_binding,
+        texture_binding,
+        normal_texture_binding,
+    };
     material_layout_ =
         vk::DescriptorSetLayout{device_->logical_device(),
                                 std::span{material_bindings},

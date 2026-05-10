@@ -21,13 +21,16 @@ layout(location = 0) out vec3 outColor;
 layout(location = 1) out vec2 outUv;
 layout(location = 2) out vec3 outNormal;
 layout(location = 3) out vec3 outWorldPosition;
+layout(location = 4) out vec4 outTangent;
 
 void main()
 {
     vec4 worldPosition = objectData.model * vec4(inPosition, 1.0);
+    mat3 normalMatrix = mat3(transpose(inverse(objectData.model)));
     gl_Position = cameraData.viewProjection * worldPosition;
     outColor = inColor;
     outUv = inUv;
-    outNormal = mat3(transpose(inverse(objectData.model))) * inNormal;
+    outNormal = normalMatrix * inNormal;
     outWorldPosition = worldPosition.xyz;
+    outTangent = vec4(mat3(objectData.model) * inTangent.xyz, inTangent.w);
 }

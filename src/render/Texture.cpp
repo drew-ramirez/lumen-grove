@@ -214,11 +214,24 @@ void generate_mipmaps(VkCommandBuffer command_buffer,
 
 } // namespace
 
+VkFormat texture_format_for_color_space(TextureColorSpace color_space) noexcept
+{
+    switch (color_space) {
+    case TextureColorSpace::srgb:
+        return VK_FORMAT_R8G8B8A8_SRGB;
+    case TextureColorSpace::linear:
+        return VK_FORMAT_R8G8B8A8_UNORM;
+    }
+    return VK_FORMAT_R8G8B8A8_SRGB;
+}
+
 Texture::Texture(const vk::Allocator& allocator,
                  const vk::Device& device,
                  const assets::ImageData& image,
-                 std::string_view debug_name)
-    : device_{device.logical_device()}
+                 std::string_view debug_name,
+                 TextureColorSpace color_space)
+    : device_{device.logical_device()},
+      format_{texture_format_for_color_space(color_space)}
 {
     if (image.width <= 0 || image.height <= 0 || image.pixels.empty()) {
         throw std::runtime_error(
@@ -229,9 +242,8 @@ Texture::Texture(const vk::Allocator& allocator,
         .width = static_cast<std::uint32_t>(image.width),
         .height = static_cast<std::uint32_t>(image.height),
     };
-    constexpr VkFormat texture_format = VK_FORMAT_R8G8B8A8_SRGB;
     const bool can_generate_mips =
-        supports_linear_mip_blit(device.physical_device(), texture_format);
+        supports_linear_mip_blit(device.physical_device(), format_);
     const std::uint32_t mip_levels =
         can_generate_mips ? mip_count_for_extent(extent) : 1U;
     const VkImageUsageFlags usage =
@@ -256,7 +268,7 @@ Texture::Texture(const vk::Allocator& allocator,
         allocator,
         vk::ImageCreateInfo{
             .extent = extent,
-            .format = texture_format,
+            .format = format_,
             .usage = usage,
             .aspect = VK_IMAGE_ASPECT_COLOR_BIT,
             .mip_levels = mip_levels,
@@ -329,7 +341,8 @@ Texture::~Texture()
 Texture::Texture(Texture&& other) noexcept
     : device_{std::exchange(other.device_, VK_NULL_HANDLE)},
       image_{std::move(other.image_)},
-      sampler_{std::exchange(other.sampler_, VK_NULL_HANDLE)}
+      sampler_{std::exchange(other.sampler_, VK_NULL_HANDLE)},
+      format_{std::exchange(other.format_, VK_FORMAT_UNDEFINED)}
 {
 }
 
@@ -340,6 +353,7 @@ Texture& Texture::operator=(Texture&& other) noexcept
         device_ = std::exchange(other.device_, VK_NULL_HANDLE);
         image_ = std::move(other.image_);
         sampler_ = std::exchange(other.sampler_, VK_NULL_HANDLE);
+        format_ = std::exchange(other.format_, VK_FORMAT_UNDEFINED);
     }
     return *this;
 }

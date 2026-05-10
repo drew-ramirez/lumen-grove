@@ -289,9 +289,10 @@ void ImGuiLayer::build_debug_panel(
         ImGui::SliderFloat(
             "Specular strength", &material_data.shading.x, 0.0F, 2.0F);
         ImGui::SliderFloat("Shininess", &material_data.shading.y, 1.0F, 256.0F);
-        const char* debug_modes[] = {"Lit", "Normals"};
+        const char* debug_modes[] = {
+            "Lit", "Normals", "Tangents", "Bitangents"};
         int debug_mode = static_cast<int>(material_data.shading.z);
-        if (ImGui::Combo("Debug view", &debug_mode, debug_modes, 2)) {
+        if (ImGui::Combo("Debug view", &debug_mode, debug_modes, 4)) {
             material_data.shading.z = static_cast<float>(debug_mode);
         }
     }

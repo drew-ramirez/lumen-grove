@@ -208,6 +208,7 @@ add_executable(lumen_grove_tests
     tests/render/MaterialTests.cpp
     tests/render/MeshTests.cpp
     tests/render/TangentBuilderTests.cpp
+    tests/render/TextureTests.cpp
     tests/scene/SceneTests.cpp
     tests/smoke/basic_renderer_smoke.cpp
     tests/smoke/windowed_renderer_smoke.cpp
@@ -240,6 +241,7 @@ set(LUMEN_GROVE_FORMAT_FILES
     tests/render/MaterialTests.cpp
     tests/render/MeshTests.cpp
     tests/render/TangentBuilderTests.cpp
+    tests/render/TextureTests.cpp
     tests/scene/SceneTests.cpp
     tests/smoke/basic_renderer_smoke.cpp
     tests/smoke/windowed_renderer_smoke.cpp

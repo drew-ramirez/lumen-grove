@@ -12,4 +12,6 @@ TEST_CASE("Material GPU data exposes Blinn-Phong defaults",
     REQUIRE(material.shading.y >= 1.0F);
     REQUIRE(material.shading.z ==
             static_cast<float>(lg::render::MaterialDebugMode::lit));
+    REQUIRE(static_cast<int>(lg::render::MaterialDebugMode::tangents) == 2);
+    REQUIRE(static_cast<int>(lg::render::MaterialDebugMode::bitangents) == 3);
 }
