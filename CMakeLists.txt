@@ -29,6 +29,7 @@ set(LUMEN_GROVE_CORE_SOURCES
     src/app/Time.cpp
     src/assets/AssetPaths.cpp
     src/assets/ImageLoader.cpp
+    src/assets/ObjLoader.cpp
     src/core/Logger.cpp
     src/passes/ClearPass.cpp
     src/passes/MeshPass.cpp
@@ -58,6 +59,7 @@ set(LUMEN_GROVE_CORE_HEADERS
     src/app/Time.hpp
     src/assets/AssetPaths.hpp
     src/assets/ImageLoader.hpp
+    src/assets/ObjLoader.hpp
     src/core/Logger.hpp
     src/core/Math.hpp
     src/passes/ClearPass.hpp
@@ -179,6 +181,7 @@ add_executable(lumen_grove_tests
     tests/app/InputTests.cpp
     tests/app/TimeTests.cpp
     tests/assets/ImageLoaderTests.cpp
+    tests/assets/ObjLoaderTests.cpp
     tests/math/CameraTests.cpp
     tests/render/DescriptorModelTests.cpp
     tests/render/MeshTests.cpp
@@ -203,6 +206,7 @@ set(LUMEN_GROVE_FORMAT_FILES
     tests/app/InputTests.cpp
     tests/app/TimeTests.cpp
     tests/assets/ImageLoaderTests.cpp
+    tests/assets/ObjLoaderTests.cpp
     tests/math/CameraTests.cpp
     tests/render/DescriptorModelTests.cpp
     tests/render/MeshTests.cpp
