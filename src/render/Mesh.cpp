@@ -1,5 +1,7 @@
 #include "render/Mesh.hpp"
 
+#include "render/TangentBuilder.hpp"
+
 #include <cstddef>
 #include <stdexcept>
 #include <string>
@@ -25,7 +27,7 @@ VkVertexInputBindingDescription vertex_binding_description()
     };
 }
 
-std::array<VkVertexInputAttributeDescription, 4> vertex_attribute_descriptions()
+std::array<VkVertexInputAttributeDescription, 5> vertex_attribute_descriptions()
 {
     return std::array{
         VkVertexInputAttributeDescription{
@@ -51,6 +53,12 @@ std::array<VkVertexInputAttributeDescription, 4> vertex_attribute_descriptions()
             .binding = 0,
             .format = VK_FORMAT_R32G32_SFLOAT,
             .offset = offsetof(Vertex, uv),
+        },
+        VkVertexInputAttributeDescription{
+            .location = 4,
+            .binding = 0,
+            .format = VK_FORMAT_R32G32B32A32_SFLOAT,
+            .offset = offsetof(Vertex, tangent),
         },
     };
 }
@@ -97,10 +105,11 @@ Mesh create_cube_mesh(const vk::Allocator& allocator, const vk::Device& device)
         12, 13, 14, 14, 15, 12, 16, 17, 18, 18, 19, 16, 20, 21, 22, 22, 23, 20,
     };
 
-    const MeshData data{
+    MeshData data{
         .vertices = std::vector<Vertex>{vertices.begin(), vertices.end()},
         .indices = std::vector<std::uint32_t>{indices.begin(), indices.end()},
     };
+    generate_tangents(data);
     return create_mesh_from_data(allocator, device, data, "Cube");
 }
 

@@ -41,6 +41,7 @@ set(LUMEN_GROVE_CORE_SOURCES
     src/render/Lighting.cpp
     src/render/Mesh.cpp
     src/render/Renderer.cpp
+    src/render/TangentBuilder.cpp
     src/render/Texture.cpp
     src/scene/Scene.cpp
     src/tools/GpuProfiler.cpp
@@ -82,6 +83,7 @@ set(LUMEN_GROVE_CORE_HEADERS
     src/render/RenderTargets.hpp
     src/render/Renderer.hpp
     src/render/RendererStats.hpp
+    src/render/TangentBuilder.hpp
     src/render/Texture.hpp
     src/scene/Scene.hpp
     src/scene/Components.hpp
@@ -205,6 +207,7 @@ add_executable(lumen_grove_tests
     tests/render/LightingTests.cpp
     tests/render/MaterialTests.cpp
     tests/render/MeshTests.cpp
+    tests/render/TangentBuilderTests.cpp
     tests/scene/SceneTests.cpp
     tests/smoke/basic_renderer_smoke.cpp
     tests/smoke/windowed_renderer_smoke.cpp
@@ -236,6 +239,7 @@ set(LUMEN_GROVE_FORMAT_FILES
     tests/render/LightingTests.cpp
     tests/render/MaterialTests.cpp
     tests/render/MeshTests.cpp
+    tests/render/TangentBuilderTests.cpp
     tests/scene/SceneTests.cpp
     tests/smoke/basic_renderer_smoke.cpp
     tests/smoke/windowed_renderer_smoke.cpp

@@ -12,6 +12,7 @@
 
 #include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
+#include <glm/vec4.hpp>
 
 namespace lg::render {
 
@@ -20,10 +21,11 @@ struct Vertex {
     glm::vec3 color{};
     glm::vec3 normal{0.0F, 1.0F, 0.0F};
     glm::vec2 uv{};
+    glm::vec4 tangent{1.0F, 0.0F, 0.0F, 1.0F};
 };
 
 [[nodiscard]] VkVertexInputBindingDescription vertex_binding_description();
-[[nodiscard]] std::array<VkVertexInputAttributeDescription, 4>
+[[nodiscard]] std::array<VkVertexInputAttributeDescription, 5>
 vertex_attribute_descriptions();
 
 struct MeshData {
