@@ -1,5 +1,7 @@
 #include "passes/MeshPass.hpp"
 
+#include "assets/AssetPaths.hpp"
+#include "assets/ImageLoader.hpp"
 #include "render/Camera.hpp"
 #include "render/DescriptorModel.hpp"
 #include "render/DrawPacket.hpp"
@@ -34,10 +36,15 @@ MeshPass::MeshPass(const vk::Device& device,
                    VkFormat color_format,
                    VkFormat depth_format)
     : device_{&device}, vertex_shader_{device.logical_device(),
-                                       shader_path("raster/mesh.vert.spv")},
+                                       shader_path("raster/textured.vert.spv")},
       fragment_shader_{device.logical_device(),
-                       shader_path("raster/mesh.frag.spv")},
+                       shader_path("raster/textured.frag.spv")},
       cube_mesh_{render::create_cube_mesh(allocator, device)},
+      base_color_texture_{
+          allocator,
+          device,
+          assets::load_rgba8_image(assets::asset_path("textures/checker.ppm")),
+          "Checker Base Color Texture"},
       material_buffer_{
           allocator,
           vk::BufferCreateInfo{
@@ -71,6 +78,10 @@ void MeshPass::create_descriptors(std::span<vk::FrameContext> frames)
             .type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
             .descriptorCount = static_cast<std::uint32_t>(frames.size() + 1),
         },
+        VkDescriptorPoolSize{
+            .type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+            .descriptorCount = 1,
+        },
     };
     descriptor_pool_ =
         vk::DescriptorPool{device_->logical_device(),
@@ -89,6 +100,13 @@ void MeshPass::create_descriptors(std::span<vk::FrameContext> frames)
         render::descriptor_bindings::material_data,
         material_buffer_.handle(),
         sizeof(render::MaterialGpuData));
+    vk::write_combined_image_sampler_descriptor(
+        device_->logical_device(),
+        material_descriptor_set_,
+        render::descriptor_bindings::base_color_texture,
+        base_color_texture_.sampler(),
+        base_color_texture_.image_view(),
+        base_color_texture_.descriptor_layout());
 
     std::vector<VkDescriptorSetLayout> global_layouts(frames.size(),
                                                       global_layout_.handle());
@@ -189,13 +207,21 @@ void MeshPass::create_layouts()
         .stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT,
         .pImmutableSamplers = nullptr,
     };
+    const VkDescriptorSetLayoutBinding texture_binding{
+        .binding = render::descriptor_bindings::base_color_texture,
+        .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+        .descriptorCount = 1,
+        .stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT,
+        .pImmutableSamplers = nullptr,
+    };
     global_layout_ =
         vk::DescriptorSetLayout{device_->logical_device(),
                                 std::span{&camera_binding, 1},
                                 "Global Frame Descriptor Set Layout"};
+    const std::array material_bindings{material_binding, texture_binding};
     material_layout_ =
         vk::DescriptorSetLayout{device_->logical_device(),
-                                std::span{&material_binding, 1},
+                                std::span{material_bindings},
                                 "Material Descriptor Set Layout"};
     object_layout_ =
         vk::DescriptorSetLayout{device_->logical_device(),

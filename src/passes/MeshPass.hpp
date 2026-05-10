@@ -2,6 +2,7 @@
 
 #include "render/Materials.hpp"
 #include "render/Mesh.hpp"
+#include "render/Texture.hpp"
 #include "vk/Descriptor.hpp"
 #include "vk/Pipeline.hpp"
 #include "vk/ShaderModule.hpp"
@@ -56,6 +57,7 @@ class MeshPass {
     vk::ShaderModule vertex_shader_{};
     vk::ShaderModule fragment_shader_{};
     render::Mesh cube_mesh_{};
+    render::Texture base_color_texture_{};
     vk::Buffer material_buffer_{};
     vk::DescriptorSetLayout global_layout_{};
     vk::DescriptorSetLayout material_layout_{};
