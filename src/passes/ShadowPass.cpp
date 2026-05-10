@@ -1,13 +1,16 @@
 #include "passes/ShadowPass.hpp"
 
 #include "render/Mesh.hpp"
+#include "vk/Commands.hpp"
 #include "vk/DebugUtils.hpp"
 #include "vk/Device.hpp"
+#include "vk/Image.hpp"
 
 #include <glm/mat4x4.hpp>
 
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <filesystem>
 #include <span>
 #include <stdexcept>
@@ -63,6 +66,101 @@ std::filesystem::path shader_path(const char* relative_path)
 }
 
 } // namespace
+
+void ShadowPass::record(VkCommandBuffer command_buffer,
+                        std::span<const render::DrawPacket> draws,
+                        const render::ShadowGpuData& shadow_data) const
+{
+    vk::transition_image_layout(command_buffer,
+                                depth_image_.handle(),
+                                VK_IMAGE_ASPECT_DEPTH_BIT,
+                                VK_IMAGE_LAYOUT_UNDEFINED,
+                                VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL,
+                                VK_PIPELINE_STAGE_2_NONE,
+                                VK_ACCESS_2_NONE,
+                                VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT |
+                                    VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT,
+                                VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT);
+
+    const VkRenderingAttachmentInfo depth_attachment{
+        .sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
+        .pNext = nullptr,
+        .imageView = depth_image_.view(),
+        .imageLayout = VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL,
+        .resolveMode = VK_RESOLVE_MODE_NONE,
+        .resolveImageView = VK_NULL_HANDLE,
+        .resolveImageLayout = VK_IMAGE_LAYOUT_UNDEFINED,
+        .loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR,
+        .storeOp = VK_ATTACHMENT_STORE_OP_STORE,
+        .clearValue =
+            VkClearValue{.depthStencil = {.depth = 1.0F, .stencil = 0}},
+    };
+    const VkRenderingInfo rendering_info{
+        .sType = VK_STRUCTURE_TYPE_RENDERING_INFO,
+        .pNext = nullptr,
+        .flags = 0,
+        .renderArea = VkRect2D{.offset = VkOffset2D{}, .extent = extent_},
+        .layerCount = 1,
+        .viewMask = 0,
+        .colorAttachmentCount = 0,
+        .pColorAttachments = nullptr,
+        .pDepthAttachment = &depth_attachment,
+        .pStencilAttachment = nullptr,
+    };
+
+    vkCmdBeginRendering(command_buffer, &rendering_info);
+    const VkViewport viewport{
+        .x = 0.0F,
+        .y = 0.0F,
+        .width = static_cast<float>(extent_.width),
+        .height = static_cast<float>(extent_.height),
+        .minDepth = 0.0F,
+        .maxDepth = 1.0F,
+    };
+    const VkRect2D scissor{.offset = VkOffset2D{}, .extent = extent_};
+    vkCmdBindPipeline(
+        command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline_.handle());
+    vkCmdSetViewport(command_buffer, 0, 1, &viewport);
+    vkCmdSetScissor(command_buffer, 0, 1, &scissor);
+
+    for (const auto& draw : draws) {
+        if (draw.mesh == nullptr || draw.mesh->index_count() == 0) {
+            continue;
+        }
+
+        const std::array<VkBuffer, 1> vertex_buffers{
+            draw.mesh->vertex_buffer()};
+        const std::array<VkDeviceSize, 1> offsets{0};
+        vkCmdBindVertexBuffers(
+            command_buffer, 0, 1, vertex_buffers.data(), offsets.data());
+        vkCmdBindIndexBuffer(
+            command_buffer, draw.mesh->index_buffer(), 0, VK_INDEX_TYPE_UINT32);
+
+        const ShadowPushConstants push_constants{
+            .light_view_projection = shadow_data.light_view_projection,
+            .model = draw.model,
+        };
+        vkCmdPushConstants(command_buffer,
+                           pipeline_.layout(),
+                           VK_SHADER_STAGE_VERTEX_BIT,
+                           0,
+                           sizeof(ShadowPushConstants),
+                           &push_constants);
+        vkCmdDrawIndexed(command_buffer, draw.mesh->index_count(), 1, 0, 0, 0);
+    }
+    vkCmdEndRendering(command_buffer);
+
+    vk::transition_image_layout(command_buffer,
+                                depth_image_.handle(),
+                                VK_IMAGE_ASPECT_DEPTH_BIT,
+                                VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL,
+                                descriptor_layout(),
+                                VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT |
+                                    VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT,
+                                VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
+                                VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+                                VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+}
 
 ShadowPass::ShadowPass(const vk::Device& device,
                        const vk::Allocator& allocator,

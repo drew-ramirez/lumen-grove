@@ -51,9 +51,12 @@ class Renderer {
     [[nodiscard]] CameraGpuData update_camera_buffer(vk::FrameContext& frame,
                                                      double delta_seconds);
     void update_lighting_buffer(vk::FrameContext& frame);
+    [[nodiscard]] render::ShadowGpuData
+    update_shadow_buffer(vk::FrameContext& frame);
     void record_command_buffer(VkCommandBuffer command_buffer,
                                std::uint32_t image_index,
                                const vk::FrameContext& frame,
+                               const render::ShadowGpuData& shadow_data,
                                double elapsed_seconds);
 
     Window& window_;
@@ -74,6 +77,7 @@ class Renderer {
     Camera camera_{};
     CameraController camera_controller_{};
     render::RendererStats stats_{};
+    render::ShadowSettings shadow_settings_{};
     std::size_t current_frame_{0};
 };
 

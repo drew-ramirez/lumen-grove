@@ -1,5 +1,6 @@
 #pragma once
 
+#include "render/DrawPacket.hpp"
 #include "render/ShadowConfig.hpp"
 #include "vk/Image.hpp"
 #include "vk/Pipeline.hpp"
@@ -8,6 +9,7 @@
 #include <volk.h>
 
 #include <cstdint>
+#include <span>
 
 namespace lg::vk {
 class Allocator;
@@ -50,6 +52,9 @@ class ShadowPass {
     {
         return VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL;
     }
+    void record(VkCommandBuffer command_buffer,
+                std::span<const render::DrawPacket> draws,
+                const render::ShadowGpuData& shadow_data) const;
 
   private:
     void destroy_sampler() noexcept;

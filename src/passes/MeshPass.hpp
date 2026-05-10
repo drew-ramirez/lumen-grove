@@ -39,7 +39,10 @@ class MeshPass {
     MeshPass& operator=(MeshPass&&) = delete;
 
     void recreate(VkFormat color_format, VkFormat depth_format);
-    void create_descriptors(std::span<vk::FrameContext> frames);
+    void create_descriptors(std::span<vk::FrameContext> frames,
+                            VkSampler shadow_sampler,
+                            VkImageView shadow_image_view,
+                            VkImageLayout shadow_image_layout);
     void upload_material_data();
     void record(VkCommandBuffer command_buffer,
                 VkExtent2D extent,

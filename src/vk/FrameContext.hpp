@@ -14,6 +14,7 @@ struct FrameContext {
     VkFence in_flight{VK_NULL_HANDLE};
     Buffer camera_buffer{};
     Buffer lighting_buffer{};
+    Buffer shadow_buffer{};
     VkDescriptorSet global_descriptor_set{VK_NULL_HANDLE};
     DeletionQueue deferred_deletions{};
 };

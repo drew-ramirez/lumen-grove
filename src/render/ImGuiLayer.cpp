@@ -230,7 +230,8 @@ void ImGuiLayer::build_debug_panel(
     const RendererStats& stats,
     std::span<DirectionalLight> directional_lights,
     std::span<PointLight> point_lights,
-    MaterialGpuData& material_data)
+    MaterialGpuData& material_data,
+    ShadowSettings& shadow_settings)
 {
     if (!initialized_ || !show_stats_) {
         return;
@@ -249,6 +250,9 @@ void ImGuiLayer::build_debug_panel(
                 stats.directional_light_count,
                 stats.point_light_count);
     ImGui::Text("Texture mips %u", stats.texture_mip_levels);
+    ImGui::Text("Shadow map %u%s",
+                stats.shadow_resolution,
+                stats.shadows_enabled ? "" : " disabled");
     ImGui::Text("GPU estimate %.2f MiB",
                 static_cast<double>(stats.estimated_gpu_bytes) /
                     (1024.0 * 1024.0));
@@ -295,6 +299,12 @@ void ImGuiLayer::build_debug_panel(
         if (ImGui::Combo("Debug view", &debug_mode, debug_modes, 4)) {
             material_data.shading.z = static_cast<float>(debug_mode);
         }
+    }
+
+    if (ImGui::CollapsingHeader("Shadows", ImGuiTreeNodeFlags_DefaultOpen)) {
+        ImGui::Checkbox("Enabled", &shadow_settings.enabled);
+        ImGui::SliderFloat(
+            "Depth bias", &shadow_settings.depth_bias, 0.0F, 0.02F, "%.5f");
     }
     ImGui::End();
 }
