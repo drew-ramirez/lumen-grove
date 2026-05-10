@@ -12,6 +12,7 @@
 
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <cstring>
 #include <stdexcept>
 #include <string>
@@ -226,6 +227,17 @@ void ImGuiLayer::begin_frame()
     ImGui::NewFrame();
 }
 
+void ImGuiLayer::set_shadow_debug_image(VkSampler sampler,
+                                        VkImageView image_view,
+                                        VkImageLayout image_layout)
+{
+    if (!initialized_ || shadow_debug_descriptor_ != VK_NULL_HANDLE) {
+        return;
+    }
+    shadow_debug_descriptor_ =
+        ImGui_ImplVulkan_AddTexture(sampler, image_view, image_layout);
+}
+
 void ImGuiLayer::build_debug_panel(
     const RendererStats& stats,
     std::span<DirectionalLight> directional_lights,
@@ -305,6 +317,12 @@ void ImGuiLayer::build_debug_panel(
         ImGui::Checkbox("Enabled", &shadow_settings.enabled);
         ImGui::SliderFloat(
             "Depth bias", &shadow_settings.depth_bias, 0.0F, 0.02F, "%.5f");
+        ImGui::Checkbox("Debug map", &show_shadow_debug_);
+        if (show_shadow_debug_ && shadow_debug_descriptor_ != VK_NULL_HANDLE) {
+            const auto texture_id = static_cast<ImTextureID>(
+                reinterpret_cast<std::uintptr_t>(shadow_debug_descriptor_));
+            ImGui::Image(texture_id, ImVec2{192.0F, 192.0F});
+        }
     }
     ImGui::End();
 }
@@ -441,6 +459,10 @@ bool ImGuiLayer::wants_mouse() const noexcept
 void ImGuiLayer::destroy() noexcept
 {
     if (initialized_) {
+        if (shadow_debug_descriptor_ != VK_NULL_HANDLE) {
+            ImGui_ImplVulkan_RemoveTexture(shadow_debug_descriptor_);
+            shadow_debug_descriptor_ = VK_NULL_HANDLE;
+        }
         ImGui_ImplVulkan_Shutdown();
         ImGui_ImplGlfw_Shutdown();
         ImGui::DestroyContext();

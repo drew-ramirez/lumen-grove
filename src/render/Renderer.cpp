@@ -109,6 +109,9 @@ Renderer::Renderer(Window& window,
                 .image_count =
                     static_cast<std::uint32_t>(swapchain_.image_count()),
             });
+        imgui_layer_->set_shadow_debug_image(shadow_pass_.sampler(),
+                                             shadow_pass_.depth_view(),
+                                             shadow_pass_.descriptor_layout());
         log().info("Renderer initialized");
     } catch (...) {
         wait_idle();
