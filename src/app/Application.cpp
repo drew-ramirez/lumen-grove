@@ -1,12 +1,14 @@
 #include "app/Application.hpp"
 
 #include "app/Time.hpp"
+#include "assets/AssetPaths.hpp"
 #include "core/Logger.hpp"
 #include "platform/Window.hpp"
 #include "render/Renderer.hpp"
 
 #include <charconv>
 #include <cstdint>
+#include <filesystem>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -25,6 +27,15 @@ std::uint32_t parse_frame_count(std::string_view value)
         throw std::invalid_argument("--frames expects an unsigned integer.");
     }
     return parsed;
+}
+
+void require_existing_file(const std::filesystem::path& path,
+                           std::string_view label)
+{
+    if (!std::filesystem::is_regular_file(path)) {
+        throw std::runtime_error("Smoke check failed: missing " +
+                                 std::string{label} + " at " + path.string());
+    }
 }
 
 } // namespace
@@ -70,6 +81,16 @@ int Application::run()
     );
 
     if (config_.smoke) {
+        require_existing_file(assets::asset_path("textures/checker.ppm"),
+                              "checker texture");
+        require_existing_file(assets::asset_path("models/simple_pyramid.obj"),
+                              "simple OBJ model");
+        require_existing_file(std::filesystem::path{LG_SHADER_DIR} /
+                                  "raster/textured.vert.spv",
+                              "textured vertex shader");
+        require_existing_file(std::filesystem::path{LG_SHADER_DIR} /
+                                  "raster/textured.frag.spv",
+                              "textured fragment shader");
         log().info(
             "Smoke startup validation completed without creating a window.");
         log().info("Lumen Grove shutdown");

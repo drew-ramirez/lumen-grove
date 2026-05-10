@@ -113,6 +113,7 @@ target_compile_definitions(lumen_grove_core
         LG_ASSET_DIR=\"${CMAKE_SOURCE_DIR}/assets\"
         GLM_FORCE_DEPTH_ZERO_TO_ONE
         GLM_FORCE_RADIANS
+        LG_SOURCE_DIR=\"${CMAKE_SOURCE_DIR}\"
         LG_SHADER_DIR=\"${CMAKE_BINARY_DIR}/shaders\"
         VOLK_NAMESPACE
         VK_NO_PROTOTYPES
@@ -193,11 +194,14 @@ add_executable(lumen_grove_tests
     tests/render/DescriptorModelTests.cpp
     tests/render/MeshTests.cpp
     tests/scene/SceneTests.cpp
+    tests/smoke/basic_renderer_smoke.cpp
+    tests/smoke/windowed_renderer_smoke.cpp
     tests/vk/DeletionQueueTests.cpp)
 target_link_libraries(lumen_grove_tests
     PRIVATE
         Catch2::Catch2WithMain
         lumen_grove::core)
+add_dependencies(lumen_grove_tests compile_shaders)
 
 include(CTest)
 include(Catch)
@@ -218,6 +222,8 @@ set(LUMEN_GROVE_FORMAT_FILES
     tests/render/DescriptorModelTests.cpp
     tests/render/MeshTests.cpp
     tests/scene/SceneTests.cpp
+    tests/smoke/basic_renderer_smoke.cpp
+    tests/smoke/windowed_renderer_smoke.cpp
     tests/vk/DeletionQueueTests.cpp)
 
 if(WIN32)
