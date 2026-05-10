@@ -1,7 +1,6 @@
 #include "render/Renderer.hpp"
 
 #include "core/Logger.hpp"
-#include "render/DrawPacket.hpp"
 #include "vk/Commands.hpp"
 #include "vk/DebugUtils.hpp"
 #include "vk/Image.hpp"
@@ -14,8 +13,6 @@
 #include <span>
 #include <stdexcept>
 #include <string>
-
-#include <glm/gtc/matrix_transform.hpp>
 
 namespace lg {
 namespace {
@@ -62,7 +59,8 @@ Renderer::Renderer(Window& window, bool enable_validation)
       swapchain_{device_, context_, window.framebuffer_extent()},
       depth_format_{select_depth_format(device_.physical_device())},
       triangle_pass_{device_, swapchain_.format(), depth_format_},
-      mesh_pass_{device_, allocator_, swapchain_.format(), depth_format_}
+      mesh_pass_{device_, allocator_, swapchain_.format(), depth_format_},
+      scene_{scene::create_demo_scene()}
 {
     create_depth_resources();
     create_frame_contexts();
@@ -405,24 +403,9 @@ void Renderer::record_command_buffer(VkCommandBuffer command_buffer,
             // scene so it has no per-frame GPU cost.
             // triangle_pass_.record(command_buffer, extent);
 
-            const float time = static_cast<float>(elapsed_seconds);
-            const auto first_model = glm::rotate(
-                glm::mat4{1.0F}, time * 0.45F, glm::vec3{0.0F, 1.0F, 0.0F});
-            const auto second_model =
-                glm::translate(glm::mat4{1.0F}, glm::vec3{1.2F, 0.0F, -1.1F}) *
-                glm::rotate(glm::mat4{1.0F},
-                            -time * 0.35F,
-                            glm::vec3{0.3F, 1.0F, 0.0F});
-            const std::array<render::DrawPacket, 2> draws{
-                render::DrawPacket{
-                    .mesh = &mesh_pass_.cube_mesh(),
-                    .model = first_model,
-                },
-                render::DrawPacket{
-                    .mesh = &mesh_pass_.cube_mesh(),
-                    .model = second_model,
-                },
-            };
+            const auto draws = scene_.build_draw_packets(
+                scene::MeshRegistry{.cube = mesh_pass_.cube_mesh()},
+                elapsed_seconds);
             mesh_pass_.record(command_buffer, extent, frame, draws);
             clear_pass_.end(command_buffer);
         }

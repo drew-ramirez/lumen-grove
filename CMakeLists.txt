@@ -38,6 +38,7 @@ set(LUMEN_GROVE_CORE_SOURCES
     src/render/Mesh.cpp
     src/render/Renderer.cpp
     src/render/Texture.cpp
+    src/scene/Scene.cpp
     src/vk/Buffer.cpp
     src/vk/Commands.cpp
     src/vk/DebugUtils.cpp
@@ -71,6 +72,7 @@ set(LUMEN_GROVE_CORE_HEADERS
     src/render/RenderTargets.hpp
     src/render/Renderer.hpp
     src/render/Texture.hpp
+    src/scene/Scene.hpp
     src/vk/Buffer.hpp
     src/vk/Commands.hpp
     src/vk/DebugUtils.hpp
@@ -180,6 +182,7 @@ add_executable(lumen_grove_tests
     tests/math/CameraTests.cpp
     tests/render/DescriptorModelTests.cpp
     tests/render/MeshTests.cpp
+    tests/scene/SceneTests.cpp
     tests/vk/DeletionQueueTests.cpp)
 target_link_libraries(lumen_grove_tests
     PRIVATE
@@ -203,6 +206,7 @@ set(LUMEN_GROVE_FORMAT_FILES
     tests/math/CameraTests.cpp
     tests/render/DescriptorModelTests.cpp
     tests/render/MeshTests.cpp
+    tests/scene/SceneTests.cpp
     tests/vk/DeletionQueueTests.cpp)
 
 if(WIN32)

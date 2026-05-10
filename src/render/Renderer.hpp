@@ -5,6 +5,7 @@
 #include "passes/TrianglePass.hpp"
 #include "platform/Window.hpp"
 #include "render/Camera.hpp"
+#include "scene/Scene.hpp"
 #include "vk/Device.hpp"
 #include "vk/FrameContext.hpp"
 #include "vk/Image.hpp"
@@ -56,6 +57,7 @@ class Renderer {
     passes::ClearPass clear_pass_{};
     passes::TrianglePass triangle_pass_;
     passes::MeshPass mesh_pass_;
+    scene::Scene scene_;
     std::array<vk::FrameContext, frames_in_flight> frames_{};
     std::vector<VkSemaphore> image_render_finished_{};
     Camera camera_{};
