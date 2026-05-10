@@ -1,0 +1,56 @@
+#pragma once
+
+#include <volk.h>
+
+#include <cstdint>
+#include <span>
+#include <vector>
+
+struct GLFWwindow;
+
+namespace lg::render {
+
+struct ImGuiLayerCreateInfo {
+    GLFWwindow* window{nullptr};
+    VkInstance instance{VK_NULL_HANDLE};
+    VkPhysicalDevice physical_device{VK_NULL_HANDLE};
+    VkDevice device{VK_NULL_HANDLE};
+    std::uint32_t queue_family{0};
+    VkQueue queue{VK_NULL_HANDLE};
+    VkFormat color_format{VK_FORMAT_UNDEFINED};
+    VkExtent2D extent{};
+    std::span<const VkImageView> image_views{};
+    std::uint32_t min_image_count{2};
+    std::uint32_t image_count{2};
+};
+
+class ImGuiLayer {
+  public:
+    ImGuiLayer() = default;
+    explicit ImGuiLayer(const ImGuiLayerCreateInfo& create_info);
+    ~ImGuiLayer();
+
+    ImGuiLayer(const ImGuiLayer&) = delete;
+    ImGuiLayer& operator=(const ImGuiLayer&) = delete;
+    ImGuiLayer(ImGuiLayer&&) = delete;
+    ImGuiLayer& operator=(ImGuiLayer&&) = delete;
+
+    void begin_frame();
+    void render(VkCommandBuffer command_buffer, std::uint32_t image_index);
+
+  private:
+    void destroy() noexcept;
+    void destroy_framebuffers() noexcept;
+    void destroy_render_pass() noexcept;
+    void create_render_pass(VkFormat color_format);
+    void create_framebuffers(VkExtent2D extent,
+                             std::span<const VkImageView> image_views);
+
+    VkDevice device_{VK_NULL_HANDLE};
+    VkRenderPass render_pass_{VK_NULL_HANDLE};
+    std::vector<VkFramebuffer> framebuffers_{};
+    VkExtent2D extent_{};
+    bool initialized_{false};
+};
+
+} // namespace lg::render

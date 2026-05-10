@@ -13,6 +13,7 @@
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 namespace lg {
 namespace {
@@ -51,6 +52,18 @@ camera_bytes(const CameraGpuData& camera_data)
     return std::as_bytes(std::span{&camera_data, 1});
 }
 
+[[nodiscard]] std::vector<VkImageView>
+swapchain_image_views(const vk::Swapchain& swapchain)
+{
+    std::vector<VkImageView> image_views;
+    image_views.reserve(swapchain.image_count());
+    for (std::size_t index = 0; index < swapchain.image_count(); ++index) {
+        image_views.push_back(
+            swapchain.image_view(static_cast<std::uint32_t>(index)));
+    }
+    return image_views;
+}
+
 } // namespace
 
 Renderer::Renderer(Window& window, bool enable_validation)
@@ -62,11 +75,36 @@ Renderer::Renderer(Window& window, bool enable_validation)
       mesh_pass_{device_, allocator_, swapchain_.format(), depth_format_},
       scene_{scene::create_demo_scene()}
 {
-    create_depth_resources();
-    create_frame_contexts();
-    mesh_pass_.create_descriptors(frames_);
-    create_swapchain_sync();
-    log().info("Renderer initialized");
+    try {
+        create_depth_resources();
+        create_frame_contexts();
+        mesh_pass_.create_descriptors(frames_);
+        create_swapchain_sync();
+        const auto image_views = swapchain_image_views(swapchain_);
+        imgui_layer_ =
+            std::make_unique<render::ImGuiLayer>(render::ImGuiLayerCreateInfo{
+                .window = window_.native_handle(),
+                .instance = context_.instance(),
+                .physical_device = device_.physical_device(),
+                .device = device_.logical_device(),
+                .queue_family = device_.queue_families().graphics,
+                .queue = device_.graphics_queue(),
+                .color_format = swapchain_.format(),
+                .extent = swapchain_.extent(),
+                .image_views = image_views,
+                .min_image_count = frames_in_flight,
+                .image_count =
+                    static_cast<std::uint32_t>(swapchain_.image_count()),
+            });
+        log().info("Renderer initialized");
+    } catch (...) {
+        wait_idle();
+        imgui_layer_.reset();
+        destroy_swapchain_sync();
+        destroy_frame_contexts();
+        depth_image_ = vk::Image{};
+        throw;
+    }
 }
 
 Renderer::~Renderer()
@@ -115,6 +153,8 @@ bool Renderer::draw_frame(double delta_seconds, double elapsed_seconds)
              "Failed to reset fence.");
     check_vk(vkResetCommandPool(device, frame.command_pool, 0),
              "Failed to reset command pool.");
+
+    imgui_layer_->begin_frame();
 
     update_camera_buffer(frame, delta_seconds);
     record_command_buffer(
@@ -411,6 +451,7 @@ void Renderer::record_command_buffer(VkCommandBuffer command_buffer,
                 elapsed_seconds);
             mesh_pass_.record(command_buffer, extent, frame, draws);
             clear_pass_.end(command_buffer);
+            imgui_layer_->render(command_buffer, image_index);
         }
 
         vk::transition_color_image(

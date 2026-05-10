@@ -5,6 +5,7 @@
 #include "passes/TrianglePass.hpp"
 #include "platform/Window.hpp"
 #include "render/Camera.hpp"
+#include "render/ImGuiLayer.hpp"
 #include "scene/Scene.hpp"
 #include "vk/Device.hpp"
 #include "vk/FrameContext.hpp"
@@ -15,6 +16,7 @@
 
 #include <array>
 #include <cstdint>
+#include <memory>
 #include <vector>
 
 namespace lg {
@@ -58,6 +60,7 @@ class Renderer {
     passes::TrianglePass triangle_pass_;
     passes::MeshPass mesh_pass_;
     scene::Scene scene_;
+    std::unique_ptr<render::ImGuiLayer> imgui_layer_;
     std::array<vk::FrameContext, frames_in_flight> frames_{};
     std::vector<VkSemaphore> image_render_finished_{};
     Camera camera_{};

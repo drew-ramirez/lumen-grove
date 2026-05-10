@@ -36,6 +36,7 @@ set(LUMEN_GROVE_CORE_SOURCES
     src/passes/TrianglePass.cpp
     src/platform/Window.cpp
     src/render/Camera.cpp
+    src/render/ImGuiLayer.cpp
     src/render/Mesh.cpp
     src/render/Renderer.cpp
     src/render/Texture.cpp
@@ -51,6 +52,7 @@ set(LUMEN_GROVE_CORE_SOURCES
     src/vk/ShaderModule.cpp
     src/vk/Swapchain.cpp
     src/vk/Sync.cpp
+    src/vk/Volk.cpp
     src/vk/VulkanContext.cpp)
 
 set(LUMEN_GROVE_CORE_HEADERS
@@ -69,6 +71,7 @@ set(LUMEN_GROVE_CORE_HEADERS
     src/render/Camera.hpp
     src/render/DescriptorModel.hpp
     src/render/DrawPacket.hpp
+    src/render/ImGuiLayer.hpp
     src/render/Materials.hpp
     src/render/Mesh.hpp
     src/render/RenderTargets.hpp
@@ -108,6 +111,7 @@ target_compile_definitions(lumen_grove_core
         GLM_FORCE_DEPTH_ZERO_TO_ONE
         GLM_FORCE_RADIANS
         LG_SHADER_DIR=\"${CMAKE_BINARY_DIR}/shaders\"
+        VOLK_NAMESPACE
         VK_NO_PROTOTYPES
         VMA_DYNAMIC_VULKAN_FUNCTIONS=1
         VMA_STATIC_VULKAN_FUNCTIONS=0)
@@ -120,7 +124,7 @@ target_link_libraries(lumen_grove_core
         spdlog::spdlog
         tinyobjloader::tinyobjloader
         vk-bootstrap::vk-bootstrap
-        volk::volk
+        volk::volk_headers
         GPUOpen::VulkanMemoryAllocator
         Vulkan::Vulkan)
 
