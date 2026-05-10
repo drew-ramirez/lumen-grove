@@ -3,6 +3,7 @@
 #include "assets/AssetPaths.hpp"
 #include "assets/ImageLoader.hpp"
 #include "assets/ObjLoader.hpp"
+#include "core/Logger.hpp"
 #include "render/Camera.hpp"
 #include "render/DescriptorModel.hpp"
 #include "render/DrawPacket.hpp"
@@ -71,6 +72,8 @@ MeshPass::MeshPass(const vk::Device& device,
     material_buffer_.write(material_bytes(material));
     create_layouts();
     create_pipeline(color_format, depth_format);
+    log().info("Mesh pass initialized with {} texture mip level(s)",
+               base_color_texture_.mip_levels());
 }
 
 void MeshPass::recreate(VkFormat color_format, VkFormat depth_format)
