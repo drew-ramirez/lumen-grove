@@ -2,6 +2,7 @@
 
 #include "assets/AssetPaths.hpp"
 #include "assets/ImageLoader.hpp"
+#include "assets/ObjLoader.hpp"
 #include "render/Camera.hpp"
 #include "render/DescriptorModel.hpp"
 #include "render/DrawPacket.hpp"
@@ -40,6 +41,12 @@ MeshPass::MeshPass(const vk::Device& device,
       fragment_shader_{device.logical_device(),
                        shader_path("raster/textured.frag.spv")},
       cube_mesh_{render::create_cube_mesh(allocator, device)},
+      obj_mesh_{render::create_mesh_from_data(
+          allocator,
+          device,
+          assets::load_obj_mesh_data(
+              assets::asset_path("models/simple_pyramid.obj")),
+          "Simple Pyramid")},
       base_color_texture_{
           allocator,
           device,

@@ -1,7 +1,10 @@
 #include "scene/Scene.hpp"
 
+#include "render/Mesh.hpp"
+
 #include <algorithm>
 #include <cmath>
+#include <numbers>
 #include <utility>
 
 #include <glm/ext/matrix_transform.hpp>
@@ -9,6 +12,18 @@
 
 namespace lg::scene {
 namespace {
+
+[[nodiscard]] const render::Mesh& mesh_for_id(const MeshRegistry& meshes,
+                                              MeshId id)
+{
+    switch (id) {
+    case MeshId::cube:
+        return meshes.cube;
+    case MeshId::obj_model:
+        return meshes.obj_model;
+    }
+    return meshes.cube;
+}
 
 [[nodiscard]] glm::mat4 model_matrix(const Renderable& renderable,
                                      double elapsed_seconds)
@@ -66,7 +81,7 @@ Scene::build_draw_packets(const MeshRegistry& meshes,
 
     for (const auto* renderable : sorted) {
         packets.push_back(render::DrawPacket{
-            .mesh = &meshes.cube,
+            .mesh = &mesh_for_id(meshes, renderable->mesh),
             .model = model_matrix(*renderable, elapsed_seconds),
             .sort_key = renderable->sort_key,
         });
@@ -89,6 +104,7 @@ Scene create_demo_scene()
                              static_cast<float>(grid_height - 1) * 0.5F;
             scene.add(Renderable{
                 .name = "cube_" + std::to_string(z * grid_width + x),
+                .mesh = MeshId::cube,
                 .position = {fx * 1.25F, -0.4F, fz * 1.25F - 1.0F},
                 .scale = {0.36F, 0.36F, 0.36F},
                 .rotation_axis = {0.2F + fx * 0.05F, 1.0F, 0.35F},
@@ -97,6 +113,16 @@ Scene create_demo_scene()
             });
         }
     }
+
+    scene.add(Renderable{
+        .name = "simple_pyramid",
+        .mesh = MeshId::obj_model,
+        .position = {0.0F, 0.55F, -1.2F},
+        .scale = {0.95F, 0.95F, 0.95F},
+        .rotation_axis = {0.0F, 1.0F, 0.0F},
+        .rotation_speed = static_cast<float>(std::numbers::pi) * 0.1F,
+        .sort_key = sort_key++,
+    });
 
     return scene;
 }

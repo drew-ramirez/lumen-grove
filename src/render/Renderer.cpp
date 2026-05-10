@@ -404,7 +404,10 @@ void Renderer::record_command_buffer(VkCommandBuffer command_buffer,
             // triangle_pass_.record(command_buffer, extent);
 
             const auto draws = scene_.build_draw_packets(
-                scene::MeshRegistry{.cube = mesh_pass_.cube_mesh()},
+                scene::MeshRegistry{
+                    .cube = mesh_pass_.cube_mesh(),
+                    .obj_model = mesh_pass_.obj_mesh(),
+                },
                 elapsed_seconds);
             mesh_pass_.record(command_buffer, extent, frame, draws);
             clear_pass_.end(command_buffer);

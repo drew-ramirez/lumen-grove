@@ -6,18 +6,20 @@
 
 #include <cstddef>
 
-TEST_CASE("Demo scene produces deterministic 3x3 draw packets", "[scene]")
+TEST_CASE("Demo scene produces deterministic draw packets", "[scene]")
 {
     const lg::render::Mesh cube{};
+    const lg::render::Mesh obj{};
     const lg::scene::MeshRegistry registry{
         .cube = cube,
+        .obj_model = obj,
     };
     auto scene = lg::scene::create_demo_scene();
 
     const auto first = scene.build_draw_packets(registry, 0.0);
     const auto second = scene.build_draw_packets(registry, 0.0);
 
-    REQUIRE(scene.renderable_count() == 9);
+    REQUIRE(scene.renderable_count() == 10);
     REQUIRE(first.size() == scene.renderable_count());
     REQUIRE(second.size() == first.size());
     for (std::size_t index = 0; index < first.size(); ++index) {
@@ -29,13 +31,15 @@ TEST_CASE("Demo scene produces deterministic 3x3 draw packets", "[scene]")
 TEST_CASE("Removing a scene object removes one draw packet", "[scene]")
 {
     const lg::render::Mesh cube{};
+    const lg::render::Mesh obj{};
     const lg::scene::MeshRegistry registry{
         .cube = cube,
+        .obj_model = obj,
     };
     auto scene = lg::scene::create_demo_scene();
     const auto original_count = scene.renderable_count();
 
-    REQUIRE(scene.remove("cube_4"));
+    REQUIRE(scene.remove("simple_pyramid"));
 
     const auto draws = scene.build_draw_packets(registry, 0.0);
     REQUIRE(scene.renderable_count() == original_count - 1U);

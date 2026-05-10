@@ -16,12 +16,19 @@ class Mesh;
 
 namespace lg::scene {
 
+enum class MeshId {
+    cube,
+    obj_model,
+};
+
 struct MeshRegistry {
     const render::Mesh& cube;
+    const render::Mesh& obj_model;
 };
 
 struct Renderable {
     std::string name{};
+    MeshId mesh{MeshId::cube};
     glm::vec3 position{};
     glm::vec3 scale{1.0F, 1.0F, 1.0F};
     glm::vec3 rotation_axis{0.0F, 1.0F, 0.0F};
