@@ -37,6 +37,7 @@ set(LUMEN_GROVE_CORE_SOURCES
     src/platform/Window.cpp
     src/render/Camera.cpp
     src/render/ImGuiLayer.cpp
+    src/render/LightGizmos.cpp
     src/render/Lighting.cpp
     src/render/Mesh.cpp
     src/render/Renderer.cpp
@@ -74,6 +75,7 @@ set(LUMEN_GROVE_CORE_HEADERS
     src/render/DescriptorModel.hpp
     src/render/DrawPacket.hpp
     src/render/ImGuiLayer.hpp
+    src/render/LightGizmos.hpp
     src/render/Lighting.hpp
     src/render/Materials.hpp
     src/render/Mesh.hpp
@@ -199,6 +201,7 @@ add_executable(lumen_grove_tests
     tests/assets/ObjLoaderTests.cpp
     tests/math/CameraTests.cpp
     tests/render/DescriptorModelTests.cpp
+    tests/render/LightGizmoTests.cpp
     tests/render/LightingTests.cpp
     tests/render/MeshTests.cpp
     tests/scene/SceneTests.cpp
@@ -228,6 +231,7 @@ set(LUMEN_GROVE_FORMAT_FILES
     tests/assets/ObjLoaderTests.cpp
     tests/math/CameraTests.cpp
     tests/render/DescriptorModelTests.cpp
+    tests/render/LightGizmoTests.cpp
     tests/render/LightingTests.cpp
     tests/render/MeshTests.cpp
     tests/scene/SceneTests.cpp

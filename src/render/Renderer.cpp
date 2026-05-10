@@ -165,8 +165,12 @@ bool Renderer::draw_frame(double delta_seconds, double elapsed_seconds)
     imgui_layer_->begin_frame();
     imgui_layer_->build_debug_panel(
         stats_, scene_.directional_lights(), scene_.point_lights());
-    update_camera_buffer(frame, delta_seconds);
+    const auto camera_data = update_camera_buffer(frame, delta_seconds);
     update_lighting_buffer(frame);
+    imgui_layer_->build_light_gizmos(camera_data,
+                                     swapchain_.extent(),
+                                     scene_.directional_lights(),
+                                     scene_.point_lights());
     record_command_buffer(
         frame.command_buffer, image_index, frame, elapsed_seconds);
 
@@ -409,8 +413,8 @@ void Renderer::update_stats(double delta_seconds)
     };
 }
 
-void Renderer::update_camera_buffer(vk::FrameContext& frame,
-                                    double delta_seconds)
+CameraGpuData Renderer::update_camera_buffer(vk::FrameContext& frame,
+                                             double delta_seconds)
 {
     auto& input = window_.input();
     const auto cursor_delta = input.consume_cursor_delta();
@@ -439,6 +443,7 @@ void Renderer::update_camera_buffer(vk::FrameContext& frame,
         static_cast<float>(extent.width) / static_cast<float>(extent.height);
     const auto gpu_data = camera_gpu_data(camera_, aspect_ratio);
     frame.camera_buffer.write(camera_bytes(gpu_data));
+    return gpu_data;
 }
 
 void Renderer::update_lighting_buffer(vk::FrameContext& frame)

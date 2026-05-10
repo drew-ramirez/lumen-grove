@@ -1,6 +1,7 @@
 #include "render/ImGuiLayer.hpp"
 
 #include "core/Logger.hpp"
+#include "render/LightGizmos.hpp"
 #include "vk/DebugUtils.hpp"
 
 #include <imgui.h>
@@ -14,6 +15,9 @@
 #include <cstring>
 #include <stdexcept>
 #include <string>
+
+#include <glm/common.hpp>
+#include <glm/geometric.hpp>
 
 namespace lg::render {
 namespace {
@@ -99,6 +103,13 @@ PFN_vkVoidFunction load_imgui_vulkan_function(const char* function_name,
     check_vk(vkCreateDescriptorPool(device, &create_info, nullptr, &pool),
              "Failed to create Dear ImGui descriptor pool.");
     return pool;
+}
+
+[[nodiscard]] ImU32 light_color(glm::vec3 color, float alpha)
+{
+    const auto clamped = glm::clamp(color, glm::vec3{0.0F}, glm::vec3{1.0F});
+    return ImGui::ColorConvertFloat4ToU32(
+        ImVec4{clamped.r, clamped.g, clamped.b, alpha});
 }
 
 } // namespace
@@ -272,6 +283,62 @@ void ImGuiLayer::build_debug_panel(
         }
     }
     ImGui::End();
+}
+
+void ImGuiLayer::build_light_gizmos(
+    const CameraGpuData& camera_data,
+    VkExtent2D extent,
+    std::span<const DirectionalLight> directional_lights,
+    std::span<const PointLight> point_lights)
+{
+    if (!initialized_) {
+        return;
+    }
+
+    auto* draw_list = ImGui::GetForegroundDrawList();
+    for (std::size_t index = 0; index < point_lights.size(); ++index) {
+        const auto& light = point_lights[index];
+        const auto projected = project_world_to_screen(
+            light.position, camera_data.view_projection, extent);
+        if (!projected.visible) {
+            continue;
+        }
+
+        const ImVec2 center{projected.screen.x, projected.screen.y};
+        draw_list->AddCircleFilled(
+            center, 7.0F, light_color(light.color, 0.85F), 16);
+        draw_list->AddCircle(
+            center, 11.0F, IM_COL32(255, 255, 255, 210), 16, 2.0F);
+        draw_list->AddText(ImVec2{center.x + 13.0F, center.y - 8.0F},
+                           IM_COL32(255, 255, 255, 230),
+                           ("P" + std::to_string(index + 1U)).c_str());
+    }
+
+    for (std::size_t index = 0; index < directional_lights.size(); ++index) {
+        const auto& light = directional_lights[index];
+        const auto direction = glm::length(light.direction) > 0.0001F
+                                   ? glm::normalize(light.direction)
+                                   : glm::vec3{0.0F, -1.0F, 0.0F};
+        const auto anchor = directional_gizmo_anchor(direction);
+        const auto tip = anchor + direction * 0.8F;
+        const auto start = project_world_to_screen(
+            anchor, camera_data.view_projection, extent);
+        const auto end =
+            project_world_to_screen(tip, camera_data.view_projection, extent);
+        if (!start.visible || !end.visible) {
+            continue;
+        }
+
+        const ImVec2 start_screen{start.screen.x, start.screen.y};
+        const ImVec2 end_screen{end.screen.x, end.screen.y};
+        const auto color = light_color(light.color, 0.95F);
+        draw_list->AddLine(start_screen, end_screen, color, 3.0F);
+        draw_list->AddCircleFilled(end_screen, 5.0F, color, 12);
+        draw_list->AddText(
+            ImVec2{start_screen.x + 8.0F, start_screen.y - 10.0F},
+            IM_COL32(255, 255, 255, 230),
+            ("D" + std::to_string(index + 1U)).c_str());
+    }
 }
 
 void ImGuiLayer::render(VkCommandBuffer command_buffer,

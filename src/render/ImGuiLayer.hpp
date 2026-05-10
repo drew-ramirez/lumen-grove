@@ -1,5 +1,6 @@
 #pragma once
 
+#include "render/Camera.hpp"
 #include "render/Lighting.hpp"
 #include "render/RendererStats.hpp"
 
@@ -43,6 +44,11 @@ class ImGuiLayer {
     void build_debug_panel(const RendererStats& stats,
                            std::span<DirectionalLight> directional_lights,
                            std::span<PointLight> point_lights);
+    void
+    build_light_gizmos(const CameraGpuData& camera_data,
+                       VkExtent2D extent,
+                       std::span<const DirectionalLight> directional_lights,
+                       std::span<const PointLight> point_lights);
     void render(VkCommandBuffer command_buffer, std::uint32_t image_index);
     void release_swapchain_resources() noexcept;
     void recreate_framebuffers(VkExtent2D extent,
