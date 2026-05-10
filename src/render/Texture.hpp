@@ -1,0 +1,57 @@
+#pragma once
+
+#include "assets/ImageLoader.hpp"
+#include "vk/Image.hpp"
+
+#include <volk.h>
+
+#include <cstdint>
+#include <string_view>
+
+namespace lg::vk {
+class Allocator;
+class Device;
+} // namespace lg::vk
+
+namespace lg::render {
+
+class Texture {
+  public:
+    Texture() = default;
+    Texture(const vk::Allocator& allocator,
+            const vk::Device& device,
+            const assets::ImageData& image,
+            std::string_view debug_name);
+    ~Texture();
+
+    Texture(const Texture&) = delete;
+    Texture& operator=(const Texture&) = delete;
+    Texture(Texture&& other) noexcept;
+    Texture& operator=(Texture&& other) noexcept;
+
+    [[nodiscard]] VkImageView image_view() const noexcept
+    {
+        return image_.view();
+    }
+    [[nodiscard]] VkSampler sampler() const noexcept
+    {
+        return sampler_;
+    }
+    [[nodiscard]] std::uint32_t mip_levels() const noexcept
+    {
+        return image_.mip_levels();
+    }
+    [[nodiscard]] VkImageLayout descriptor_layout() const noexcept
+    {
+        return VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    }
+
+  private:
+    void destroy_sampler() noexcept;
+
+    VkDevice device_{VK_NULL_HANDLE};
+    vk::Image image_{};
+    VkSampler sampler_{VK_NULL_HANDLE};
+};
+
+} // namespace lg::render

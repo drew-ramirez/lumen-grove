@@ -37,6 +37,7 @@ set(LUMEN_GROVE_CORE_SOURCES
     src/render/Camera.cpp
     src/render/Mesh.cpp
     src/render/Renderer.cpp
+    src/render/Texture.cpp
     src/vk/Buffer.cpp
     src/vk/Commands.cpp
     src/vk/DebugUtils.cpp
@@ -69,6 +70,7 @@ set(LUMEN_GROVE_CORE_HEADERS
     src/render/Mesh.hpp
     src/render/RenderTargets.hpp
     src/render/Renderer.hpp
+    src/render/Texture.hpp
     src/vk/Buffer.hpp
     src/vk/Commands.hpp
     src/vk/DebugUtils.hpp
