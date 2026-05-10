@@ -2,6 +2,7 @@
 
 #include "passes/ClearPass.hpp"
 #include "passes/MeshPass.hpp"
+#include "passes/ShadowPass.hpp"
 #include "passes/TrianglePass.hpp"
 #include "platform/Window.hpp"
 #include "render/Camera.hpp"
@@ -24,7 +25,9 @@ namespace lg {
 
 class Renderer {
   public:
-    Renderer(Window& window, bool enable_validation);
+    Renderer(Window& window,
+             bool enable_validation,
+             std::uint32_t shadow_resolution);
     ~Renderer();
 
     Renderer(const Renderer&) = delete;
@@ -45,10 +48,15 @@ class Renderer {
     void destroy_swapchain_sync() noexcept;
     void recreate_swapchain();
     void update_stats(double delta_seconds);
-    void update_camera_buffer(vk::FrameContext& frame, double delta_seconds);
+    [[nodiscard]] CameraGpuData update_camera_buffer(vk::FrameContext& frame,
+                                                     double delta_seconds);
+    void update_lighting_buffer(vk::FrameContext& frame);
+    [[nodiscard]] render::ShadowGpuData
+    update_shadow_buffer(vk::FrameContext& frame);
     void record_command_buffer(VkCommandBuffer command_buffer,
                                std::uint32_t image_index,
                                const vk::FrameContext& frame,
+                               const render::ShadowGpuData& shadow_data,
                                double elapsed_seconds);
 
     Window& window_;
@@ -61,6 +69,7 @@ class Renderer {
     passes::ClearPass clear_pass_{};
     passes::TrianglePass triangle_pass_;
     passes::MeshPass mesh_pass_;
+    passes::ShadowPass shadow_pass_;
     scene::Scene scene_;
     std::unique_ptr<render::ImGuiLayer> imgui_layer_;
     std::array<vk::FrameContext, frames_in_flight> frames_{};
@@ -68,6 +77,7 @@ class Renderer {
     Camera camera_{};
     CameraController camera_controller_{};
     render::RendererStats stats_{};
+    render::ShadowSettings shadow_settings_{};
     std::size_t current_frame_{0};
 };
 

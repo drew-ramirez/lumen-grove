@@ -7,6 +7,8 @@
 #include "render/Camera.hpp"
 #include "render/DescriptorModel.hpp"
 #include "render/DrawPacket.hpp"
+#include "render/Lighting.hpp"
+#include "render/ShadowConfig.hpp"
 #include "vk/Device.hpp"
 #include "vk/FrameContext.hpp"
 
@@ -53,6 +55,12 @@ MeshPass::MeshPass(const vk::Device& device,
           device,
           assets::load_rgba8_image(assets::asset_path("textures/checker.ppm")),
           "Checker Base Color Texture"},
+      normal_texture_{allocator,
+                      device,
+                      assets::load_rgba8_image(
+                          assets::asset_path("textures/flat_normal.ppm")),
+                      "Flat Normal Map",
+                      render::TextureColorSpace::linear},
       material_buffer_{
           allocator,
           vk::BufferCreateInfo{
@@ -66,10 +74,8 @@ MeshPass::MeshPass(const vk::Device& device,
           },
       }
 {
-    const render::MaterialGpuData material{
-        .base_color = {0.92F, 0.96F, 1.0F, 1.0F},
-    };
-    material_buffer_.write(material_bytes(material));
+    material_data_.base_color = {0.92F, 0.96F, 1.0F, 1.0F};
+    upload_material_data();
     create_layouts();
     create_pipeline(color_format, depth_format);
     log().info("Mesh pass initialized with {} texture mip level(s)",
@@ -81,16 +87,25 @@ void MeshPass::recreate(VkFormat color_format, VkFormat depth_format)
     create_pipeline(color_format, depth_format);
 }
 
-void MeshPass::create_descriptors(std::span<vk::FrameContext> frames)
+void MeshPass::upload_material_data()
+{
+    material_buffer_.write(material_bytes(material_data_));
+}
+
+void MeshPass::create_descriptors(std::span<vk::FrameContext> frames,
+                                  VkSampler shadow_sampler,
+                                  VkImageView shadow_image_view,
+                                  VkImageLayout shadow_image_layout)
 {
     const std::array pool_sizes{
         VkDescriptorPoolSize{
             .type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
-            .descriptorCount = static_cast<std::uint32_t>(frames.size() + 1),
+            .descriptorCount =
+                static_cast<std::uint32_t>(frames.size() * 3U + 1U),
         },
         VkDescriptorPoolSize{
             .type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
-            .descriptorCount = 1,
+            .descriptorCount = static_cast<std::uint32_t>(frames.size() + 2U),
         },
     };
     descriptor_pool_ =
@@ -117,6 +132,13 @@ void MeshPass::create_descriptors(std::span<vk::FrameContext> frames)
         base_color_texture_.sampler(),
         base_color_texture_.image_view(),
         base_color_texture_.descriptor_layout());
+    vk::write_combined_image_sampler_descriptor(
+        device_->logical_device(),
+        material_descriptor_set_,
+        render::descriptor_bindings::normal_texture,
+        normal_texture_.sampler(),
+        normal_texture_.image_view(),
+        normal_texture_.descriptor_layout());
 
     std::vector<VkDescriptorSetLayout> global_layouts(frames.size(),
                                                       global_layout_.handle());
@@ -129,6 +151,25 @@ void MeshPass::create_descriptors(std::span<vk::FrameContext> frames)
             render::descriptor_bindings::camera,
             frames[index].camera_buffer.handle(),
             sizeof(CameraGpuData));
+        vk::write_uniform_buffer_descriptor(
+            device_->logical_device(),
+            frames[index].global_descriptor_set,
+            render::descriptor_bindings::lighting,
+            frames[index].lighting_buffer.handle(),
+            sizeof(render::LightingGpuData));
+        vk::write_uniform_buffer_descriptor(
+            device_->logical_device(),
+            frames[index].global_descriptor_set,
+            render::descriptor_bindings::shadow_data,
+            frames[index].shadow_buffer.handle(),
+            sizeof(render::ShadowGpuData));
+        vk::write_combined_image_sampler_descriptor(
+            device_->logical_device(),
+            frames[index].global_descriptor_set,
+            render::descriptor_bindings::shadow_map,
+            shadow_sampler,
+            shadow_image_view,
+            shadow_image_layout);
     }
 }
 
@@ -207,7 +248,28 @@ void MeshPass::create_layouts()
         .binding = render::descriptor_bindings::camera,
         .descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
         .descriptorCount = 1,
-        .stageFlags = VK_SHADER_STAGE_VERTEX_BIT,
+        .stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
+        .pImmutableSamplers = nullptr,
+    };
+    const VkDescriptorSetLayoutBinding lighting_binding{
+        .binding = render::descriptor_bindings::lighting,
+        .descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
+        .descriptorCount = 1,
+        .stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT,
+        .pImmutableSamplers = nullptr,
+    };
+    const VkDescriptorSetLayoutBinding shadow_data_binding{
+        .binding = render::descriptor_bindings::shadow_data,
+        .descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
+        .descriptorCount = 1,
+        .stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
+        .pImmutableSamplers = nullptr,
+    };
+    const VkDescriptorSetLayoutBinding shadow_map_binding{
+        .binding = render::descriptor_bindings::shadow_map,
+        .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+        .descriptorCount = 1,
+        .stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT,
         .pImmutableSamplers = nullptr,
     };
     const VkDescriptorSetLayoutBinding material_binding{
@@ -224,11 +286,28 @@ void MeshPass::create_layouts()
         .stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT,
         .pImmutableSamplers = nullptr,
     };
+    const VkDescriptorSetLayoutBinding normal_texture_binding{
+        .binding = render::descriptor_bindings::normal_texture,
+        .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+        .descriptorCount = 1,
+        .stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT,
+        .pImmutableSamplers = nullptr,
+    };
+    const std::array global_bindings{
+        camera_binding,
+        lighting_binding,
+        shadow_data_binding,
+        shadow_map_binding,
+    };
     global_layout_ =
         vk::DescriptorSetLayout{device_->logical_device(),
-                                std::span{&camera_binding, 1},
+                                std::span{global_bindings},
                                 "Global Frame Descriptor Set Layout"};
-    const std::array material_bindings{material_binding, texture_binding};
+    const std::array material_bindings{
+        material_binding,
+        texture_binding,
+        normal_texture_binding,
+    };
     material_layout_ =
         vk::DescriptorSetLayout{device_->logical_device(),
                                 std::span{material_bindings},

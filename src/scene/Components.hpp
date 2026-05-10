@@ -1,0 +1,40 @@
+#pragma once
+
+#include "render/DrawPacket.hpp"
+#include "render/Lighting.hpp"
+
+#include <cstdint>
+#include <string>
+
+#include <glm/vec3.hpp>
+
+namespace lg::render {
+class Mesh;
+}
+
+namespace lg::scene {
+
+enum class MeshId {
+    cube,
+    obj_model,
+};
+
+struct MeshRegistry {
+    const render::Mesh& cube;
+    const render::Mesh& obj_model;
+};
+
+struct Renderable {
+    std::string name{};
+    MeshId mesh{MeshId::cube};
+    glm::vec3 position{};
+    glm::vec3 scale{1.0F, 1.0F, 1.0F};
+    glm::vec3 rotation_axis{0.0F, 1.0F, 0.0F};
+    float rotation_speed{0.0F};
+    std::uint32_t sort_key{0};
+};
+
+using DirectionalLight = render::DirectionalLight;
+using PointLight = render::PointLight;
+
+} // namespace lg::scene

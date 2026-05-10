@@ -1,5 +1,7 @@
 #include "assets/ObjLoader.hpp"
 
+#include "render/TangentBuilder.hpp"
+
 #include <tiny_obj_loader.h>
 
 #include <cstddef>
@@ -131,6 +133,7 @@ render::MeshData load_obj_mesh_data(const std::filesystem::path& path)
         throw std::runtime_error("OBJ '" + filename +
                                  "' produced no mesh data.");
     }
+    render::generate_tangents(data);
     return data;
 }
 

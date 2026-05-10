@@ -1,52 +1,37 @@
 #pragma once
 
-#include "render/DrawPacket.hpp"
+#include "scene/Components.hpp"
 
 #include <cstddef>
-#include <cstdint>
-#include <string>
+#include <span>
 #include <string_view>
 #include <vector>
 
-#include <glm/vec3.hpp>
-
-namespace lg::render {
-class Mesh;
-}
-
 namespace lg::scene {
-
-enum class MeshId {
-    cube,
-    obj_model,
-};
-
-struct MeshRegistry {
-    const render::Mesh& cube;
-    const render::Mesh& obj_model;
-};
-
-struct Renderable {
-    std::string name{};
-    MeshId mesh{MeshId::cube};
-    glm::vec3 position{};
-    glm::vec3 scale{1.0F, 1.0F, 1.0F};
-    glm::vec3 rotation_axis{0.0F, 1.0F, 0.0F};
-    float rotation_speed{0.0F};
-    std::uint32_t sort_key{0};
-};
 
 class Scene {
   public:
     void add(Renderable renderable);
     [[nodiscard]] bool remove(std::string_view name);
     [[nodiscard]] std::size_t renderable_count() const noexcept;
+    void add_directional_light(DirectionalLight light);
+    void add_point_light(PointLight light);
+    [[nodiscard]] std::size_t directional_light_count() const noexcept;
+    [[nodiscard]] std::size_t point_light_count() const noexcept;
+    [[nodiscard]] std::span<DirectionalLight> directional_lights() noexcept;
+    [[nodiscard]] std::span<const DirectionalLight>
+    directional_lights() const noexcept;
+    [[nodiscard]] std::span<PointLight> point_lights() noexcept;
+    [[nodiscard]] std::span<const PointLight> point_lights() const noexcept;
+    [[nodiscard]] render::LightingGpuData lighting_gpu_data() const;
     [[nodiscard]] std::vector<render::DrawPacket>
     build_draw_packets(const MeshRegistry& meshes,
                        double elapsed_seconds) const;
 
   private:
     std::vector<Renderable> renderables_{};
+    std::vector<DirectionalLight> directional_lights_{};
+    std::vector<PointLight> point_lights_{};
 };
 
 [[nodiscard]] Scene create_demo_scene();

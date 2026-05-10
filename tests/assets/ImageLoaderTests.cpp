@@ -20,6 +20,21 @@ TEST_CASE("Image loader decodes test texture as RGBA8", "[assets][image]")
     REQUIRE(image.pixels.size() == 4U * 4U * 4U);
 }
 
+TEST_CASE("Image loader decodes ASCII flat normal map asset", "[assets][image]")
+{
+    const auto image = lg::assets::load_rgba8_image(
+        lg::assets::asset_path("textures/flat_normal.ppm"));
+
+    REQUIRE(image.width == 2);
+    REQUIRE(image.height == 2);
+    REQUIRE(image.channels == 4);
+    REQUIRE(image.source_channels == 3);
+    REQUIRE(std::to_integer<int>(image.pixels.at(0)) == 128);
+    REQUIRE(std::to_integer<int>(image.pixels.at(1)) == 128);
+    REQUIRE(std::to_integer<int>(image.pixels.at(2)) == 255);
+    REQUIRE(std::to_integer<int>(image.pixels.at(3)) == 255);
+}
+
 TEST_CASE("Image loader preserves file row order unless explicitly flipped",
           "[assets][image]")
 {

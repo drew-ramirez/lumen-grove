@@ -9,6 +9,8 @@ TEST_CASE("Renderer smoke assets exist", "[smoke][assets]")
     REQUIRE(std::filesystem::is_regular_file(
         lg::assets::asset_path("textures/checker.ppm")));
     REQUIRE(std::filesystem::is_regular_file(
+        lg::assets::asset_path("textures/flat_normal.ppm")));
+    REQUIRE(std::filesystem::is_regular_file(
         lg::assets::asset_path("models/simple_pyramid.obj")));
     REQUIRE(std::filesystem::is_regular_file(
         lg::assets::asset_path("models/fallback_triangle.obj")));
@@ -20,4 +22,9 @@ TEST_CASE("Textured shader sources exist", "[smoke][shaders]")
         std::filesystem::path{LG_SOURCE_DIR} / "shaders/raster/textured.vert"));
     REQUIRE(std::filesystem::is_regular_file(
         std::filesystem::path{LG_SOURCE_DIR} / "shaders/raster/textured.frag"));
+    REQUIRE(std::filesystem::is_regular_file(
+        std::filesystem::path{LG_SOURCE_DIR} / "shaders/common/lights.glsl"));
+    REQUIRE(
+        std::filesystem::is_regular_file(std::filesystem::path{LG_SOURCE_DIR} /
+                                         "shaders/raster/shadow_depth.vert"));
 }

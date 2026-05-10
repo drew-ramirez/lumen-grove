@@ -33,12 +33,17 @@ set(LUMEN_GROVE_CORE_SOURCES
     src/core/Logger.cpp
     src/passes/ClearPass.cpp
     src/passes/MeshPass.cpp
+    src/passes/ShadowPass.cpp
     src/passes/TrianglePass.cpp
     src/platform/Window.cpp
     src/render/Camera.cpp
     src/render/ImGuiLayer.cpp
+    src/render/LightGizmos.cpp
+    src/render/Lighting.cpp
     src/render/Mesh.cpp
     src/render/Renderer.cpp
+    src/render/ShadowConfig.cpp
+    src/render/TangentBuilder.cpp
     src/render/Texture.cpp
     src/scene/Scene.cpp
     src/tools/GpuProfiler.cpp
@@ -67,19 +72,25 @@ set(LUMEN_GROVE_CORE_HEADERS
     src/core/Math.hpp
     src/passes/ClearPass.hpp
     src/passes/MeshPass.hpp
+    src/passes/ShadowPass.hpp
     src/passes/TrianglePass.hpp
     src/platform/Window.hpp
     src/render/Camera.hpp
     src/render/DescriptorModel.hpp
     src/render/DrawPacket.hpp
     src/render/ImGuiLayer.hpp
+    src/render/LightGizmos.hpp
+    src/render/Lighting.hpp
     src/render/Materials.hpp
     src/render/Mesh.hpp
     src/render/RenderTargets.hpp
     src/render/Renderer.hpp
     src/render/RendererStats.hpp
+    src/render/ShadowConfig.hpp
+    src/render/TangentBuilder.hpp
     src/render/Texture.hpp
     src/scene/Scene.hpp
+    src/scene/Components.hpp
     src/tools/GpuProfiler.hpp
     src/vk/Buffer.hpp
     src/vk/Commands.hpp
@@ -144,10 +155,14 @@ target_link_libraries(lumen_grove PRIVATE lumen_grove::core)
 set(LUMEN_GROVE_SHADERS
     ${CMAKE_SOURCE_DIR}/shaders/raster/mesh.frag
     ${CMAKE_SOURCE_DIR}/shaders/raster/mesh.vert
+    ${CMAKE_SOURCE_DIR}/shaders/raster/shadow_depth.vert
     ${CMAKE_SOURCE_DIR}/shaders/raster/textured.frag
     ${CMAKE_SOURCE_DIR}/shaders/raster/textured.vert
     ${CMAKE_SOURCE_DIR}/shaders/raster/triangle.frag
     ${CMAKE_SOURCE_DIR}/shaders/raster/triangle.vert)
+
+set(LUMEN_GROVE_SHADER_INCLUDES
+    ${CMAKE_SOURCE_DIR}/shaders/common/lights.glsl)
 
 find_program(GLSLC_EXE
     NAMES glslc glslc.exe
@@ -163,9 +178,10 @@ foreach(shader ${LUMEN_GROVE_SHADERS})
         add_custom_command(
             OUTPUT ${shader_output}
             COMMAND ${CMAKE_COMMAND} -E make_directory ${shader_output_dir}
-            COMMAND ${GLSLC_EXE} --target-env=vulkan1.3 ${shader}
+            COMMAND ${GLSLC_EXE} --target-env=vulkan1.3
+                    -I ${CMAKE_SOURCE_DIR}/shaders ${shader}
                     -o ${shader_output}
-            DEPENDS ${shader}
+            DEPENDS ${shader} ${LUMEN_GROVE_SHADER_INCLUDES}
             COMMENT "Compiling GLSL shader ${shader_rel}"
             VERBATIM)
     else()
@@ -192,7 +208,13 @@ add_executable(lumen_grove_tests
     tests/assets/ObjLoaderTests.cpp
     tests/math/CameraTests.cpp
     tests/render/DescriptorModelTests.cpp
+    tests/render/LightGizmoTests.cpp
+    tests/render/LightingTests.cpp
+    tests/render/MaterialTests.cpp
     tests/render/MeshTests.cpp
+    tests/render/ShadowConfigTests.cpp
+    tests/render/TangentBuilderTests.cpp
+    tests/render/TextureTests.cpp
     tests/scene/SceneTests.cpp
     tests/smoke/basic_renderer_smoke.cpp
     tests/smoke/windowed_renderer_smoke.cpp
@@ -220,7 +242,13 @@ set(LUMEN_GROVE_FORMAT_FILES
     tests/assets/ObjLoaderTests.cpp
     tests/math/CameraTests.cpp
     tests/render/DescriptorModelTests.cpp
+    tests/render/LightGizmoTests.cpp
+    tests/render/LightingTests.cpp
+    tests/render/MaterialTests.cpp
     tests/render/MeshTests.cpp
+    tests/render/ShadowConfigTests.cpp
+    tests/render/TangentBuilderTests.cpp
+    tests/render/TextureTests.cpp
     tests/scene/SceneTests.cpp
     tests/smoke/basic_renderer_smoke.cpp
     tests/smoke/windowed_renderer_smoke.cpp

@@ -1,6 +1,7 @@
 #include "render/ImGuiLayer.hpp"
 
 #include "core/Logger.hpp"
+#include "render/LightGizmos.hpp"
 #include "vk/DebugUtils.hpp"
 
 #include <imgui.h>
@@ -11,9 +12,13 @@
 
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <cstring>
 #include <stdexcept>
 #include <string>
+
+#include <glm/common.hpp>
+#include <glm/geometric.hpp>
 
 namespace lg::render {
 namespace {
@@ -99,6 +104,13 @@ PFN_vkVoidFunction load_imgui_vulkan_function(const char* function_name,
     check_vk(vkCreateDescriptorPool(device, &create_info, nullptr, &pool),
              "Failed to create Dear ImGui descriptor pool.");
     return pool;
+}
+
+[[nodiscard]] ImU32 light_color(glm::vec3 color, float alpha)
+{
+    const auto clamped = glm::clamp(color, glm::vec3{0.0F}, glm::vec3{1.0F});
+    return ImGui::ColorConvertFloat4ToU32(
+        ImVec4{clamped.r, clamped.g, clamped.b, alpha});
 }
 
 } // namespace
@@ -215,7 +227,23 @@ void ImGuiLayer::begin_frame()
     ImGui::NewFrame();
 }
 
-void ImGuiLayer::build_debug_panel(const RendererStats& stats)
+void ImGuiLayer::set_shadow_debug_image(VkSampler sampler,
+                                        VkImageView image_view,
+                                        VkImageLayout image_layout)
+{
+    if (!initialized_ || shadow_debug_descriptor_ != VK_NULL_HANDLE) {
+        return;
+    }
+    shadow_debug_descriptor_ =
+        ImGui_ImplVulkan_AddTexture(sampler, image_view, image_layout);
+}
+
+void ImGuiLayer::build_debug_panel(
+    const RendererStats& stats,
+    std::span<DirectionalLight> directional_lights,
+    std::span<PointLight> point_lights,
+    MaterialGpuData& material_data,
+    ShadowSettings& shadow_settings)
 {
     if (!initialized_ || !show_stats_) {
         return;
@@ -230,7 +258,13 @@ void ImGuiLayer::build_debug_panel(const RendererStats& stats)
     ImGui::Text("Format %d", static_cast<int>(stats.swapchain_format));
     ImGui::Text(
         "Draws %u, instances %u", stats.draw_count, stats.instance_count);
+    ImGui::Text("Lights %u directional, %u point",
+                stats.directional_light_count,
+                stats.point_light_count);
     ImGui::Text("Texture mips %u", stats.texture_mip_levels);
+    ImGui::Text("Shadow map %u%s",
+                stats.shadow_resolution,
+                stats.shadows_enabled ? "" : " disabled");
     ImGui::Text("GPU estimate %.2f MiB",
                 static_cast<double>(stats.estimated_gpu_bytes) /
                     (1024.0 * 1024.0));
@@ -239,7 +273,114 @@ void ImGuiLayer::build_debug_panel(const RendererStats& stats)
     ImGui::BeginDisabled(!use_debug_clear_color_);
     ImGui::ColorEdit3("Clear color", debug_clear_color_.data());
     ImGui::EndDisabled();
+
+    if (ImGui::CollapsingHeader("Lights", ImGuiTreeNodeFlags_DefaultOpen)) {
+        for (std::size_t index = 0; index < directional_lights.size();
+             ++index) {
+            auto& light = directional_lights[index];
+            ImGui::PushID(static_cast<int>(index));
+            ImGui::SeparatorText(
+                ("Directional " + std::to_string(index + 1U)).c_str());
+            ImGui::SliderFloat3("Direction", &light.direction.x, -1.0F, 1.0F);
+            ImGui::ColorEdit3("Color", &light.color.x);
+            ImGui::SliderFloat("Intensity", &light.intensity, 0.0F, 8.0F);
+            ImGui::PopID();
+        }
+
+        for (std::size_t index = 0; index < point_lights.size(); ++index) {
+            auto& light = point_lights[index];
+            ImGui::PushID(static_cast<int>(index + directional_lights.size()));
+            ImGui::SeparatorText(
+                ("Point " + std::to_string(index + 1U)).c_str());
+            ImGui::SliderFloat3("Position", &light.position.x, -6.0F, 6.0F);
+            ImGui::ColorEdit3("Color", &light.color.x);
+            ImGui::SliderFloat("Intensity", &light.intensity, 0.0F, 12.0F);
+            ImGui::SliderFloat("Radius", &light.radius, 0.1F, 12.0F);
+            ImGui::PopID();
+        }
+    }
+
+    if (ImGui::CollapsingHeader("Material", ImGuiTreeNodeFlags_DefaultOpen)) {
+        ImGui::ColorEdit4("Base color", &material_data.base_color.x);
+        ImGui::SliderFloat(
+            "Specular strength", &material_data.shading.x, 0.0F, 2.0F);
+        ImGui::SliderFloat("Shininess", &material_data.shading.y, 1.0F, 256.0F);
+        const char* debug_modes[] = {
+            "Lit", "Normals", "Tangents", "Bitangents"};
+        int debug_mode = static_cast<int>(material_data.shading.z);
+        if (ImGui::Combo("Debug view", &debug_mode, debug_modes, 4)) {
+            material_data.shading.z = static_cast<float>(debug_mode);
+        }
+    }
+
+    if (ImGui::CollapsingHeader("Shadows", ImGuiTreeNodeFlags_DefaultOpen)) {
+        ImGui::Checkbox("Enabled", &shadow_settings.enabled);
+        ImGui::SliderFloat(
+            "Depth bias", &shadow_settings.depth_bias, 0.0F, 0.02F, "%.5f");
+        ImGui::Checkbox("Debug map", &show_shadow_debug_);
+        if (show_shadow_debug_ && shadow_debug_descriptor_ != VK_NULL_HANDLE) {
+            const auto texture_id = static_cast<ImTextureID>(
+                reinterpret_cast<std::uintptr_t>(shadow_debug_descriptor_));
+            ImGui::Image(texture_id, ImVec2{192.0F, 192.0F});
+        }
+    }
     ImGui::End();
+}
+
+void ImGuiLayer::build_light_gizmos(
+    const CameraGpuData& camera_data,
+    VkExtent2D extent,
+    std::span<const DirectionalLight> directional_lights,
+    std::span<const PointLight> point_lights)
+{
+    if (!initialized_) {
+        return;
+    }
+
+    auto* draw_list = ImGui::GetForegroundDrawList();
+    for (std::size_t index = 0; index < point_lights.size(); ++index) {
+        const auto& light = point_lights[index];
+        const auto projected = project_world_to_screen(
+            light.position, camera_data.view_projection, extent);
+        if (!projected.visible) {
+            continue;
+        }
+
+        const ImVec2 center{projected.screen.x, projected.screen.y};
+        draw_list->AddCircleFilled(
+            center, 7.0F, light_color(light.color, 0.85F), 16);
+        draw_list->AddCircle(
+            center, 11.0F, IM_COL32(255, 255, 255, 210), 16, 2.0F);
+        draw_list->AddText(ImVec2{center.x + 13.0F, center.y - 8.0F},
+                           IM_COL32(255, 255, 255, 230),
+                           ("P" + std::to_string(index + 1U)).c_str());
+    }
+
+    for (std::size_t index = 0; index < directional_lights.size(); ++index) {
+        const auto& light = directional_lights[index];
+        const auto direction = glm::length(light.direction) > 0.0001F
+                                   ? glm::normalize(light.direction)
+                                   : glm::vec3{0.0F, -1.0F, 0.0F};
+        const auto anchor = directional_gizmo_anchor(direction);
+        const auto tip = anchor + direction * 0.8F;
+        const auto start = project_world_to_screen(
+            anchor, camera_data.view_projection, extent);
+        const auto end =
+            project_world_to_screen(tip, camera_data.view_projection, extent);
+        if (!start.visible || !end.visible) {
+            continue;
+        }
+
+        const ImVec2 start_screen{start.screen.x, start.screen.y};
+        const ImVec2 end_screen{end.screen.x, end.screen.y};
+        const auto color = light_color(light.color, 0.95F);
+        draw_list->AddLine(start_screen, end_screen, color, 3.0F);
+        draw_list->AddCircleFilled(end_screen, 5.0F, color, 12);
+        draw_list->AddText(
+            ImVec2{start_screen.x + 8.0F, start_screen.y - 10.0F},
+            IM_COL32(255, 255, 255, 230),
+            ("D" + std::to_string(index + 1U)).c_str());
+    }
 }
 
 void ImGuiLayer::render(VkCommandBuffer command_buffer,
@@ -318,6 +459,10 @@ bool ImGuiLayer::wants_mouse() const noexcept
 void ImGuiLayer::destroy() noexcept
 {
     if (initialized_) {
+        if (shadow_debug_descriptor_ != VK_NULL_HANDLE) {
+            ImGui_ImplVulkan_RemoveTexture(shadow_debug_descriptor_);
+            shadow_debug_descriptor_ = VK_NULL_HANDLE;
+        }
         ImGui_ImplVulkan_Shutdown();
         ImGui_ImplGlfw_Shutdown();
         ImGui::DestroyContext();

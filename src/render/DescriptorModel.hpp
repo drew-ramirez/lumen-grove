@@ -13,8 +13,12 @@ inline constexpr std::uint32_t count = 3;
 
 namespace descriptor_bindings {
 inline constexpr std::uint32_t camera = 0;
+inline constexpr std::uint32_t lighting = 1;
+inline constexpr std::uint32_t shadow_data = 2;
+inline constexpr std::uint32_t shadow_map = 3;
 inline constexpr std::uint32_t material_data = 0;
 inline constexpr std::uint32_t base_color_texture = 1;
+inline constexpr std::uint32_t normal_texture = 2;
 } // namespace descriptor_bindings
 
 } // namespace lg::render

@@ -12,6 +12,7 @@ TEST_CASE("OBJ loader imports pyramid mesh data", "[assets][obj]")
     REQUIRE(mesh.indices.size() == 18);
     REQUIRE(mesh.vertices.front().uv.x >= 0.0F);
     REQUIRE(mesh.vertices.front().uv.y >= 0.0F);
+    REQUIRE(mesh.vertices.front().tangent.w != 0.0F);
 }
 
 TEST_CASE("OBJ loader fills missing normals and UVs", "[assets][obj]")

@@ -53,6 +53,12 @@ camera_bytes(const CameraGpuData& camera_data)
     return std::as_bytes(std::span{&camera_data, 1});
 }
 
+[[nodiscard]] std::span<const std::byte>
+lighting_bytes(const render::LightingGpuData& lighting_data)
+{
+    return std::as_bytes(std::span{&lighting_data, 1});
+}
+
 [[nodiscard]] std::vector<VkImageView>
 swapchain_image_views(const vk::Swapchain& swapchain)
 {
@@ -67,19 +73,25 @@ swapchain_image_views(const vk::Swapchain& swapchain)
 
 } // namespace
 
-Renderer::Renderer(Window& window, bool enable_validation)
+Renderer::Renderer(Window& window,
+                   bool enable_validation,
+                   std::uint32_t shadow_resolution)
     : window_{window}, context_{window, enable_validation}, device_{context_},
       allocator_{context_, device_},
       swapchain_{device_, context_, window.framebuffer_extent()},
       depth_format_{select_depth_format(device_.physical_device())},
       triangle_pass_{device_, swapchain_.format(), depth_format_},
       mesh_pass_{device_, allocator_, swapchain_.format(), depth_format_},
+      shadow_pass_{device_, allocator_, depth_format_, shadow_resolution},
       scene_{scene::create_demo_scene()}
 {
     try {
         create_depth_resources();
         create_frame_contexts();
-        mesh_pass_.create_descriptors(frames_);
+        mesh_pass_.create_descriptors(frames_,
+                                      shadow_pass_.sampler(),
+                                      shadow_pass_.depth_view(),
+                                      shadow_pass_.descriptor_layout());
         create_swapchain_sync();
         const auto image_views = swapchain_image_views(swapchain_);
         imgui_layer_ =
@@ -97,6 +109,9 @@ Renderer::Renderer(Window& window, bool enable_validation)
                 .image_count =
                     static_cast<std::uint32_t>(swapchain_.image_count()),
             });
+        imgui_layer_->set_shadow_debug_image(shadow_pass_.sampler(),
+                                             shadow_pass_.depth_view(),
+                                             shadow_pass_.descriptor_layout());
         log().info("Renderer initialized");
     } catch (...) {
         wait_idle();
@@ -157,10 +172,21 @@ bool Renderer::draw_frame(double delta_seconds, double elapsed_seconds)
 
     update_stats(delta_seconds);
     imgui_layer_->begin_frame();
-    imgui_layer_->build_debug_panel(stats_);
-    update_camera_buffer(frame, delta_seconds);
+    imgui_layer_->build_debug_panel(stats_,
+                                    scene_.directional_lights(),
+                                    scene_.point_lights(),
+                                    mesh_pass_.material_data(),
+                                    shadow_settings_);
+    const auto camera_data = update_camera_buffer(frame, delta_seconds);
+    update_lighting_buffer(frame);
+    const auto shadow_data = update_shadow_buffer(frame);
+    mesh_pass_.upload_material_data();
+    imgui_layer_->build_light_gizmos(camera_data,
+                                     swapchain_.extent(),
+                                     scene_.directional_lights(),
+                                     scene_.point_lights());
     record_command_buffer(
-        frame.command_buffer, image_index, frame, elapsed_seconds);
+        frame.command_buffer, image_index, frame, shadow_data, elapsed_seconds);
 
     const VkSemaphoreSubmitInfo wait_semaphore{
         .sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO,
@@ -254,6 +280,32 @@ void Renderer::create_frame_contexts()
                     VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT |
                     VMA_ALLOCATION_CREATE_MAPPED_BIT,
                 .debug_name = camera_name,
+            },
+        };
+        const auto lighting_name = "Lighting Uniform Buffer " + suffix;
+        frame.lighting_buffer = vk::Buffer{
+            allocator_,
+            vk::BufferCreateInfo{
+                .size = sizeof(render::LightingGpuData),
+                .usage = VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
+                .memory_usage = VMA_MEMORY_USAGE_AUTO,
+                .allocation_flags =
+                    VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT |
+                    VMA_ALLOCATION_CREATE_MAPPED_BIT,
+                .debug_name = lighting_name,
+            },
+        };
+        const auto shadow_name = "Shadow Uniform Buffer " + suffix;
+        frame.shadow_buffer = vk::Buffer{
+            allocator_,
+            vk::BufferCreateInfo{
+                .size = sizeof(render::ShadowGpuData),
+                .usage = VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
+                .memory_usage = VMA_MEMORY_USAGE_AUTO,
+                .allocation_flags =
+                    VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT |
+                    VMA_ALLOCATION_CREATE_MAPPED_BIT,
+                .debug_name = shadow_name,
             },
         };
 
@@ -374,7 +426,13 @@ void Renderer::update_stats(double delta_seconds)
         .swapchain_image_count = swapchain_.image_count(),
         .draw_count = static_cast<std::uint32_t>(scene_.renderable_count()),
         .instance_count = static_cast<std::uint32_t>(scene_.renderable_count()),
+        .directional_light_count =
+            static_cast<std::uint32_t>(scene_.directional_light_count()),
+        .point_light_count =
+            static_cast<std::uint32_t>(scene_.point_light_count()),
         .texture_mip_levels = mesh_pass_.texture_mip_levels(),
+        .shadow_resolution = shadow_pass_.resolution(),
+        .shadows_enabled = shadow_settings_.enabled,
         .estimated_gpu_bytes = tools::estimate_tiny_renderer_gpu_bytes(
             extent,
             swapchain_.image_count(),
@@ -384,8 +442,8 @@ void Renderer::update_stats(double delta_seconds)
     };
 }
 
-void Renderer::update_camera_buffer(vk::FrameContext& frame,
-                                    double delta_seconds)
+CameraGpuData Renderer::update_camera_buffer(vk::FrameContext& frame,
+                                             double delta_seconds)
 {
     auto& input = window_.input();
     const auto cursor_delta = input.consume_cursor_delta();
@@ -414,11 +472,27 @@ void Renderer::update_camera_buffer(vk::FrameContext& frame,
         static_cast<float>(extent.width) / static_cast<float>(extent.height);
     const auto gpu_data = camera_gpu_data(camera_, aspect_ratio);
     frame.camera_buffer.write(camera_bytes(gpu_data));
+    return gpu_data;
+}
+
+void Renderer::update_lighting_buffer(vk::FrameContext& frame)
+{
+    const auto lighting_data = scene_.lighting_gpu_data();
+    frame.lighting_buffer.write(lighting_bytes(lighting_data));
+}
+
+render::ShadowGpuData Renderer::update_shadow_buffer(vk::FrameContext& frame)
+{
+    const auto shadow_data =
+        render::shadow_gpu_data(scene_.directional_lights(), shadow_settings_);
+    frame.shadow_buffer.write(std::as_bytes(std::span{&shadow_data, 1}));
+    return shadow_data;
 }
 
 void Renderer::record_command_buffer(VkCommandBuffer command_buffer,
                                      std::uint32_t image_index,
                                      const vk::FrameContext& frame,
+                                     const render::ShadowGpuData& shadow_data,
                                      double elapsed_seconds)
 {
     const VkCommandBufferBeginInfo begin_info{
@@ -433,10 +507,22 @@ void Renderer::record_command_buffer(VkCommandBuffer command_buffer,
     const auto image = swapchain_.image(image_index);
     const auto image_view = swapchain_.image_view(image_index);
     const auto extent = swapchain_.extent();
+    const auto draws = scene_.build_draw_packets(
+        scene::MeshRegistry{
+            .cube = mesh_pass_.cube_mesh(),
+            .obj_model = mesh_pass_.obj_mesh(),
+        },
+        elapsed_seconds);
 
     {
         const vk::ScopedCommandLabel frame_label{
             command_buffer, "Frame", 0.1F, 0.4F, 0.9F};
+
+        {
+            const vk::ScopedCommandLabel shadow_label{
+                command_buffer, "Directional Shadow Pass", 0.6F, 0.5F, 0.1F};
+            shadow_pass_.record(command_buffer, draws, shadow_data);
+        }
 
         vk::transition_color_image(
             command_buffer,
@@ -482,12 +568,6 @@ void Renderer::record_command_buffer(VkCommandBuffer command_buffer,
             // scene so it has no per-frame GPU cost
             // triangle_pass_.record(command_buffer, extent);
 
-            const auto draws = scene_.build_draw_packets(
-                scene::MeshRegistry{
-                    .cube = mesh_pass_.cube_mesh(),
-                    .obj_model = mesh_pass_.obj_mesh(),
-                },
-                elapsed_seconds);
             mesh_pass_.record(command_buffer, extent, frame, draws);
             clear_pass_.end(command_buffer);
             imgui_layer_->render(command_buffer, image_index);

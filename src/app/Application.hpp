@@ -1,5 +1,7 @@
 #pragma once
 
+#include "render/ShadowConfig.hpp"
+
 #include <cstdint>
 #include <optional>
 #include <span>
@@ -20,6 +22,7 @@ struct ApplicationConfig {
 #endif
     };
     std::optional<std::uint32_t> max_frames{};
+    std::uint32_t shadow_resolution{render::default_shadow_resolution};
 };
 
 [[nodiscard]] ApplicationConfig

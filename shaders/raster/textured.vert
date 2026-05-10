@@ -4,6 +4,7 @@ layout(location = 0) in vec3 inPosition;
 layout(location = 1) in vec3 inColor;
 layout(location = 2) in vec3 inNormal;
 layout(location = 3) in vec2 inUv;
+layout(location = 4) in vec4 inTangent;
 
 layout(set = 0, binding = 0) uniform CameraBlock {
     mat4 view;
@@ -12,6 +13,11 @@ layout(set = 0, binding = 0) uniform CameraBlock {
     vec4 cameraPosition;
 } cameraData;
 
+layout(set = 0, binding = 2) uniform ShadowBlock {
+    mat4 lightViewProjection;
+    vec4 parameters;
+} shadowData;
+
 layout(push_constant) uniform ObjectPushConstants {
     mat4 model;
 } objectData;
@@ -19,12 +25,19 @@ layout(push_constant) uniform ObjectPushConstants {
 layout(location = 0) out vec3 outColor;
 layout(location = 1) out vec2 outUv;
 layout(location = 2) out vec3 outNormal;
+layout(location = 3) out vec3 outWorldPosition;
+layout(location = 4) out vec4 outTangent;
+layout(location = 5) out vec4 outShadowPosition;
 
 void main()
 {
-    gl_Position =
-        cameraData.viewProjection * objectData.model * vec4(inPosition, 1.0);
+    vec4 worldPosition = objectData.model * vec4(inPosition, 1.0);
+    mat3 normalMatrix = mat3(transpose(inverse(objectData.model)));
+    gl_Position = cameraData.viewProjection * worldPosition;
     outColor = inColor;
     outUv = inUv;
-    outNormal = mat3(transpose(inverse(objectData.model))) * inNormal;
+    outNormal = normalMatrix * inNormal;
+    outWorldPosition = worldPosition.xyz;
+    outTangent = vec4(mat3(objectData.model) * inTangent.xyz, inTangent.w);
+    outShadowPosition = shadowData.lightViewProjection * worldPosition;
 }

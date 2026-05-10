@@ -15,7 +15,11 @@ struct RendererStats {
     std::size_t swapchain_image_count{0};
     std::uint32_t draw_count{0};
     std::uint32_t instance_count{0};
+    std::uint32_t directional_light_count{0};
+    std::uint32_t point_light_count{0};
     std::uint32_t texture_mip_levels{0};
+    std::uint32_t shadow_resolution{0};
+    bool shadows_enabled{false};
     std::size_t estimated_gpu_bytes{0};
 };
 
