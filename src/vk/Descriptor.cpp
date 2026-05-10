@@ -166,4 +166,31 @@ void write_uniform_buffer_descriptor(VkDevice device,
     vkUpdateDescriptorSets(device, 1, &write, 0, nullptr);
 }
 
+void write_combined_image_sampler_descriptor(VkDevice device,
+                                             VkDescriptorSet descriptor_set,
+                                             std::uint32_t binding,
+                                             VkSampler sampler,
+                                             VkImageView image_view,
+                                             VkImageLayout image_layout)
+{
+    const VkDescriptorImageInfo image_info{
+        .sampler = sampler,
+        .imageView = image_view,
+        .imageLayout = image_layout,
+    };
+    const VkWriteDescriptorSet write{
+        .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+        .pNext = nullptr,
+        .dstSet = descriptor_set,
+        .dstBinding = binding,
+        .dstArrayElement = 0,
+        .descriptorCount = 1,
+        .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+        .pImageInfo = &image_info,
+        .pBufferInfo = nullptr,
+        .pTexelBufferView = nullptr,
+    };
+    vkUpdateDescriptorSets(device, 1, &write, 0, nullptr);
+}
+
 } // namespace lg::vk

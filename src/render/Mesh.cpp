@@ -1,6 +1,8 @@
 #include "render/Mesh.hpp"
 
 #include <cstddef>
+#include <stdexcept>
+#include <string>
 #include <utility>
 
 namespace lg::render {
@@ -23,7 +25,7 @@ VkVertexInputBindingDescription vertex_binding_description()
     };
 }
 
-std::array<VkVertexInputAttributeDescription, 2> vertex_attribute_descriptions()
+std::array<VkVertexInputAttributeDescription, 4> vertex_attribute_descriptions()
 {
     return std::array{
         VkVertexInputAttributeDescription{
@@ -38,6 +40,18 @@ std::array<VkVertexInputAttributeDescription, 2> vertex_attribute_descriptions()
             .format = VK_FORMAT_R32G32B32_SFLOAT,
             .offset = offsetof(Vertex, color),
         },
+        VkVertexInputAttributeDescription{
+            .location = 2,
+            .binding = 0,
+            .format = VK_FORMAT_R32G32B32_SFLOAT,
+            .offset = offsetof(Vertex, normal),
+        },
+        VkVertexInputAttributeDescription{
+            .location = 3,
+            .binding = 0,
+            .format = VK_FORMAT_R32G32_SFLOAT,
+            .offset = offsetof(Vertex, uv),
+        },
     };
 }
 
@@ -51,37 +65,70 @@ Mesh::Mesh(vk::Buffer vertex_buffer,
 
 Mesh create_cube_mesh(const vk::Allocator& allocator, const vk::Device& device)
 {
-    const std::array<Vertex, 8> vertices{
-        Vertex{{-0.5F, -0.5F, -0.5F}, {0.95F, 0.18F, 0.16F}},
-        Vertex{{0.5F, -0.5F, -0.5F}, {0.12F, 0.74F, 0.35F}},
-        Vertex{{0.5F, 0.5F, -0.5F}, {0.15F, 0.38F, 0.96F}},
-        Vertex{{-0.5F, 0.5F, -0.5F}, {0.95F, 0.82F, 0.22F}},
-        Vertex{{-0.5F, -0.5F, 0.5F}, {0.96F, 0.45F, 0.15F}},
-        Vertex{{0.5F, -0.5F, 0.5F}, {0.24F, 0.78F, 0.86F}},
-        Vertex{{0.5F, 0.5F, 0.5F}, {0.76F, 0.42F, 0.95F}},
-        Vertex{{-0.5F, 0.5F, 0.5F}, {0.88F, 0.88F, 0.92F}},
+    const glm::vec3 white{1.0F, 1.0F, 1.0F};
+    const std::array<Vertex, 24> vertices{
+        Vertex{{-0.5F, -0.5F, -0.5F}, white, {0.0F, 0.0F, -1.0F}, {0.0F, 0.0F}},
+        Vertex{{0.5F, -0.5F, -0.5F}, white, {0.0F, 0.0F, -1.0F}, {1.0F, 0.0F}},
+        Vertex{{0.5F, 0.5F, -0.5F}, white, {0.0F, 0.0F, -1.0F}, {1.0F, 1.0F}},
+        Vertex{{-0.5F, 0.5F, -0.5F}, white, {0.0F, 0.0F, -1.0F}, {0.0F, 1.0F}},
+        Vertex{{0.5F, -0.5F, -0.5F}, white, {1.0F, 0.0F, 0.0F}, {0.0F, 0.0F}},
+        Vertex{{0.5F, -0.5F, 0.5F}, white, {1.0F, 0.0F, 0.0F}, {1.0F, 0.0F}},
+        Vertex{{0.5F, 0.5F, 0.5F}, white, {1.0F, 0.0F, 0.0F}, {1.0F, 1.0F}},
+        Vertex{{0.5F, 0.5F, -0.5F}, white, {1.0F, 0.0F, 0.0F}, {0.0F, 1.0F}},
+        Vertex{{0.5F, -0.5F, 0.5F}, white, {0.0F, 0.0F, 1.0F}, {0.0F, 0.0F}},
+        Vertex{{-0.5F, -0.5F, 0.5F}, white, {0.0F, 0.0F, 1.0F}, {1.0F, 0.0F}},
+        Vertex{{-0.5F, 0.5F, 0.5F}, white, {0.0F, 0.0F, 1.0F}, {1.0F, 1.0F}},
+        Vertex{{0.5F, 0.5F, 0.5F}, white, {0.0F, 0.0F, 1.0F}, {0.0F, 1.0F}},
+        Vertex{{-0.5F, -0.5F, 0.5F}, white, {-1.0F, 0.0F, 0.0F}, {0.0F, 0.0F}},
+        Vertex{{-0.5F, -0.5F, -0.5F}, white, {-1.0F, 0.0F, 0.0F}, {1.0F, 0.0F}},
+        Vertex{{-0.5F, 0.5F, -0.5F}, white, {-1.0F, 0.0F, 0.0F}, {1.0F, 1.0F}},
+        Vertex{{-0.5F, 0.5F, 0.5F}, white, {-1.0F, 0.0F, 0.0F}, {0.0F, 1.0F}},
+        Vertex{{-0.5F, 0.5F, -0.5F}, white, {0.0F, 1.0F, 0.0F}, {0.0F, 0.0F}},
+        Vertex{{0.5F, 0.5F, -0.5F}, white, {0.0F, 1.0F, 0.0F}, {1.0F, 0.0F}},
+        Vertex{{0.5F, 0.5F, 0.5F}, white, {0.0F, 1.0F, 0.0F}, {1.0F, 1.0F}},
+        Vertex{{-0.5F, 0.5F, 0.5F}, white, {0.0F, 1.0F, 0.0F}, {0.0F, 1.0F}},
+        Vertex{{-0.5F, -0.5F, 0.5F}, white, {0.0F, -1.0F, 0.0F}, {0.0F, 0.0F}},
+        Vertex{{0.5F, -0.5F, 0.5F}, white, {0.0F, -1.0F, 0.0F}, {1.0F, 0.0F}},
+        Vertex{{0.5F, -0.5F, -0.5F}, white, {0.0F, -1.0F, 0.0F}, {1.0F, 1.0F}},
+        Vertex{{-0.5F, -0.5F, -0.5F}, white, {0.0F, -1.0F, 0.0F}, {0.0F, 1.0F}},
     };
     const std::array<std::uint32_t, 36> indices{
-        0, 1, 2, 2, 3, 0, 1, 5, 6, 6, 2, 1, 5, 4, 7, 7, 6, 5,
-        4, 0, 3, 3, 7, 4, 3, 2, 6, 6, 7, 3, 4, 5, 1, 1, 0, 4,
+        0,  1,  2,  2,  3,  0,  4,  5,  6,  6,  7,  4,  8,  9,  10, 10, 11, 8,
+        12, 13, 14, 14, 15, 12, 16, 17, 18, 18, 19, 16, 20, 21, 22, 22, 23, 20,
     };
 
-    auto vertex_buffer =
-        vk::create_gpu_buffer_from_data(allocator,
-                                        device,
-                                        as_bytes(std::span{vertices}),
-                                        VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
-                                        "Cube Vertex Buffer");
-    auto index_buffer =
-        vk::create_gpu_buffer_from_data(allocator,
-                                        device,
-                                        as_bytes(std::span{indices}),
-                                        VK_BUFFER_USAGE_INDEX_BUFFER_BIT,
-                                        "Cube Index Buffer");
+    const MeshData data{
+        .vertices = std::vector<Vertex>{vertices.begin(), vertices.end()},
+        .indices = std::vector<std::uint32_t>{indices.begin(), indices.end()},
+    };
+    return create_mesh_from_data(allocator, device, data, "Cube");
+}
+
+Mesh create_mesh_from_data(const vk::Allocator& allocator,
+                           const vk::Device& device,
+                           const MeshData& data,
+                           std::string_view debug_name)
+{
+    if (data.vertices.empty() || data.indices.empty()) {
+        throw std::runtime_error("Cannot create a mesh from empty data.");
+    }
+
+    auto vertex_buffer = vk::create_gpu_buffer_from_data(
+        allocator,
+        device,
+        as_bytes(std::span{data.vertices}),
+        VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
+        std::string{debug_name} + " Vertex Buffer");
+    auto index_buffer = vk::create_gpu_buffer_from_data(
+        allocator,
+        device,
+        as_bytes(std::span{data.indices}),
+        VK_BUFFER_USAGE_INDEX_BUFFER_BIT,
+        std::string{debug_name} + " Index Buffer");
 
     return Mesh{std::move(vertex_buffer),
                 std::move(index_buffer),
-                static_cast<std::uint32_t>(indices.size())};
+                static_cast<std::uint32_t>(data.indices.size())};
 }
 
 } // namespace lg::render

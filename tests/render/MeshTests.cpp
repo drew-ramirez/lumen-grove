@@ -22,4 +22,14 @@ TEST_CASE("Vertex layout matches shader input contract", "[render][mesh]")
     REQUIRE(attributes[1].binding == 0);
     REQUIRE(attributes[1].format == VK_FORMAT_R32G32B32_SFLOAT);
     REQUIRE(attributes[1].offset == offsetof(lg::render::Vertex, color));
+
+    REQUIRE(attributes[2].location == 2);
+    REQUIRE(attributes[2].binding == 0);
+    REQUIRE(attributes[2].format == VK_FORMAT_R32G32B32_SFLOAT);
+    REQUIRE(attributes[2].offset == offsetof(lg::render::Vertex, normal));
+
+    REQUIRE(attributes[3].location == 3);
+    REQUIRE(attributes[3].binding == 0);
+    REQUIRE(attributes[3].format == VK_FORMAT_R32G32_SFLOAT);
+    REQUIRE(attributes[3].offset == offsetof(lg::render::Vertex, uv));
 }

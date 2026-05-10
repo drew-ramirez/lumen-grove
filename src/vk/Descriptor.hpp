@@ -69,4 +69,11 @@ void write_uniform_buffer_descriptor(VkDevice device,
                                      VkBuffer buffer,
                                      VkDeviceSize size);
 
+void write_combined_image_sampler_descriptor(VkDevice device,
+                                             VkDescriptorSet descriptor_set,
+                                             std::uint32_t binding,
+                                             VkSampler sampler,
+                                             VkImageView image_view,
+                                             VkImageLayout image_layout);
+
 } // namespace lg::vk

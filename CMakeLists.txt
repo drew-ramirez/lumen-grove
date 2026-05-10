@@ -132,6 +132,8 @@ target_link_libraries(lumen_grove PRIVATE lumen_grove::core)
 set(LUMEN_GROVE_SHADERS
     ${CMAKE_SOURCE_DIR}/shaders/raster/mesh.frag
     ${CMAKE_SOURCE_DIR}/shaders/raster/mesh.vert
+    ${CMAKE_SOURCE_DIR}/shaders/raster/textured.frag
+    ${CMAKE_SOURCE_DIR}/shaders/raster/textured.vert
     ${CMAKE_SOURCE_DIR}/shaders/raster/triangle.frag
     ${CMAKE_SOURCE_DIR}/shaders/raster/triangle.vert)
 
