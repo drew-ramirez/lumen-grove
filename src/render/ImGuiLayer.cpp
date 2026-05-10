@@ -1,17 +1,29 @@
 #include "render/ImGuiLayer.hpp"
 
+#include "core/Logger.hpp"
+#include "vk/DebugUtils.hpp"
+
 #include <imgui.h>
 #include <imgui_impl_glfw.h>
 #include <imgui_impl_vulkan.h>
 
 #include <GLFW/glfw3.h>
 
+#include <array>
+#include <cstddef>
+#include <cstring>
 #include <stdexcept>
+#include <string>
 
 namespace lg::render {
 namespace {
 
 constexpr float kDebugUiScale = 2.0F;
+
+struct ImGuiVulkanLoaderData {
+    VkInstance instance{VK_NULL_HANDLE};
+    VkDevice device{VK_NULL_HANDLE};
+};
 
 void check_vk(VkResult result, const char* message)
 {
@@ -35,6 +47,60 @@ imgui_pipeline_info(VkRenderPass render_pass)
     return pipeline_info;
 }
 
+PFN_vkVoidFunction load_imgui_vulkan_function(const char* function_name,
+                                              void* user_data)
+{
+    const auto* loader_data =
+        static_cast<const ImGuiVulkanLoaderData*>(user_data);
+    if (std::strcmp(function_name, "vkCmdBeginRendering") == 0 ||
+        std::strcmp(function_name, "vkCmdBeginRenderingKHR") == 0) {
+        return reinterpret_cast<PFN_vkVoidFunction>(vkCmdBeginRendering);
+    }
+    if (std::strcmp(function_name, "vkCmdEndRendering") == 0 ||
+        std::strcmp(function_name, "vkCmdEndRenderingKHR") == 0) {
+        return reinterpret_cast<PFN_vkVoidFunction>(vkCmdEndRendering);
+    }
+    const auto load_device = [loader_data](const char* name) {
+        return loader_data->device == VK_NULL_HANDLE
+                   ? nullptr
+                   : vkGetDeviceProcAddr(loader_data->device, name);
+    };
+    if (loader_data->device != VK_NULL_HANDLE) {
+        if (auto* function = load_device(function_name); function != nullptr) {
+            return function;
+        }
+        if (std::strcmp(function_name, "vkCmdBeginRenderingKHR") == 0) {
+            return load_device("vkCmdBeginRendering");
+        }
+        if (std::strcmp(function_name, "vkCmdEndRenderingKHR") == 0) {
+            return load_device("vkCmdEndRendering");
+        }
+    }
+    return vkGetInstanceProcAddr(loader_data->instance, function_name);
+}
+
+[[nodiscard]] VkDescriptorPool create_imgui_descriptor_pool(VkDevice device)
+{
+    const std::array pool_sizes{
+        VkDescriptorPoolSize{VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 32},
+        VkDescriptorPoolSize{VK_DESCRIPTOR_TYPE_SAMPLER, 8},
+        VkDescriptorPoolSize{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 32},
+    };
+    VkDescriptorPoolCreateInfo create_info{
+        .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO,
+        .pNext = nullptr,
+        .flags = VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT,
+        .maxSets = 72,
+        .poolSizeCount = static_cast<std::uint32_t>(pool_sizes.size()),
+        .pPoolSizes = pool_sizes.data(),
+    };
+
+    VkDescriptorPool pool = VK_NULL_HANDLE;
+    check_vk(vkCreateDescriptorPool(device, &create_info, nullptr, &pool),
+             "Failed to create Dear ImGui descriptor pool.");
+    return pool;
+}
+
 } // namespace
 
 ImGuiLayer::ImGuiLayer(const ImGuiLayerCreateInfo& create_info)
@@ -44,14 +110,18 @@ ImGuiLayer::ImGuiLayer(const ImGuiLayerCreateInfo& create_info)
         create_info.instance == VK_NULL_HANDLE ||
         create_info.physical_device == VK_NULL_HANDLE ||
         create_info.device == VK_NULL_HANDLE ||
-        create_info.queue == VK_NULL_HANDLE ||
-        create_info.color_format == VK_FORMAT_UNDEFINED) {
+        create_info.queue == VK_NULL_HANDLE) {
         throw std::runtime_error(
             "Cannot initialize Dear ImGui with null handles.");
     }
 
     bool imgui_context_created = false;
     try {
+        descriptor_pool_ = create_imgui_descriptor_pool(device_);
+        vk::set_object_name(device_,
+                            VK_OBJECT_TYPE_DESCRIPTOR_POOL,
+                            vk::object_handle(descriptor_pool_),
+                            "Dear ImGui Descriptor Pool");
         create_render_pass(create_info.color_format);
         create_framebuffers(create_info.extent, create_info.image_views);
 
@@ -60,33 +130,54 @@ ImGuiLayer::ImGuiLayer(const ImGuiLayerCreateInfo& create_info)
         imgui_context_created = true;
         auto& io = ImGui::GetIO();
         io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
-        io.FontGlobalScale = kDebugUiScale;
         ImGui::StyleColorsDark();
+        io.FontGlobalScale = kDebugUiScale;
         ImGui::GetStyle().ScaleAllSizes(kDebugUiScale);
 
         if (!ImGui_ImplGlfw_InitForVulkan(create_info.window, true)) {
             throw std::runtime_error(
                 "Failed to initialize Dear ImGui GLFW backend.");
         }
+        log().info("Dear ImGui GLFW backend initialized");
 
         ImGui_ImplVulkan_InitInfo init_info{};
+#if IMGUI_VERSION_NUM >= 19200
         init_info.ApiVersion = VK_API_VERSION_1_3;
+#endif
         init_info.Instance = create_info.instance;
         init_info.PhysicalDevice = create_info.physical_device;
         init_info.Device = create_info.device;
         init_info.QueueFamily = create_info.queue_family;
         init_info.Queue = create_info.queue;
-        init_info.DescriptorPoolSize = 64;
+        init_info.DescriptorPool = descriptor_pool_;
         init_info.MinImageCount = create_info.min_image_count;
         init_info.ImageCount = create_info.image_count;
         init_info.CheckVkResultFn = imgui_check_vk;
         init_info.UseDynamicRendering = false;
+#if IMGUI_VERSION_NUM >= 19200
         init_info.PipelineInfoMain = imgui_pipeline_info(render_pass_);
+#else
+        init_info.RenderPass = render_pass_;
+        init_info.Subpass = 0;
+        init_info.MSAASamples = VK_SAMPLE_COUNT_1_BIT;
+#endif
 
+        ImGuiVulkanLoaderData loader_data{
+            .instance = create_info.instance,
+            .device = create_info.device,
+        };
+        if (!ImGui_ImplVulkan_LoadFunctions(
+                VK_API_VERSION_1_3, load_imgui_vulkan_function, &loader_data)) {
+            throw std::runtime_error(
+                "Failed to load Dear ImGui Vulkan functions through volk.");
+        }
+        log().info("Dear ImGui Vulkan functions loaded");
         if (!ImGui_ImplVulkan_Init(&init_info)) {
             throw std::runtime_error(
                 "Failed to initialize Dear ImGui Vulkan backend.");
         }
+        log().info("Dear ImGui Vulkan backend initialized");
+
         initialized_ = true;
     } catch (...) {
         if (imgui_context_created) {
@@ -101,6 +192,10 @@ ImGuiLayer::ImGuiLayer(const ImGuiLayerCreateInfo& create_info)
         }
         destroy_framebuffers();
         destroy_render_pass();
+        if (descriptor_pool_ != VK_NULL_HANDLE) {
+            vkDestroyDescriptorPool(device_, descriptor_pool_, nullptr);
+            descriptor_pool_ = VK_NULL_HANDLE;
+        }
         throw;
     }
 }
@@ -154,6 +249,8 @@ void ImGuiLayer::render(VkCommandBuffer command_buffer,
         return;
     }
     ImGui::Render();
+    const vk::ScopedCommandLabel label{
+        command_buffer, "Dear ImGui Overlay", 0.9F, 0.7F, 0.2F};
     const VkRenderPassBeginInfo begin_info{
         .sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO,
         .pNext = nullptr,
@@ -171,6 +268,41 @@ void ImGuiLayer::render(VkCommandBuffer command_buffer,
         command_buffer, &begin_info, VK_SUBPASS_CONTENTS_INLINE);
     ImGui_ImplVulkan_RenderDrawData(ImGui::GetDrawData(), command_buffer);
     vkCmdEndRenderPass(command_buffer);
+}
+
+void ImGuiLayer::release_swapchain_resources() noexcept
+{
+    destroy_framebuffers();
+}
+
+void ImGuiLayer::recreate_framebuffers(VkExtent2D extent,
+                                       std::span<const VkImageView> image_views)
+{
+    destroy_framebuffers();
+    create_framebuffers(extent, image_views);
+}
+
+void ImGuiLayer::on_swapchain_recreated(
+    std::uint32_t min_image_count,
+    VkFormat color_format,
+    VkExtent2D extent,
+    std::span<const VkImageView> image_views)
+{
+    if (initialized_) {
+        ImGui_ImplVulkan_SetMinImageCount(min_image_count);
+    }
+
+    if (color_format != color_format_) {
+        destroy_framebuffers();
+        destroy_render_pass();
+        create_render_pass(color_format);
+        if (initialized_) {
+            const auto pipeline_info = imgui_pipeline_info(render_pass_);
+            ImGui_ImplVulkan_CreateMainPipeline(&pipeline_info);
+        }
+    }
+
+    recreate_framebuffers(extent, image_views);
 }
 
 bool ImGuiLayer::wants_keyboard() const noexcept
@@ -193,6 +325,10 @@ void ImGuiLayer::destroy() noexcept
     }
     destroy_framebuffers();
     destroy_render_pass();
+    if (descriptor_pool_ != VK_NULL_HANDLE) {
+        vkDestroyDescriptorPool(device_, descriptor_pool_, nullptr);
+        descriptor_pool_ = VK_NULL_HANDLE;
+    }
 }
 
 void ImGuiLayer::destroy_framebuffers() noexcept
@@ -209,6 +345,7 @@ void ImGuiLayer::destroy_render_pass() noexcept
         vkDestroyRenderPass(device_, render_pass_, nullptr);
         render_pass_ = VK_NULL_HANDLE;
     }
+    color_format_ = VK_FORMAT_UNDEFINED;
 }
 
 void ImGuiLayer::create_render_pass(VkFormat color_format)
@@ -264,6 +401,11 @@ void ImGuiLayer::create_render_pass(VkFormat color_format)
 
     check_vk(vkCreateRenderPass(device_, &create_info, nullptr, &render_pass_),
              "Failed to create Dear ImGui render pass.");
+    color_format_ = color_format;
+    vk::set_object_name(device_,
+                        VK_OBJECT_TYPE_RENDER_PASS,
+                        vk::object_handle(render_pass_),
+                        "Dear ImGui Render Pass");
 }
 
 void ImGuiLayer::create_framebuffers(VkExtent2D extent,
@@ -275,7 +417,6 @@ void ImGuiLayer::create_framebuffers(VkExtent2D extent,
             "swapchain image views.");
     }
 
-    destroy_framebuffers();
     extent_ = extent;
     framebuffers_.resize(image_views.size(), VK_NULL_HANDLE);
     for (std::size_t index = 0; index < image_views.size(); ++index) {
@@ -294,6 +435,10 @@ void ImGuiLayer::create_framebuffers(VkExtent2D extent,
         check_vk(vkCreateFramebuffer(
                      device_, &create_info, nullptr, &framebuffers_[index]),
                  "Failed to create Dear ImGui framebuffer.");
+        vk::set_object_name(device_,
+                            VK_OBJECT_TYPE_FRAMEBUFFER,
+                            vk::object_handle(framebuffers_[index]),
+                            "Dear ImGui Framebuffer " + std::to_string(index));
     }
 }
 

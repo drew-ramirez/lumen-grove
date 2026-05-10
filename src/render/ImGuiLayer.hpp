@@ -41,6 +41,14 @@ class ImGuiLayer {
     void begin_frame();
     void build_debug_panel(const RendererStats& stats);
     void render(VkCommandBuffer command_buffer, std::uint32_t image_index);
+    void release_swapchain_resources() noexcept;
+    void recreate_framebuffers(VkExtent2D extent,
+                               std::span<const VkImageView> image_views);
+    void on_swapchain_recreated(std::uint32_t min_image_count,
+                                VkFormat color_format,
+                                VkExtent2D extent,
+                                std::span<const VkImageView> image_views);
+
     [[nodiscard]] bool wants_keyboard() const noexcept;
     [[nodiscard]] bool wants_mouse() const noexcept;
     [[nodiscard]] bool use_debug_clear_color() const noexcept
@@ -62,8 +70,10 @@ class ImGuiLayer {
 
     VkDevice device_{VK_NULL_HANDLE};
     VkRenderPass render_pass_{VK_NULL_HANDLE};
+    VkDescriptorPool descriptor_pool_{VK_NULL_HANDLE};
     std::vector<VkFramebuffer> framebuffers_{};
     VkExtent2D extent_{};
+    VkFormat color_format_{VK_FORMAT_UNDEFINED};
     bool initialized_{false};
     bool show_stats_{true};
     bool use_debug_clear_color_{false};

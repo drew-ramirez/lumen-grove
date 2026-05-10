@@ -348,12 +348,19 @@ void Renderer::recreate_swapchain()
     }
 
     wait_idle();
+    imgui_layer_->release_swapchain_resources();
     destroy_swapchain_sync();
     swapchain_.recreate(extent);
     create_depth_resources();
     create_swapchain_sync();
     triangle_pass_.recreate(swapchain_.format(), depth_format_);
     mesh_pass_.recreate(swapchain_.format(), depth_format_);
+    const auto image_views = swapchain_image_views(swapchain_);
+    imgui_layer_->on_swapchain_recreated(
+        static_cast<std::uint32_t>(frames_in_flight),
+        swapchain_.format(),
+        swapchain_.extent(),
+        image_views);
 }
 
 void Renderer::update_stats(double delta_seconds)
