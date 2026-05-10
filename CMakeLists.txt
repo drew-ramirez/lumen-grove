@@ -203,6 +203,7 @@ add_executable(lumen_grove_tests
     tests/render/DescriptorModelTests.cpp
     tests/render/LightGizmoTests.cpp
     tests/render/LightingTests.cpp
+    tests/render/MaterialTests.cpp
     tests/render/MeshTests.cpp
     tests/scene/SceneTests.cpp
     tests/smoke/basic_renderer_smoke.cpp
@@ -233,6 +234,7 @@ set(LUMEN_GROVE_FORMAT_FILES
     tests/render/DescriptorModelTests.cpp
     tests/render/LightGizmoTests.cpp
     tests/render/LightingTests.cpp
+    tests/render/MaterialTests.cpp
     tests/render/MeshTests.cpp
     tests/scene/SceneTests.cpp
     tests/smoke/basic_renderer_smoke.cpp

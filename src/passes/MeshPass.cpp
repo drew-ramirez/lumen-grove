@@ -67,10 +67,8 @@ MeshPass::MeshPass(const vk::Device& device,
           },
       }
 {
-    const render::MaterialGpuData material{
-        .base_color = {0.92F, 0.96F, 1.0F, 1.0F},
-    };
-    material_buffer_.write(material_bytes(material));
+    material_data_.base_color = {0.92F, 0.96F, 1.0F, 1.0F};
+    upload_material_data();
     create_layouts();
     create_pipeline(color_format, depth_format);
     log().info("Mesh pass initialized with {} texture mip level(s)",
@@ -80,6 +78,11 @@ MeshPass::MeshPass(const vk::Device& device,
 void MeshPass::recreate(VkFormat color_format, VkFormat depth_format)
 {
     create_pipeline(color_format, depth_format);
+}
+
+void MeshPass::upload_material_data()
+{
+    material_buffer_.write(material_bytes(material_data_));
 }
 
 void MeshPass::create_descriptors(std::span<vk::FrameContext> frames)
@@ -215,7 +218,7 @@ void MeshPass::create_layouts()
         .binding = render::descriptor_bindings::camera,
         .descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
         .descriptorCount = 1,
-        .stageFlags = VK_SHADER_STAGE_VERTEX_BIT,
+        .stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
         .pImmutableSamplers = nullptr,
     };
     const VkDescriptorSetLayoutBinding lighting_binding{

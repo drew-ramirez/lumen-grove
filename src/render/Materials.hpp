@@ -4,8 +4,14 @@
 
 namespace lg::render {
 
+enum class MaterialDebugMode : int {
+    lit = 0,
+    normals = 1,
+};
+
 struct MaterialGpuData {
     glm::vec4 base_color{1.0F, 1.0F, 1.0F, 1.0F};
+    glm::vec4 shading{0.45F, 48.0F, 0.0F, 0.0F};
 };
 
 static_assert(sizeof(MaterialGpuData) % 16 == 0);

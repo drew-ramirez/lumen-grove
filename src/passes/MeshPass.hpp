@@ -40,6 +40,7 @@ class MeshPass {
 
     void recreate(VkFormat color_format, VkFormat depth_format);
     void create_descriptors(std::span<vk::FrameContext> frames);
+    void upload_material_data();
     void record(VkCommandBuffer command_buffer,
                 VkExtent2D extent,
                 const vk::FrameContext& frame,
@@ -57,6 +58,10 @@ class MeshPass {
     {
         return base_color_texture_.mip_levels();
     }
+    [[nodiscard]] render::MaterialGpuData& material_data() noexcept
+    {
+        return material_data_;
+    }
 
   private:
     void create_layouts();
@@ -68,6 +73,7 @@ class MeshPass {
     render::Mesh cube_mesh_{};
     render::Mesh obj_mesh_{};
     render::Texture base_color_texture_{};
+    render::MaterialGpuData material_data_{};
     vk::Buffer material_buffer_{};
     vk::DescriptorSetLayout global_layout_{};
     vk::DescriptorSetLayout material_layout_{};

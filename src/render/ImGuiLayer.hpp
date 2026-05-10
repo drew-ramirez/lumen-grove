@@ -2,6 +2,7 @@
 
 #include "render/Camera.hpp"
 #include "render/Lighting.hpp"
+#include "render/Materials.hpp"
 #include "render/RendererStats.hpp"
 
 #include <volk.h>
@@ -43,7 +44,8 @@ class ImGuiLayer {
     void begin_frame();
     void build_debug_panel(const RendererStats& stats,
                            std::span<DirectionalLight> directional_lights,
-                           std::span<PointLight> point_lights);
+                           std::span<PointLight> point_lights,
+                           MaterialGpuData& material_data);
     void
     build_light_gizmos(const CameraGpuData& camera_data,
                        VkExtent2D extent,

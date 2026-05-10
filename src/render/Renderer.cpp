@@ -163,10 +163,13 @@ bool Renderer::draw_frame(double delta_seconds, double elapsed_seconds)
 
     update_stats(delta_seconds);
     imgui_layer_->begin_frame();
-    imgui_layer_->build_debug_panel(
-        stats_, scene_.directional_lights(), scene_.point_lights());
+    imgui_layer_->build_debug_panel(stats_,
+                                    scene_.directional_lights(),
+                                    scene_.point_lights(),
+                                    mesh_pass_.material_data());
     const auto camera_data = update_camera_buffer(frame, delta_seconds);
     update_lighting_buffer(frame);
+    mesh_pass_.upload_material_data();
     imgui_layer_->build_light_gizmos(camera_data,
                                      swapchain_.extent(),
                                      scene_.directional_lights(),

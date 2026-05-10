@@ -229,7 +229,8 @@ void ImGuiLayer::begin_frame()
 void ImGuiLayer::build_debug_panel(
     const RendererStats& stats,
     std::span<DirectionalLight> directional_lights,
-    std::span<PointLight> point_lights)
+    std::span<PointLight> point_lights,
+    MaterialGpuData& material_data)
 {
     if (!initialized_ || !show_stats_) {
         return;
@@ -280,6 +281,18 @@ void ImGuiLayer::build_debug_panel(
             ImGui::SliderFloat("Intensity", &light.intensity, 0.0F, 12.0F);
             ImGui::SliderFloat("Radius", &light.radius, 0.1F, 12.0F);
             ImGui::PopID();
+        }
+    }
+
+    if (ImGui::CollapsingHeader("Material", ImGuiTreeNodeFlags_DefaultOpen)) {
+        ImGui::ColorEdit4("Base color", &material_data.base_color.x);
+        ImGui::SliderFloat(
+            "Specular strength", &material_data.shading.x, 0.0F, 2.0F);
+        ImGui::SliderFloat("Shininess", &material_data.shading.y, 1.0F, 256.0F);
+        const char* debug_modes[] = {"Lit", "Normals"};
+        int debug_mode = static_cast<int>(material_data.shading.z);
+        if (ImGui::Combo("Debug view", &debug_mode, debug_modes, 2)) {
+            material_data.shading.z = static_cast<float>(debug_mode);
         }
     }
     ImGui::End();
