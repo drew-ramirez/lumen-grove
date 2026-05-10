@@ -9,16 +9,8 @@ void ClearPass::begin(VkCommandBuffer command_buffer,
                       VkImageView target_view,
                       VkImageView depth_view,
                       VkExtent2D extent,
-                      double elapsed_seconds) const
+                      const std::array<float, 4>& color) const
 {
-    const float pulse =
-        0.5F + 0.5F * std::sin(static_cast<float>(elapsed_seconds));
-    const std::array<float, 4> color{
-        0.04F + 0.08F * pulse,
-        0.08F + 0.05F * (1.0F - pulse),
-        0.14F + 0.18F * pulse,
-        1.0F,
-    };
     const VkClearValue clear_value{
         .color = {.float32 = {color[0], color[1], color[2], color[3]}},
     };
@@ -72,6 +64,18 @@ void ClearPass::begin(VkCommandBuffer command_buffer,
 void ClearPass::end(VkCommandBuffer command_buffer) const
 {
     vkCmdEndRendering(command_buffer);
+}
+
+std::array<float, 4> animated_clear_color(double elapsed_seconds) noexcept
+{
+    const float pulse =
+        0.5F + 0.5F * std::sin(static_cast<float>(elapsed_seconds));
+    return std::array<float, 4>{
+        0.04F + 0.08F * pulse,
+        0.08F + 0.05F * (1.0F - pulse),
+        0.14F + 0.18F * pulse,
+        1.0F,
+    };
 }
 
 } // namespace lg::passes

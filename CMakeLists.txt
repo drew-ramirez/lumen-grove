@@ -15,7 +15,10 @@ find_package(Vulkan REQUIRED)
 find_package(Catch2 CONFIG REQUIRED)
 find_package(glfw3 CONFIG REQUIRED)
 find_package(glm CONFIG REQUIRED)
+find_package(imgui CONFIG REQUIRED)
 find_package(spdlog CONFIG REQUIRED)
+find_package(Stb REQUIRED)
+find_package(tinyobjloader CONFIG REQUIRED)
 find_package(vk-bootstrap CONFIG REQUIRED)
 find_package(volk CONFIG REQUIRED)
 find_package(VulkanMemoryAllocator CONFIG REQUIRED)
@@ -24,14 +27,21 @@ set(LUMEN_GROVE_CORE_SOURCES
     src/app/Application.cpp
     src/app/Input.cpp
     src/app/Time.cpp
+    src/assets/AssetPaths.cpp
+    src/assets/ImageLoader.cpp
+    src/assets/ObjLoader.cpp
     src/core/Logger.cpp
     src/passes/ClearPass.cpp
     src/passes/MeshPass.cpp
     src/passes/TrianglePass.cpp
     src/platform/Window.cpp
     src/render/Camera.cpp
+    src/render/ImGuiLayer.cpp
     src/render/Mesh.cpp
     src/render/Renderer.cpp
+    src/render/Texture.cpp
+    src/scene/Scene.cpp
+    src/tools/GpuProfiler.cpp
     src/vk/Buffer.cpp
     src/vk/Commands.cpp
     src/vk/DebugUtils.cpp
@@ -43,12 +53,16 @@ set(LUMEN_GROVE_CORE_SOURCES
     src/vk/ShaderModule.cpp
     src/vk/Swapchain.cpp
     src/vk/Sync.cpp
+    src/vk/Volk.cpp
     src/vk/VulkanContext.cpp)
 
 set(LUMEN_GROVE_CORE_HEADERS
     src/app/Application.hpp
     src/app/Input.hpp
     src/app/Time.hpp
+    src/assets/AssetPaths.hpp
+    src/assets/ImageLoader.hpp
+    src/assets/ObjLoader.hpp
     src/core/Logger.hpp
     src/core/Math.hpp
     src/passes/ClearPass.hpp
@@ -58,10 +72,15 @@ set(LUMEN_GROVE_CORE_HEADERS
     src/render/Camera.hpp
     src/render/DescriptorModel.hpp
     src/render/DrawPacket.hpp
+    src/render/ImGuiLayer.hpp
     src/render/Materials.hpp
     src/render/Mesh.hpp
     src/render/RenderTargets.hpp
     src/render/Renderer.hpp
+    src/render/RendererStats.hpp
+    src/render/Texture.hpp
+    src/scene/Scene.hpp
+    src/tools/GpuProfiler.hpp
     src/vk/Buffer.hpp
     src/vk/Commands.hpp
     src/vk/DebugUtils.hpp
@@ -84,14 +103,19 @@ add_library(lumen_grove::core ALIAS lumen_grove_core)
 
 target_include_directories(lumen_grove_core
     PUBLIC
-        ${CMAKE_CURRENT_SOURCE_DIR}/src)
+        ${CMAKE_CURRENT_SOURCE_DIR}/src
+    PRIVATE
+        ${Stb_INCLUDE_DIR})
 
 target_compile_definitions(lumen_grove_core
     PUBLIC
         GLFW_INCLUDE_NONE
+        LG_ASSET_DIR=\"${CMAKE_SOURCE_DIR}/assets\"
         GLM_FORCE_DEPTH_ZERO_TO_ONE
         GLM_FORCE_RADIANS
+        LG_SOURCE_DIR=\"${CMAKE_SOURCE_DIR}\"
         LG_SHADER_DIR=\"${CMAKE_BINARY_DIR}/shaders\"
+        VOLK_NAMESPACE
         VK_NO_PROTOTYPES
         VMA_DYNAMIC_VULKAN_FUNCTIONS=1
         VMA_STATIC_VULKAN_FUNCTIONS=0)
@@ -100,9 +124,11 @@ target_link_libraries(lumen_grove_core
     PUBLIC
         glfw
         glm::glm
+        imgui::imgui
         spdlog::spdlog
+        tinyobjloader::tinyobjloader
         vk-bootstrap::vk-bootstrap
-        volk::volk
+        volk::volk_headers
         GPUOpen::VulkanMemoryAllocator
         Vulkan::Vulkan)
 
@@ -118,6 +144,8 @@ target_link_libraries(lumen_grove PRIVATE lumen_grove::core)
 set(LUMEN_GROVE_SHADERS
     ${CMAKE_SOURCE_DIR}/shaders/raster/mesh.frag
     ${CMAKE_SOURCE_DIR}/shaders/raster/mesh.vert
+    ${CMAKE_SOURCE_DIR}/shaders/raster/textured.frag
+    ${CMAKE_SOURCE_DIR}/shaders/raster/textured.vert
     ${CMAKE_SOURCE_DIR}/shaders/raster/triangle.frag
     ${CMAKE_SOURCE_DIR}/shaders/raster/triangle.vert)
 
@@ -160,14 +188,20 @@ add_executable(lumen_grove_tests
     tests/app/ApplicationTests.cpp
     tests/app/InputTests.cpp
     tests/app/TimeTests.cpp
+    tests/assets/ImageLoaderTests.cpp
+    tests/assets/ObjLoaderTests.cpp
     tests/math/CameraTests.cpp
     tests/render/DescriptorModelTests.cpp
     tests/render/MeshTests.cpp
+    tests/scene/SceneTests.cpp
+    tests/smoke/basic_renderer_smoke.cpp
+    tests/smoke/windowed_renderer_smoke.cpp
     tests/vk/DeletionQueueTests.cpp)
 target_link_libraries(lumen_grove_tests
     PRIVATE
         Catch2::Catch2WithMain
         lumen_grove::core)
+add_dependencies(lumen_grove_tests compile_shaders)
 
 include(CTest)
 include(Catch)
@@ -182,9 +216,14 @@ set(LUMEN_GROVE_FORMAT_FILES
     tests/app/ApplicationTests.cpp
     tests/app/InputTests.cpp
     tests/app/TimeTests.cpp
+    tests/assets/ImageLoaderTests.cpp
+    tests/assets/ObjLoaderTests.cpp
     tests/math/CameraTests.cpp
     tests/render/DescriptorModelTests.cpp
     tests/render/MeshTests.cpp
+    tests/scene/SceneTests.cpp
+    tests/smoke/basic_renderer_smoke.cpp
+    tests/smoke/windowed_renderer_smoke.cpp
     tests/vk/DeletionQueueTests.cpp)
 
 if(WIN32)

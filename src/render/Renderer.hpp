@@ -5,6 +5,9 @@
 #include "passes/TrianglePass.hpp"
 #include "platform/Window.hpp"
 #include "render/Camera.hpp"
+#include "render/ImGuiLayer.hpp"
+#include "render/RendererStats.hpp"
+#include "scene/Scene.hpp"
 #include "vk/Device.hpp"
 #include "vk/FrameContext.hpp"
 #include "vk/Image.hpp"
@@ -14,6 +17,7 @@
 
 #include <array>
 #include <cstdint>
+#include <memory>
 #include <vector>
 
 namespace lg {
@@ -40,6 +44,7 @@ class Renderer {
     void destroy_frame_contexts() noexcept;
     void destroy_swapchain_sync() noexcept;
     void recreate_swapchain();
+    void update_stats(double delta_seconds);
     void update_camera_buffer(vk::FrameContext& frame, double delta_seconds);
     void record_command_buffer(VkCommandBuffer command_buffer,
                                std::uint32_t image_index,
@@ -56,10 +61,13 @@ class Renderer {
     passes::ClearPass clear_pass_{};
     passes::TrianglePass triangle_pass_;
     passes::MeshPass mesh_pass_;
+    scene::Scene scene_;
+    std::unique_ptr<render::ImGuiLayer> imgui_layer_;
     std::array<vk::FrameContext, frames_in_flight> frames_{};
     std::vector<VkSemaphore> image_render_finished_{};
     Camera camera_{};
     CameraController camera_controller_{};
+    render::RendererStats stats_{};
     std::size_t current_frame_{0};
 };
 

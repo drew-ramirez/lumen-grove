@@ -7,8 +7,10 @@
 #include <array>
 #include <cstdint>
 #include <span>
+#include <string_view>
 #include <vector>
 
+#include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 
 namespace lg::render {
@@ -16,11 +18,18 @@ namespace lg::render {
 struct Vertex {
     glm::vec3 position{};
     glm::vec3 color{};
+    glm::vec3 normal{0.0F, 1.0F, 0.0F};
+    glm::vec2 uv{};
 };
 
 [[nodiscard]] VkVertexInputBindingDescription vertex_binding_description();
-[[nodiscard]] std::array<VkVertexInputAttributeDescription, 2>
+[[nodiscard]] std::array<VkVertexInputAttributeDescription, 4>
 vertex_attribute_descriptions();
+
+struct MeshData {
+    std::vector<Vertex> vertices{};
+    std::vector<std::uint32_t> indices{};
+};
 
 class Mesh {
   public:
@@ -50,5 +59,9 @@ class Mesh {
 
 [[nodiscard]] Mesh create_cube_mesh(const vk::Allocator& allocator,
                                     const vk::Device& device);
+[[nodiscard]] Mesh create_mesh_from_data(const vk::Allocator& allocator,
+                                         const vk::Device& device,
+                                         const MeshData& data,
+                                         std::string_view debug_name);
 
 } // namespace lg::render

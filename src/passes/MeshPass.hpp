@@ -2,6 +2,7 @@
 
 #include "render/Materials.hpp"
 #include "render/Mesh.hpp"
+#include "render/Texture.hpp"
 #include "vk/Descriptor.hpp"
 #include "vk/Pipeline.hpp"
 #include "vk/ShaderModule.hpp"
@@ -9,6 +10,7 @@
 #include <volk.h>
 
 #include <array>
+#include <cstdint>
 #include <span>
 
 namespace lg::vk {
@@ -47,6 +49,14 @@ class MeshPass {
     {
         return cube_mesh_;
     }
+    [[nodiscard]] const render::Mesh& obj_mesh() const noexcept
+    {
+        return obj_mesh_;
+    }
+    [[nodiscard]] std::uint32_t texture_mip_levels() const noexcept
+    {
+        return base_color_texture_.mip_levels();
+    }
 
   private:
     void create_layouts();
@@ -56,6 +66,8 @@ class MeshPass {
     vk::ShaderModule vertex_shader_{};
     vk::ShaderModule fragment_shader_{};
     render::Mesh cube_mesh_{};
+    render::Mesh obj_mesh_{};
+    render::Texture base_color_texture_{};
     vk::Buffer material_buffer_{};
     vk::DescriptorSetLayout global_layout_{};
     vk::DescriptorSetLayout material_layout_{};

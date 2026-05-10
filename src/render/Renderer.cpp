@@ -1,7 +1,7 @@
 #include "render/Renderer.hpp"
 
 #include "core/Logger.hpp"
-#include "render/DrawPacket.hpp"
+#include "tools/GpuProfiler.hpp"
 #include "vk/Commands.hpp"
 #include "vk/DebugUtils.hpp"
 #include "vk/Image.hpp"
@@ -14,8 +14,7 @@
 #include <span>
 #include <stdexcept>
 #include <string>
-
-#include <glm/gtc/matrix_transform.hpp>
+#include <vector>
 
 namespace lg {
 namespace {
@@ -54,6 +53,18 @@ camera_bytes(const CameraGpuData& camera_data)
     return std::as_bytes(std::span{&camera_data, 1});
 }
 
+[[nodiscard]] std::vector<VkImageView>
+swapchain_image_views(const vk::Swapchain& swapchain)
+{
+    std::vector<VkImageView> image_views;
+    image_views.reserve(swapchain.image_count());
+    for (std::size_t index = 0; index < swapchain.image_count(); ++index) {
+        image_views.push_back(
+            swapchain.image_view(static_cast<std::uint32_t>(index)));
+    }
+    return image_views;
+}
+
 } // namespace
 
 Renderer::Renderer(Window& window, bool enable_validation)
@@ -62,13 +73,39 @@ Renderer::Renderer(Window& window, bool enable_validation)
       swapchain_{device_, context_, window.framebuffer_extent()},
       depth_format_{select_depth_format(device_.physical_device())},
       triangle_pass_{device_, swapchain_.format(), depth_format_},
-      mesh_pass_{device_, allocator_, swapchain_.format(), depth_format_}
+      mesh_pass_{device_, allocator_, swapchain_.format(), depth_format_},
+      scene_{scene::create_demo_scene()}
 {
-    create_depth_resources();
-    create_frame_contexts();
-    mesh_pass_.create_descriptors(frames_);
-    create_swapchain_sync();
-    log().info("Renderer initialized");
+    try {
+        create_depth_resources();
+        create_frame_contexts();
+        mesh_pass_.create_descriptors(frames_);
+        create_swapchain_sync();
+        const auto image_views = swapchain_image_views(swapchain_);
+        imgui_layer_ =
+            std::make_unique<render::ImGuiLayer>(render::ImGuiLayerCreateInfo{
+                .window = window_.native_handle(),
+                .instance = context_.instance(),
+                .physical_device = device_.physical_device(),
+                .device = device_.logical_device(),
+                .queue_family = device_.queue_families().graphics,
+                .queue = device_.graphics_queue(),
+                .color_format = swapchain_.format(),
+                .extent = swapchain_.extent(),
+                .image_views = image_views,
+                .min_image_count = frames_in_flight,
+                .image_count =
+                    static_cast<std::uint32_t>(swapchain_.image_count()),
+            });
+        log().info("Renderer initialized");
+    } catch (...) {
+        wait_idle();
+        imgui_layer_.reset();
+        destroy_swapchain_sync();
+        destroy_frame_contexts();
+        depth_image_ = vk::Image{};
+        throw;
+    }
 }
 
 Renderer::~Renderer()
@@ -118,6 +155,9 @@ bool Renderer::draw_frame(double delta_seconds, double elapsed_seconds)
     check_vk(vkResetCommandPool(device, frame.command_pool, 0),
              "Failed to reset command pool.");
 
+    update_stats(delta_seconds);
+    imgui_layer_->begin_frame();
+    imgui_layer_->build_debug_panel(stats_);
     update_camera_buffer(frame, delta_seconds);
     record_command_buffer(
         frame.command_buffer, image_index, frame, elapsed_seconds);
@@ -308,12 +348,40 @@ void Renderer::recreate_swapchain()
     }
 
     wait_idle();
+    imgui_layer_->release_swapchain_resources();
     destroy_swapchain_sync();
     swapchain_.recreate(extent);
     create_depth_resources();
     create_swapchain_sync();
     triangle_pass_.recreate(swapchain_.format(), depth_format_);
     mesh_pass_.recreate(swapchain_.format(), depth_format_);
+    const auto image_views = swapchain_image_views(swapchain_);
+    imgui_layer_->on_swapchain_recreated(
+        static_cast<std::uint32_t>(frames_in_flight),
+        swapchain_.format(),
+        swapchain_.extent(),
+        image_views);
+}
+
+void Renderer::update_stats(double delta_seconds)
+{
+    const auto extent = swapchain_.extent();
+    stats_ = render::RendererStats{
+        .frame_time_ms = delta_seconds * 1000.0,
+        .fps = delta_seconds > 0.0 ? 1.0 / delta_seconds : 0.0,
+        .swapchain_format = swapchain_.format(),
+        .swapchain_extent = extent,
+        .swapchain_image_count = swapchain_.image_count(),
+        .draw_count = static_cast<std::uint32_t>(scene_.renderable_count()),
+        .instance_count = static_cast<std::uint32_t>(scene_.renderable_count()),
+        .texture_mip_levels = mesh_pass_.texture_mip_levels(),
+        .estimated_gpu_bytes = tools::estimate_tiny_renderer_gpu_bytes(
+            extent,
+            swapchain_.image_count(),
+            mesh_pass_.cube_mesh().index_count() +
+                mesh_pass_.obj_mesh().index_count(),
+            mesh_pass_.texture_mip_levels()),
+    };
 }
 
 void Renderer::update_camera_buffer(vk::FrameContext& frame,
@@ -321,17 +389,22 @@ void Renderer::update_camera_buffer(vk::FrameContext& frame,
 {
     auto& input = window_.input();
     const auto cursor_delta = input.consume_cursor_delta();
+    const bool keyboard_blocked = imgui_layer_->wants_keyboard();
+    const bool mouse_blocked = imgui_layer_->wants_mouse();
     const CameraControlState controls{
-        .move_forward = input.is_key_down(Key::w),
-        .move_backward = input.is_key_down(Key::s),
-        .move_left = input.is_key_down(Key::a),
-        .move_right = input.is_key_down(Key::d),
-        .move_up = input.is_key_down(Key::e),
-        .move_down = input.is_key_down(Key::q),
-        .look_enabled = input.is_cursor_captured() ||
-                        input.is_mouse_button_down(MouseButton::right),
-        .mouse_delta_x = static_cast<float>(cursor_delta.x),
-        .mouse_delta_y = static_cast<float>(cursor_delta.y),
+        .move_forward = !keyboard_blocked && input.is_key_down(Key::w),
+        .move_backward = !keyboard_blocked && input.is_key_down(Key::s),
+        .move_left = !keyboard_blocked && input.is_key_down(Key::a),
+        .move_right = !keyboard_blocked && input.is_key_down(Key::d),
+        .move_up = !keyboard_blocked && input.is_key_down(Key::e),
+        .move_down = !keyboard_blocked && input.is_key_down(Key::q),
+        .look_enabled =
+            !mouse_blocked && (input.is_cursor_captured() ||
+                               input.is_mouse_button_down(MouseButton::right)),
+        .mouse_delta_x =
+            mouse_blocked ? 0.0F : static_cast<float>(cursor_delta.x),
+        .mouse_delta_y =
+            mouse_blocked ? 0.0F : static_cast<float>(cursor_delta.y),
         .delta_seconds = static_cast<float>(delta_seconds),
     };
     update_fly_camera(camera_, controls, camera_controller_);
@@ -396,35 +469,28 @@ void Renderer::record_command_buffer(VkCommandBuffer command_buffer,
                 0.2F,
                 0.8F,
                 0.3F};
+            const auto clear_color =
+                imgui_layer_->use_debug_clear_color()
+                    ? imgui_layer_->debug_clear_color()
+                    : passes::animated_clear_color(elapsed_seconds);
             clear_pass_.begin(command_buffer,
                               image_view,
                               depth_image_.view(),
                               extent,
-                              elapsed_seconds);
-            // Optional triangle comparison draw; leave disabled for the cube
-            // scene so it has no per-frame GPU cost.
+                              clear_color);
+            // triangle draw leaving disabled for the cube
+            // scene so it has no per-frame GPU cost
             // triangle_pass_.record(command_buffer, extent);
 
-            const float time = static_cast<float>(elapsed_seconds);
-            const auto first_model = glm::rotate(
-                glm::mat4{1.0F}, time * 0.45F, glm::vec3{0.0F, 1.0F, 0.0F});
-            const auto second_model =
-                glm::translate(glm::mat4{1.0F}, glm::vec3{1.2F, 0.0F, -1.1F}) *
-                glm::rotate(glm::mat4{1.0F},
-                            -time * 0.35F,
-                            glm::vec3{0.3F, 1.0F, 0.0F});
-            const std::array<render::DrawPacket, 2> draws{
-                render::DrawPacket{
-                    .mesh = &mesh_pass_.cube_mesh(),
-                    .model = first_model,
+            const auto draws = scene_.build_draw_packets(
+                scene::MeshRegistry{
+                    .cube = mesh_pass_.cube_mesh(),
+                    .obj_model = mesh_pass_.obj_mesh(),
                 },
-                render::DrawPacket{
-                    .mesh = &mesh_pass_.cube_mesh(),
-                    .model = second_model,
-                },
-            };
+                elapsed_seconds);
             mesh_pass_.record(command_buffer, extent, frame, draws);
             clear_pass_.end(command_buffer);
+            imgui_layer_->render(command_buffer, image_index);
         }
 
         vk::transition_color_image(

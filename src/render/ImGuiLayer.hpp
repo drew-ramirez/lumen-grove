@@ -1,0 +1,83 @@
+#pragma once
+
+#include "render/RendererStats.hpp"
+
+#include <volk.h>
+
+#include <array>
+#include <cstdint>
+#include <span>
+#include <vector>
+
+struct GLFWwindow;
+
+namespace lg::render {
+
+struct ImGuiLayerCreateInfo {
+    GLFWwindow* window{nullptr};
+    VkInstance instance{VK_NULL_HANDLE};
+    VkPhysicalDevice physical_device{VK_NULL_HANDLE};
+    VkDevice device{VK_NULL_HANDLE};
+    std::uint32_t queue_family{0};
+    VkQueue queue{VK_NULL_HANDLE};
+    VkFormat color_format{VK_FORMAT_UNDEFINED};
+    VkExtent2D extent{};
+    std::span<const VkImageView> image_views{};
+    std::uint32_t min_image_count{2};
+    std::uint32_t image_count{2};
+};
+
+class ImGuiLayer {
+  public:
+    ImGuiLayer() = default;
+    explicit ImGuiLayer(const ImGuiLayerCreateInfo& create_info);
+    ~ImGuiLayer();
+
+    ImGuiLayer(const ImGuiLayer&) = delete;
+    ImGuiLayer& operator=(const ImGuiLayer&) = delete;
+    ImGuiLayer(ImGuiLayer&&) = delete;
+    ImGuiLayer& operator=(ImGuiLayer&&) = delete;
+
+    void begin_frame();
+    void build_debug_panel(const RendererStats& stats);
+    void render(VkCommandBuffer command_buffer, std::uint32_t image_index);
+    void release_swapchain_resources() noexcept;
+    void recreate_framebuffers(VkExtent2D extent,
+                               std::span<const VkImageView> image_views);
+    void on_swapchain_recreated(std::uint32_t min_image_count,
+                                VkFormat color_format,
+                                VkExtent2D extent,
+                                std::span<const VkImageView> image_views);
+
+    [[nodiscard]] bool wants_keyboard() const noexcept;
+    [[nodiscard]] bool wants_mouse() const noexcept;
+    [[nodiscard]] bool use_debug_clear_color() const noexcept
+    {
+        return use_debug_clear_color_;
+    }
+    [[nodiscard]] std::array<float, 4> debug_clear_color() const noexcept
+    {
+        return debug_clear_color_;
+    }
+
+  private:
+    void destroy() noexcept;
+    void destroy_framebuffers() noexcept;
+    void destroy_render_pass() noexcept;
+    void create_render_pass(VkFormat color_format);
+    void create_framebuffers(VkExtent2D extent,
+                             std::span<const VkImageView> image_views);
+
+    VkDevice device_{VK_NULL_HANDLE};
+    VkRenderPass render_pass_{VK_NULL_HANDLE};
+    VkDescriptorPool descriptor_pool_{VK_NULL_HANDLE};
+    std::vector<VkFramebuffer> framebuffers_{};
+    VkExtent2D extent_{};
+    VkFormat color_format_{VK_FORMAT_UNDEFINED};
+    bool initialized_{false};
+    bool show_stats_{true};
+    bool use_debug_clear_color_{false};
+    std::array<float, 4> debug_clear_color_{0.03F, 0.08F, 0.12F, 1.0F};
+};
+
+} // namespace lg::render
