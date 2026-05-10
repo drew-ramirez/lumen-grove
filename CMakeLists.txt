@@ -41,6 +41,7 @@ set(LUMEN_GROVE_CORE_SOURCES
     src/render/Renderer.cpp
     src/render/Texture.cpp
     src/scene/Scene.cpp
+    src/tools/GpuProfiler.cpp
     src/vk/Buffer.cpp
     src/vk/Commands.cpp
     src/vk/DebugUtils.cpp
@@ -76,8 +77,10 @@ set(LUMEN_GROVE_CORE_HEADERS
     src/render/Mesh.hpp
     src/render/RenderTargets.hpp
     src/render/Renderer.hpp
+    src/render/RendererStats.hpp
     src/render/Texture.hpp
     src/scene/Scene.hpp
+    src/tools/GpuProfiler.hpp
     src/vk/Buffer.hpp
     src/vk/Commands.hpp
     src/vk/DebugUtils.hpp

@@ -1,7 +1,10 @@
 #pragma once
 
+#include "render/RendererStats.hpp"
+
 #include <volk.h>
 
+#include <array>
 #include <cstdint>
 #include <span>
 #include <vector>
@@ -36,7 +39,18 @@ class ImGuiLayer {
     ImGuiLayer& operator=(ImGuiLayer&&) = delete;
 
     void begin_frame();
+    void build_debug_panel(const RendererStats& stats);
     void render(VkCommandBuffer command_buffer, std::uint32_t image_index);
+    [[nodiscard]] bool wants_keyboard() const noexcept;
+    [[nodiscard]] bool wants_mouse() const noexcept;
+    [[nodiscard]] bool use_debug_clear_color() const noexcept
+    {
+        return use_debug_clear_color_;
+    }
+    [[nodiscard]] std::array<float, 4> debug_clear_color() const noexcept
+    {
+        return debug_clear_color_;
+    }
 
   private:
     void destroy() noexcept;
@@ -51,6 +65,9 @@ class ImGuiLayer {
     std::vector<VkFramebuffer> framebuffers_{};
     VkExtent2D extent_{};
     bool initialized_{false};
+    bool show_stats_{true};
+    bool use_debug_clear_color_{false};
+    std::array<float, 4> debug_clear_color_{0.03F, 0.08F, 0.12F, 1.0F};
 };
 
 } // namespace lg::render

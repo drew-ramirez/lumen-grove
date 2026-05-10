@@ -118,8 +118,32 @@ void ImGuiLayer::begin_frame()
     ImGui_ImplVulkan_NewFrame();
     ImGui_ImplGlfw_NewFrame();
     ImGui::NewFrame();
-    ImGui::Begin("Renderer", nullptr, ImGuiWindowFlags_AlwaysAutoResize);
-    ImGui::TextUnformatted("ImGui");
+}
+
+void ImGuiLayer::build_debug_panel(const RendererStats& stats)
+{
+    if (!initialized_ || !show_stats_) {
+        return;
+    }
+
+    ImGui::Begin("Renderer", &show_stats_, ImGuiWindowFlags_AlwaysAutoResize);
+    ImGui::Text("Frame %.2f ms (%.1f FPS)", stats.frame_time_ms, stats.fps);
+    ImGui::Text("Swapchain %ux%u, %zu images",
+                stats.swapchain_extent.width,
+                stats.swapchain_extent.height,
+                stats.swapchain_image_count);
+    ImGui::Text("Format %d", static_cast<int>(stats.swapchain_format));
+    ImGui::Text(
+        "Draws %u, instances %u", stats.draw_count, stats.instance_count);
+    ImGui::Text("Texture mips %u", stats.texture_mip_levels);
+    ImGui::Text("GPU estimate %.2f MiB",
+                static_cast<double>(stats.estimated_gpu_bytes) /
+                    (1024.0 * 1024.0));
+    ImGui::Separator();
+    ImGui::Checkbox("Debug clear color", &use_debug_clear_color_);
+    ImGui::BeginDisabled(!use_debug_clear_color_);
+    ImGui::ColorEdit3("Clear color", debug_clear_color_.data());
+    ImGui::EndDisabled();
     ImGui::End();
 }
 
@@ -147,6 +171,16 @@ void ImGuiLayer::render(VkCommandBuffer command_buffer,
         command_buffer, &begin_info, VK_SUBPASS_CONTENTS_INLINE);
     ImGui_ImplVulkan_RenderDrawData(ImGui::GetDrawData(), command_buffer);
     vkCmdEndRenderPass(command_buffer);
+}
+
+bool ImGuiLayer::wants_keyboard() const noexcept
+{
+    return initialized_ && ImGui::GetIO().WantCaptureKeyboard;
+}
+
+bool ImGuiLayer::wants_mouse() const noexcept
+{
+    return initialized_ && ImGui::GetIO().WantCaptureMouse;
 }
 
 void ImGuiLayer::destroy() noexcept

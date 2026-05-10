@@ -1,6 +1,7 @@
 #include "render/Renderer.hpp"
 
 #include "core/Logger.hpp"
+#include "tools/GpuProfiler.hpp"
 #include "vk/Commands.hpp"
 #include "vk/DebugUtils.hpp"
 #include "vk/Image.hpp"
@@ -154,8 +155,9 @@ bool Renderer::draw_frame(double delta_seconds, double elapsed_seconds)
     check_vk(vkResetCommandPool(device, frame.command_pool, 0),
              "Failed to reset command pool.");
 
+    update_stats(delta_seconds);
     imgui_layer_->begin_frame();
-
+    imgui_layer_->build_debug_panel(stats_);
     update_camera_buffer(frame, delta_seconds);
     record_command_buffer(
         frame.command_buffer, image_index, frame, elapsed_seconds);
@@ -354,22 +356,48 @@ void Renderer::recreate_swapchain()
     mesh_pass_.recreate(swapchain_.format(), depth_format_);
 }
 
+void Renderer::update_stats(double delta_seconds)
+{
+    const auto extent = swapchain_.extent();
+    stats_ = render::RendererStats{
+        .frame_time_ms = delta_seconds * 1000.0,
+        .fps = delta_seconds > 0.0 ? 1.0 / delta_seconds : 0.0,
+        .swapchain_format = swapchain_.format(),
+        .swapchain_extent = extent,
+        .swapchain_image_count = swapchain_.image_count(),
+        .draw_count = static_cast<std::uint32_t>(scene_.renderable_count()),
+        .instance_count = static_cast<std::uint32_t>(scene_.renderable_count()),
+        .texture_mip_levels = mesh_pass_.texture_mip_levels(),
+        .estimated_gpu_bytes = tools::estimate_tiny_renderer_gpu_bytes(
+            extent,
+            swapchain_.image_count(),
+            mesh_pass_.cube_mesh().index_count() +
+                mesh_pass_.obj_mesh().index_count(),
+            mesh_pass_.texture_mip_levels()),
+    };
+}
+
 void Renderer::update_camera_buffer(vk::FrameContext& frame,
                                     double delta_seconds)
 {
     auto& input = window_.input();
     const auto cursor_delta = input.consume_cursor_delta();
+    const bool keyboard_blocked = imgui_layer_->wants_keyboard();
+    const bool mouse_blocked = imgui_layer_->wants_mouse();
     const CameraControlState controls{
-        .move_forward = input.is_key_down(Key::w),
-        .move_backward = input.is_key_down(Key::s),
-        .move_left = input.is_key_down(Key::a),
-        .move_right = input.is_key_down(Key::d),
-        .move_up = input.is_key_down(Key::e),
-        .move_down = input.is_key_down(Key::q),
-        .look_enabled = input.is_cursor_captured() ||
-                        input.is_mouse_button_down(MouseButton::right),
-        .mouse_delta_x = static_cast<float>(cursor_delta.x),
-        .mouse_delta_y = static_cast<float>(cursor_delta.y),
+        .move_forward = !keyboard_blocked && input.is_key_down(Key::w),
+        .move_backward = !keyboard_blocked && input.is_key_down(Key::s),
+        .move_left = !keyboard_blocked && input.is_key_down(Key::a),
+        .move_right = !keyboard_blocked && input.is_key_down(Key::d),
+        .move_up = !keyboard_blocked && input.is_key_down(Key::e),
+        .move_down = !keyboard_blocked && input.is_key_down(Key::q),
+        .look_enabled =
+            !mouse_blocked && (input.is_cursor_captured() ||
+                               input.is_mouse_button_down(MouseButton::right)),
+        .mouse_delta_x =
+            mouse_blocked ? 0.0F : static_cast<float>(cursor_delta.x),
+        .mouse_delta_y =
+            mouse_blocked ? 0.0F : static_cast<float>(cursor_delta.y),
         .delta_seconds = static_cast<float>(delta_seconds),
     };
     update_fly_camera(camera_, controls, camera_controller_);
@@ -434,11 +462,15 @@ void Renderer::record_command_buffer(VkCommandBuffer command_buffer,
                 0.2F,
                 0.8F,
                 0.3F};
+            const auto clear_color =
+                imgui_layer_->use_debug_clear_color()
+                    ? imgui_layer_->debug_clear_color()
+                    : passes::animated_clear_color(elapsed_seconds);
             clear_pass_.begin(command_buffer,
                               image_view,
                               depth_image_.view(),
                               extent,
-                              elapsed_seconds);
+                              clear_color);
             // Optional triangle comparison draw; leave disabled for the cube
             // scene so it has no per-frame GPU cost.
             // triangle_pass_.record(command_buffer, extent);

@@ -10,6 +10,7 @@
 #include <volk.h>
 
 #include <array>
+#include <cstdint>
 #include <span>
 
 namespace lg::vk {
@@ -51,6 +52,10 @@ class MeshPass {
     [[nodiscard]] const render::Mesh& obj_mesh() const noexcept
     {
         return obj_mesh_;
+    }
+    [[nodiscard]] std::uint32_t texture_mip_levels() const noexcept
+    {
+        return base_color_texture_.mip_levels();
     }
 
   private:
