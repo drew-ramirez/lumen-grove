@@ -478,8 +478,8 @@ void Renderer::record_command_buffer(VkCommandBuffer command_buffer,
                               depth_image_.view(),
                               extent,
                               clear_color);
-            // Optional triangle comparison draw; leave disabled for the cube
-            // scene so it has no per-frame GPU cost.
+            // triangle draw leaving disabled for the cube
+            // scene so it has no per-frame GPU cost
             // triangle_pass_.record(command_buffer, extent);
 
             const auto draws = scene_.build_draw_packets(
