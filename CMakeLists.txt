@@ -212,6 +212,7 @@ add_executable(lumen_grove_tests
     tests/render/LightingTests.cpp
     tests/render/MaterialTests.cpp
     tests/render/MeshTests.cpp
+    tests/render/RenderTargetsTests.cpp
     tests/render/ShadowConfigTests.cpp
     tests/render/TangentBuilderTests.cpp
     tests/render/TextureTests.cpp
@@ -246,6 +247,7 @@ set(LUMEN_GROVE_FORMAT_FILES
     tests/render/LightingTests.cpp
     tests/render/MaterialTests.cpp
     tests/render/MeshTests.cpp
+    tests/render/RenderTargetsTests.cpp
     tests/render/ShadowConfigTests.cpp
     tests/render/TangentBuilderTests.cpp
     tests/render/TextureTests.cpp
