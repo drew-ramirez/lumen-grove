@@ -24,6 +24,7 @@ inline constexpr std::uint32_t normal_texture = 2;
 namespace post_descriptor_bindings {
 inline constexpr std::uint32_t scene_color = 0;
 inline constexpr std::uint32_t bloom_color = 1;
+inline constexpr std::uint32_t source_color = 0;
 } // namespace post_descriptor_bindings
 
 } // namespace lg::render
