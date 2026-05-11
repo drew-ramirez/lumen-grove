@@ -1,5 +1,6 @@
 #pragma once
 
+#include "passes/BloomPass.hpp"
 #include "passes/ClearPass.hpp"
 #include "passes/MeshPass.hpp"
 #include "passes/ShadowPass.hpp"
@@ -76,6 +77,7 @@ class Renderer {
     passes::MeshPass mesh_pass_;
     passes::ShadowPass shadow_pass_;
     passes::ToneMapPass tone_map_pass_;
+    passes::BloomPass bloom_pass_;
     scene::Scene scene_;
     std::unique_ptr<render::ImGuiLayer> imgui_layer_;
     std::array<vk::FrameContext, frames_in_flight> frames_{};
@@ -85,6 +87,7 @@ class Renderer {
     render::RendererStats stats_{};
     render::ShadowSettings shadow_settings_{};
     render::ToneMapSettings tone_map_settings_{};
+    render::BloomSettings bloom_settings_{};
     std::size_t current_frame_{0};
 };
 

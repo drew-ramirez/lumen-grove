@@ -3,6 +3,7 @@
 #include "render/Camera.hpp"
 #include "render/Lighting.hpp"
 #include "render/Materials.hpp"
+#include "render/RenderTargets.hpp"
 #include "render/RendererStats.hpp"
 #include "render/ShadowConfig.hpp"
 
@@ -46,10 +47,15 @@ class ImGuiLayer {
     void set_shadow_debug_image(VkSampler sampler,
                                 VkImageView image_view,
                                 VkImageLayout image_layout);
+    void set_bloom_debug_image(VkSampler sampler,
+                               VkImageView image_view,
+                               VkImageLayout image_layout);
     void build_debug_panel(const RendererStats& stats,
                            std::span<DirectionalLight> directional_lights,
                            std::span<PointLight> point_lights,
                            MaterialGpuData& material_data,
+                           ToneMapSettings& tone_map_settings,
+                           BloomSettings& bloom_settings,
                            ShadowSettings& shadow_settings);
     void
     build_light_gizmos(const CameraGpuData& camera_data,
@@ -88,12 +94,14 @@ class ImGuiLayer {
     VkRenderPass render_pass_{VK_NULL_HANDLE};
     VkDescriptorPool descriptor_pool_{VK_NULL_HANDLE};
     VkDescriptorSet shadow_debug_descriptor_{VK_NULL_HANDLE};
+    VkDescriptorSet bloom_debug_descriptor_{VK_NULL_HANDLE};
     std::vector<VkFramebuffer> framebuffers_{};
     VkExtent2D extent_{};
     VkFormat color_format_{VK_FORMAT_UNDEFINED};
     bool initialized_{false};
     bool show_stats_{true};
     bool show_shadow_debug_{false};
+    bool show_bloom_debug_{false};
     bool use_debug_clear_color_{false};
     std::array<float, 4> debug_clear_color_{0.03F, 0.08F, 0.12F, 1.0F};
 };

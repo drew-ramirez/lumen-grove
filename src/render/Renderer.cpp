@@ -81,9 +81,14 @@ Renderer::Renderer(Window& window,
       swapchain_{device_, context_, window.framebuffer_extent()},
       depth_format_{select_depth_format(device_.physical_device())},
       triangle_pass_{device_, swapchain_.format(), depth_format_},
-      mesh_pass_{device_, allocator_, render::hdr_scene_color_format, depth_format_},
+      mesh_pass_{
+          device_, allocator_, render::hdr_scene_color_format, depth_format_},
       shadow_pass_{device_, allocator_, depth_format_, shadow_resolution},
       tone_map_pass_{device_, swapchain_.format()},
+      bloom_pass_{device_,
+                  allocator_,
+                  swapchain_.extent(),
+                  render::hdr_scene_color_format},
       scene_{scene::create_demo_scene()}
 {
     try {
@@ -115,6 +120,9 @@ Renderer::Renderer(Window& window,
         imgui_layer_->set_shadow_debug_image(shadow_pass_.sampler(),
                                              shadow_pass_.depth_view(),
                                              shadow_pass_.descriptor_layout());
+        imgui_layer_->set_bloom_debug_image(bloom_pass_.sampler(),
+                                            bloom_pass_.bloom_view(),
+                                            bloom_pass_.descriptor_layout());
         update_post_process_descriptors();
         log().info("Renderer initialized");
     } catch (...) {
@@ -181,6 +189,8 @@ bool Renderer::draw_frame(double delta_seconds, double elapsed_seconds)
                                     scene_.directional_lights(),
                                     scene_.point_lights(),
                                     mesh_pass_.material_data(),
+                                    tone_map_settings_,
+                                    bloom_settings_,
                                     shadow_settings_);
     const auto camera_data = update_camera_buffer(frame, delta_seconds);
     update_lighting_buffer(frame);
@@ -366,10 +376,12 @@ void Renderer::create_hdr_resources()
 
 void Renderer::update_post_process_descriptors()
 {
+    bloom_pass_.set_scene_input(hdr_color_image_.view(),
+                                VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
     tone_map_pass_.set_input_images(hdr_color_image_.view(),
                                     VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-                                    hdr_color_image_.view(),
-                                    VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+                                    bloom_pass_.bloom_view(),
+                                    bloom_pass_.descriptor_layout());
 }
 
 void Renderer::create_swapchain_sync()
@@ -434,6 +446,7 @@ void Renderer::recreate_swapchain()
     swapchain_.recreate(extent);
     create_depth_resources();
     create_hdr_resources();
+    bloom_pass_.recreate(swapchain_.extent(), render::hdr_scene_color_format);
     create_swapchain_sync();
     triangle_pass_.recreate(swapchain_.format(), depth_format_);
     mesh_pass_.recreate(render::hdr_scene_color_format, depth_format_);
@@ -446,6 +459,9 @@ void Renderer::recreate_swapchain()
         swapchain_.extent(),
         image_views);
     update_post_process_descriptors();
+    imgui_layer_->set_bloom_debug_image(bloom_pass_.sampler(),
+                                        bloom_pass_.bloom_view(),
+                                        bloom_pass_.descriptor_layout());
 }
 
 void Renderer::update_stats(double delta_seconds)
@@ -455,6 +471,7 @@ void Renderer::update_stats(double delta_seconds)
         .frame_time_ms = delta_seconds * 1000.0,
         .fps = delta_seconds > 0.0 ? 1.0 / delta_seconds : 0.0,
         .swapchain_format = swapchain_.format(),
+        .hdr_color_format = render::hdr_scene_color_format,
         .swapchain_extent = extent,
         .swapchain_image_count = swapchain_.image_count(),
         .draw_count = static_cast<std::uint32_t>(scene_.renderable_count()),
@@ -466,6 +483,8 @@ void Renderer::update_stats(double delta_seconds)
         .texture_mip_levels = mesh_pass_.texture_mip_levels(),
         .shadow_resolution = shadow_pass_.resolution(),
         .shadows_enabled = shadow_settings_.enabled,
+        .bloom_extent = bloom_pass_.extent(),
+        .bloom_enabled = bloom_settings_.enabled,
         .estimated_gpu_bytes = tools::estimate_tiny_renderer_gpu_bytes(
             extent,
             swapchain_.image_count(),
@@ -615,6 +634,12 @@ void Renderer::record_command_buffer(VkCommandBuffer command_buffer,
             VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
             VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
 
+        {
+            const vk::ScopedCommandLabel bloom_label{
+                command_buffer, "Bloom Pass", 0.95F, 0.45F, 0.1F};
+            bloom_pass_.record(command_buffer, bloom_settings_);
+        }
+
         vk::transition_color_image(
             command_buffer,
             image,
@@ -628,11 +653,15 @@ void Renderer::record_command_buffer(VkCommandBuffer command_buffer,
         {
             const vk::ScopedCommandLabel tone_map_label{
                 command_buffer, "Tone Map Pass", 0.7F, 0.2F, 0.9F};
+            const auto bloom_settings =
+                render::clamp_bloom_settings(bloom_settings_);
+            const float bloom_intensity =
+                bloom_settings.enabled ? bloom_settings.intensity : 0.0F;
             tone_map_pass_.record(command_buffer,
                                   image_view,
                                   extent,
                                   tone_map_settings_,
-                                  0.0F);
+                                  bloom_intensity);
             imgui_layer_->render(command_buffer, image_index);
         }
 

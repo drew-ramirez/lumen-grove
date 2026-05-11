@@ -103,6 +103,18 @@ int Application::run()
         require_existing_file(std::filesystem::path{LG_SHADER_DIR} /
                                   "raster/shadow_depth.vert.spv",
                               "shadow depth vertex shader");
+        require_existing_file(std::filesystem::path{LG_SHADER_DIR} /
+                                  "post/fullscreen.vert.spv",
+                              "fullscreen post vertex shader");
+        require_existing_file(std::filesystem::path{LG_SHADER_DIR} /
+                                  "post/tonemap.frag.spv",
+                              "tone map fragment shader");
+        require_existing_file(std::filesystem::path{LG_SHADER_DIR} /
+                                  "post/bright_extract.frag.spv",
+                              "bright extract fragment shader");
+        require_existing_file(std::filesystem::path{LG_SHADER_DIR} /
+                                  "post/blur.frag.spv",
+                              "bloom blur fragment shader");
         log().info(
             "Smoke startup validation completed without creating a window.");
         log().info("Lumen Grove shutdown");
