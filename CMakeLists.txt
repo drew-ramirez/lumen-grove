@@ -31,6 +31,7 @@ set(LUMEN_GROVE_CORE_SOURCES
     src/assets/ImageLoader.cpp
     src/assets/ObjLoader.cpp
     src/core/Logger.cpp
+    src/passes/BloomPass.cpp
     src/passes/ClearPass.cpp
     src/passes/MeshPass.cpp
     src/passes/ShadowPass.cpp
@@ -71,6 +72,7 @@ set(LUMEN_GROVE_CORE_HEADERS
     src/assets/ObjLoader.hpp
     src/core/Logger.hpp
     src/core/Math.hpp
+    src/passes/BloomPass.hpp
     src/passes/ClearPass.hpp
     src/passes/MeshPass.hpp
     src/passes/ShadowPass.hpp
@@ -155,6 +157,8 @@ add_executable(lumen_grove src/main.cpp)
 target_link_libraries(lumen_grove PRIVATE lumen_grove::core)
 
 set(LUMEN_GROVE_SHADERS
+    ${CMAKE_SOURCE_DIR}/shaders/post/blur.frag
+    ${CMAKE_SOURCE_DIR}/shaders/post/bright_extract.frag
     ${CMAKE_SOURCE_DIR}/shaders/post/fullscreen.vert
     ${CMAKE_SOURCE_DIR}/shaders/post/tonemap.frag
     ${CMAKE_SOURCE_DIR}/shaders/raster/mesh.frag
