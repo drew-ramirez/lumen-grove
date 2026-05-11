@@ -9,7 +9,9 @@ void ClearPass::begin(VkCommandBuffer command_buffer,
                       VkImageView target_view,
                       VkImageView depth_view,
                       VkExtent2D extent,
-                      const std::array<float, 4>& color) const
+                      const std::array<float, 4>& color,
+                      VkAttachmentLoadOp color_load_op,
+                      VkAttachmentLoadOp depth_load_op) const
 {
     const VkClearValue clear_value{
         .color = {.float32 = {color[0], color[1], color[2], color[3]}},
@@ -22,7 +24,7 @@ void ClearPass::begin(VkCommandBuffer command_buffer,
         .resolveMode = VK_RESOLVE_MODE_NONE,
         .resolveImageView = VK_NULL_HANDLE,
         .resolveImageLayout = VK_IMAGE_LAYOUT_UNDEFINED,
-        .loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR,
+        .loadOp = color_load_op,
         .storeOp = VK_ATTACHMENT_STORE_OP_STORE,
         .clearValue = clear_value,
     };
@@ -37,7 +39,7 @@ void ClearPass::begin(VkCommandBuffer command_buffer,
         .resolveMode = VK_RESOLVE_MODE_NONE,
         .resolveImageView = VK_NULL_HANDLE,
         .resolveImageLayout = VK_IMAGE_LAYOUT_UNDEFINED,
-        .loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR,
+        .loadOp = depth_load_op,
         .storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE,
         .clearValue = depth_clear_value,
     };

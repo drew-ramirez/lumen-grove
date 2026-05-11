@@ -46,3 +46,43 @@ TEST_CASE("Tone map settings clamp exposure and debug mode",
     REQUIRE(high.debug_mode ==
             static_cast<int>(lg::render::ToneMapDebugMode::bloom));
 }
+
+TEST_CASE("Bloom settings clamp effect controls", "[render][targets]")
+{
+    const auto low = lg::render::clamp_bloom_settings(
+        lg::render::BloomSettings{.enabled = true,
+                                  .threshold = -3.0F,
+                                  .intensity = -1.0F,
+                                  .radius = 0.0F,
+                                  .debug_mode = -9});
+    const auto high = lg::render::clamp_bloom_settings(
+        lg::render::BloomSettings{.enabled = true,
+                                  .threshold = 32.0F,
+                                  .intensity = 99.0F,
+                                  .radius = 99.0F,
+                                  .debug_mode = 99});
+
+    REQUIRE(low.threshold == 0.0F);
+    REQUIRE(low.intensity == 0.0F);
+    REQUIRE(low.radius == 0.5F);
+    REQUIRE(low.debug_mode ==
+            static_cast<int>(lg::render::BloomDebugMode::none));
+    REQUIRE(high.threshold == 16.0F);
+    REQUIRE(high.intensity == 4.0F);
+    REQUIRE(high.radius == 8.0F);
+    REQUIRE(high.debug_mode ==
+            static_cast<int>(lg::render::BloomDebugMode::bloom));
+}
+
+TEST_CASE("Bloom downsample extent never reaches zero", "[render][targets]")
+{
+    const auto tiny = lg::render::bloom_downsample_extent(
+        VkExtent2D{.width = 1, .height = 0});
+    const auto half = lg::render::bloom_downsample_extent(
+        VkExtent2D{.width = 1280, .height = 721});
+
+    REQUIRE(tiny.width == 1);
+    REQUIRE(tiny.height == 1);
+    REQUIRE(half.width == 640);
+    REQUIRE(half.height == 360);
+}

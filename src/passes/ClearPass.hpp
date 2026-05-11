@@ -8,11 +8,14 @@ namespace lg::passes {
 
 class ClearPass {
   public:
-    void begin(VkCommandBuffer command_buffer,
-               VkImageView target_view,
-               VkImageView depth_view,
-               VkExtent2D extent,
-               const std::array<float, 4>& clear_color) const;
+    void
+    begin(VkCommandBuffer command_buffer,
+          VkImageView target_view,
+          VkImageView depth_view,
+          VkExtent2D extent,
+          const std::array<float, 4>& clear_color,
+          VkAttachmentLoadOp color_load_op = VK_ATTACHMENT_LOAD_OP_CLEAR,
+          VkAttachmentLoadOp depth_load_op = VK_ATTACHMENT_LOAD_OP_CLEAR) const;
     void end(VkCommandBuffer command_buffer) const;
 };
 

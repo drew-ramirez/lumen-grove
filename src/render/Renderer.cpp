@@ -81,12 +81,15 @@ Renderer::Renderer(Window& window,
       swapchain_{device_, context_, window.framebuffer_extent()},
       depth_format_{select_depth_format(device_.physical_device())},
       triangle_pass_{device_, swapchain_.format(), depth_format_},
-      mesh_pass_{device_, allocator_, swapchain_.format(), depth_format_},
+      mesh_pass_{device_, allocator_, render::hdr_scene_color_format, depth_format_},
       shadow_pass_{device_, allocator_, depth_format_, shadow_resolution},
+      tone_map_pass_{device_, swapchain_.format()},
       scene_{scene::create_demo_scene()}
 {
     try {
         create_depth_resources();
+        create_hdr_resources();
+        update_post_process_descriptors();
         create_frame_contexts();
         mesh_pass_.create_descriptors(frames_,
                                       shadow_pass_.sampler(),
@@ -112,6 +115,7 @@ Renderer::Renderer(Window& window,
         imgui_layer_->set_shadow_debug_image(shadow_pass_.sampler(),
                                              shadow_pass_.depth_view(),
                                              shadow_pass_.descriptor_layout());
+        update_post_process_descriptors();
         log().info("Renderer initialized");
     } catch (...) {
         wait_idle();
@@ -119,6 +123,7 @@ Renderer::Renderer(Window& window,
         destroy_swapchain_sync();
         destroy_frame_contexts();
         depth_image_ = vk::Image{};
+        hdr_color_image_ = vk::Image{};
         throw;
     }
 }
@@ -343,6 +348,30 @@ void Renderer::create_depth_resources()
     };
 }
 
+void Renderer::create_hdr_resources()
+{
+    const auto desc = render::make_hdr_render_target_desc(swapchain_.extent());
+    hdr_color_image_ = vk::Image{
+        allocator_,
+        vk::ImageCreateInfo{
+            .extent = desc.extent,
+            .format = desc.format,
+            .usage = desc.usage,
+            .aspect = VK_IMAGE_ASPECT_COLOR_BIT,
+            .memory_usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE,
+            .debug_name = "HDR Scene Color",
+        },
+    };
+}
+
+void Renderer::update_post_process_descriptors()
+{
+    tone_map_pass_.set_input_images(hdr_color_image_.view(),
+                                    VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                                    hdr_color_image_.view(),
+                                    VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+}
+
 void Renderer::create_swapchain_sync()
 {
     const auto device = device_.logical_device();
@@ -404,15 +433,19 @@ void Renderer::recreate_swapchain()
     destroy_swapchain_sync();
     swapchain_.recreate(extent);
     create_depth_resources();
+    create_hdr_resources();
     create_swapchain_sync();
     triangle_pass_.recreate(swapchain_.format(), depth_format_);
-    mesh_pass_.recreate(swapchain_.format(), depth_format_);
+    mesh_pass_.recreate(render::hdr_scene_color_format, depth_format_);
+    tone_map_pass_.recreate(swapchain_.format());
+    update_post_process_descriptors();
     const auto image_views = swapchain_image_views(swapchain_);
     imgui_layer_->on_swapchain_recreated(
         static_cast<std::uint32_t>(frames_in_flight),
         swapchain_.format(),
         swapchain_.extent(),
         image_views);
+    update_post_process_descriptors();
 }
 
 void Renderer::update_stats(double delta_seconds)
@@ -526,7 +559,7 @@ void Renderer::record_command_buffer(VkCommandBuffer command_buffer,
 
         vk::transition_color_image(
             command_buffer,
-            image,
+            hdr_color_image_.handle(),
             VK_IMAGE_LAYOUT_UNDEFINED,
             VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
             VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
@@ -560,7 +593,7 @@ void Renderer::record_command_buffer(VkCommandBuffer command_buffer,
                     ? imgui_layer_->debug_clear_color()
                     : passes::animated_clear_color(elapsed_seconds);
             clear_pass_.begin(command_buffer,
-                              image_view,
+                              hdr_color_image_.view(),
                               depth_image_.view(),
                               extent,
                               clear_color);
@@ -570,6 +603,36 @@ void Renderer::record_command_buffer(VkCommandBuffer command_buffer,
 
             mesh_pass_.record(command_buffer, extent, frame, draws);
             clear_pass_.end(command_buffer);
+        }
+
+        vk::transition_color_image(
+            command_buffer,
+            hdr_color_image_.handle(),
+            VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+            VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+            VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+            VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
+            VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+            VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+
+        vk::transition_color_image(
+            command_buffer,
+            image,
+            VK_IMAGE_LAYOUT_UNDEFINED,
+            VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+            VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+            VK_ACCESS_2_NONE,
+            VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+            VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
+
+        {
+            const vk::ScopedCommandLabel tone_map_label{
+                command_buffer, "Tone Map Pass", 0.7F, 0.2F, 0.9F};
+            tone_map_pass_.record(command_buffer,
+                                  image_view,
+                                  extent,
+                                  tone_map_settings_,
+                                  0.0F);
             imgui_layer_->render(command_buffer, image_index);
         }
 

@@ -3,6 +3,7 @@
 #include <volk.h>
 
 #include <algorithm>
+#include <cstdint>
 
 namespace lg::render {
 
@@ -27,9 +28,28 @@ enum class ToneMapDebugMode : int {
     bloom = 2,
 };
 
+enum class BloomDebugMode : int {
+    none = 0,
+    bloom = 1,
+};
+
 struct ToneMapSettings {
     float exposure{1.0F};
     int debug_mode{static_cast<int>(ToneMapDebugMode::final_color)};
+};
+
+struct BloomSettings {
+    bool enabled{true};
+    float threshold{1.05F};
+    float intensity{0.25F};
+    float radius{1.0F};
+    int debug_mode{static_cast<int>(BloomDebugMode::none)};
+};
+
+struct EnvironmentSettings {
+    bool skybox_enabled{true};
+    bool ibl_enabled{true};
+    float ibl_intensity{0.35F};
 };
 
 [[nodiscard]] constexpr bool is_hdr_scene_color_format(VkFormat format) noexcept
@@ -64,6 +84,28 @@ clamp_tone_map_settings(ToneMapSettings settings) noexcept
         std::clamp(settings.debug_mode,
                    static_cast<int>(ToneMapDebugMode::final_color),
                    static_cast<int>(ToneMapDebugMode::bloom));
+    return settings;
+}
+
+[[nodiscard]] constexpr VkExtent2D
+bloom_downsample_extent(VkExtent2D source_extent) noexcept
+{
+    const auto clamped = clamp_render_extent(source_extent);
+    return VkExtent2D{
+        .width = std::max(clamped.width / 2U, 1U),
+        .height = std::max(clamped.height / 2U, 1U),
+    };
+}
+
+[[nodiscard]] constexpr BloomSettings
+clamp_bloom_settings(BloomSettings settings) noexcept
+{
+    settings.threshold = std::clamp(settings.threshold, 0.0F, 16.0F);
+    settings.intensity = std::clamp(settings.intensity, 0.0F, 4.0F);
+    settings.radius = std::clamp(settings.radius, 0.5F, 8.0F);
+    settings.debug_mode = std::clamp(settings.debug_mode,
+                                     static_cast<int>(BloomDebugMode::none),
+                                     static_cast<int>(BloomDebugMode::bloom));
     return settings;
 }
 
