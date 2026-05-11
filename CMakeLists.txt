@@ -34,6 +34,7 @@ set(LUMEN_GROVE_CORE_SOURCES
     src/passes/ClearPass.cpp
     src/passes/MeshPass.cpp
     src/passes/ShadowPass.cpp
+    src/passes/ToneMapPass.cpp
     src/passes/TrianglePass.cpp
     src/platform/Window.cpp
     src/render/Camera.cpp
@@ -73,6 +74,7 @@ set(LUMEN_GROVE_CORE_HEADERS
     src/passes/ClearPass.hpp
     src/passes/MeshPass.hpp
     src/passes/ShadowPass.hpp
+    src/passes/ToneMapPass.hpp
     src/passes/TrianglePass.hpp
     src/platform/Window.hpp
     src/render/Camera.hpp
@@ -153,6 +155,8 @@ add_executable(lumen_grove src/main.cpp)
 target_link_libraries(lumen_grove PRIVATE lumen_grove::core)
 
 set(LUMEN_GROVE_SHADERS
+    ${CMAKE_SOURCE_DIR}/shaders/post/fullscreen.vert
+    ${CMAKE_SOURCE_DIR}/shaders/post/tonemap.frag
     ${CMAKE_SOURCE_DIR}/shaders/raster/mesh.frag
     ${CMAKE_SOURCE_DIR}/shaders/raster/mesh.vert
     ${CMAKE_SOURCE_DIR}/shaders/raster/shadow_depth.vert

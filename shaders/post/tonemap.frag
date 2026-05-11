@@ -1,0 +1,38 @@
+#version 450
+
+layout(location = 0) in vec2 inUv;
+
+layout(set = 0, binding = 0) uniform sampler2D sceneColor;
+layout(set = 0, binding = 1) uniform sampler2D bloomColor;
+
+layout(push_constant) uniform ToneMapPushConstants {
+    float exposure;
+    float bloomIntensity;
+    int debugMode;
+    float padding;
+} toneMap;
+
+layout(location = 0) out vec4 outColor;
+
+vec3 filmicReinhard(vec3 color)
+{
+    vec3 exposed = max(color, vec3(0.0)) * toneMap.exposure;
+    return exposed / (vec3(1.0) + exposed);
+}
+
+void main()
+{
+    vec3 hdr = texture(sceneColor, inUv).rgb;
+    vec3 bloom = texture(bloomColor, inUv).rgb * toneMap.bloomIntensity;
+
+    if (toneMap.debugMode == 1) {
+        outColor = vec4(filmicReinhard(hdr), 1.0);
+        return;
+    }
+    if (toneMap.debugMode == 2) {
+        outColor = vec4(filmicReinhard(bloom), 1.0);
+        return;
+    }
+
+    outColor = vec4(filmicReinhard(hdr + bloom), 1.0);
+}

@@ -30,3 +30,19 @@ TEST_CASE("Render target extents are clamped before image creation",
     REQUIRE(desc.extent.width == 1);
     REQUIRE(desc.extent.height == 1);
 }
+
+TEST_CASE("Tone map settings clamp exposure and debug mode",
+          "[render][targets]")
+{
+    const auto low = lg::render::clamp_tone_map_settings(
+        lg::render::ToneMapSettings{.exposure = -1.0F, .debug_mode = -5});
+    const auto high = lg::render::clamp_tone_map_settings(
+        lg::render::ToneMapSettings{.exposure = 99.0F, .debug_mode = 99});
+
+    REQUIRE(low.exposure == 0.05F);
+    REQUIRE(low.debug_mode ==
+            static_cast<int>(lg::render::ToneMapDebugMode::final_color));
+    REQUIRE(high.exposure == 8.0F);
+    REQUIRE(high.debug_mode ==
+            static_cast<int>(lg::render::ToneMapDebugMode::bloom));
+}

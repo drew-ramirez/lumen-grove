@@ -17,4 +17,6 @@ TEST_CASE("Descriptor model v1 set and binding constants are stable",
     REQUIRE(lg::render::descriptor_bindings::material_data == 0);
     REQUIRE(lg::render::descriptor_bindings::base_color_texture == 1);
     REQUIRE(lg::render::descriptor_bindings::normal_texture == 2);
+    REQUIRE(lg::render::post_descriptor_bindings::scene_color == 0);
+    REQUIRE(lg::render::post_descriptor_bindings::bloom_color == 1);
 }

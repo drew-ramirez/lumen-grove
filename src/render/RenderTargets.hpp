@@ -21,6 +21,17 @@ struct HdrRenderTargetDesc {
     VkImageUsageFlags usage{hdr_scene_color_usage};
 };
 
+enum class ToneMapDebugMode : int {
+    final_color = 0,
+    hdr_scene = 1,
+    bloom = 2,
+};
+
+struct ToneMapSettings {
+    float exposure{1.0F};
+    int debug_mode{static_cast<int>(ToneMapDebugMode::final_color)};
+};
+
 [[nodiscard]] constexpr bool is_hdr_scene_color_format(VkFormat format) noexcept
 {
     return format == hdr_scene_color_format;
@@ -43,6 +54,17 @@ make_hdr_render_target_desc(VkExtent2D extent) noexcept
         .format = hdr_scene_color_format,
         .usage = hdr_scene_color_usage,
     };
+}
+
+[[nodiscard]] constexpr ToneMapSettings
+clamp_tone_map_settings(ToneMapSettings settings) noexcept
+{
+    settings.exposure = std::clamp(settings.exposure, 0.05F, 8.0F);
+    settings.debug_mode =
+        std::clamp(settings.debug_mode,
+                   static_cast<int>(ToneMapDebugMode::final_color),
+                   static_cast<int>(ToneMapDebugMode::bloom));
+    return settings;
 }
 
 } // namespace lg::render
