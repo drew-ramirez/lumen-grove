@@ -19,8 +19,12 @@ namespace {
     switch (id) {
     case MeshId::cube:
         return meshes.cube;
+    case MeshId::sphere:
+        return meshes.sphere;
     case MeshId::obj_model:
         return meshes.obj_model;
+    case MeshId::gltf_model:
+        return meshes.gltf_model;
     }
     return meshes.cube;
 }

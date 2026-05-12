@@ -61,6 +61,10 @@ class Mesh {
 
 [[nodiscard]] Mesh create_cube_mesh(const vk::Allocator& allocator,
                                     const vk::Device& device);
+[[nodiscard]] MeshData create_uv_sphere_mesh_data(std::uint32_t segments = 32,
+                                                  std::uint32_t rings = 16);
+[[nodiscard]] Mesh create_uv_sphere_mesh(const vk::Allocator& allocator,
+                                         const vk::Device& device);
 [[nodiscard]] Mesh create_mesh_from_data(const vk::Allocator& allocator,
                                          const vk::Device& device,
                                          const MeshData& data,

@@ -16,12 +16,16 @@ namespace lg::scene {
 
 enum class MeshId {
     cube,
+    sphere,
     obj_model,
+    gltf_model,
 };
 
 struct MeshRegistry {
     const render::Mesh& cube;
+    const render::Mesh& sphere;
     const render::Mesh& obj_model;
+    const render::Mesh& gltf_model;
 };
 
 struct Renderable {

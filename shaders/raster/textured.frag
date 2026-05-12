@@ -191,6 +191,27 @@ void main()
         outColor = vec4(vec3(roughness), 1.0);
         return;
     }
+    if (debugMode == 7U) {
+        outColor = vec4(vec3(ao), 1.0);
+        return;
+    }
+    if (debugMode == 8U) {
+        outColor = vec4(materialData.emissive.rgb, 1.0);
+        return;
+    }
+    if (debugMode == 9U) {
+        outColor = vec4(vec3(texel.a), 1.0);
+        return;
+    }
+    if (debugMode == 10U) {
+        outColor = inTangent.w < 0.0 ? vec4(1.0, 0.15, 0.1, 1.0)
+                                     : vec4(0.1, 0.8, 0.25, 1.0);
+        return;
+    }
+    if (debugMode == 11U) {
+        outColor = vec4(fract(inUv), 0.0, 1.0);
+        return;
+    }
 
     vec3 viewDirection =
         normalize(cameraData.cameraPosition.xyz - inWorldPosition);
