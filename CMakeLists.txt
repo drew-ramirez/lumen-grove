@@ -89,6 +89,7 @@ set(LUMEN_GROVE_CORE_HEADERS
     src/render/Camera.hpp
     src/render/DescriptorModel.hpp
     src/render/DrawPacket.hpp
+    src/render/Handle.hpp
     src/render/ImGuiLayer.hpp
     src/render/LightGizmos.hpp
     src/render/Lighting.hpp
