@@ -81,17 +81,30 @@ Renderer::Renderer(Window& window,
       swapchain_{device_, context_, window.framebuffer_extent()},
       depth_format_{select_depth_format(device_.physical_device())},
       triangle_pass_{device_, swapchain_.format(), depth_format_},
-      mesh_pass_{device_, allocator_, swapchain_.format(), depth_format_},
+      mesh_pass_{
+          device_, allocator_, render::hdr_scene_color_format, depth_format_},
       shadow_pass_{device_, allocator_, depth_format_, shadow_resolution},
+      skybox_pass_{device_, allocator_, render::hdr_scene_color_format},
+      tone_map_pass_{device_, swapchain_.format()},
+      bloom_pass_{device_,
+                  allocator_,
+                  swapchain_.extent(),
+                  render::hdr_scene_color_format},
       scene_{scene::create_demo_scene()}
 {
     try {
         create_depth_resources();
+        create_hdr_resources();
+        update_post_process_descriptors();
         create_frame_contexts();
+        skybox_pass_.create_descriptors(frames_);
         mesh_pass_.create_descriptors(frames_,
                                       shadow_pass_.sampler(),
                                       shadow_pass_.depth_view(),
-                                      shadow_pass_.descriptor_layout());
+                                      shadow_pass_.descriptor_layout(),
+                                      skybox_pass_.environment_sampler(),
+                                      skybox_pass_.environment_view(),
+                                      skybox_pass_.environment_layout());
         create_swapchain_sync();
         const auto image_views = swapchain_image_views(swapchain_);
         imgui_layer_ =
@@ -112,6 +125,10 @@ Renderer::Renderer(Window& window,
         imgui_layer_->set_shadow_debug_image(shadow_pass_.sampler(),
                                              shadow_pass_.depth_view(),
                                              shadow_pass_.descriptor_layout());
+        imgui_layer_->set_bloom_debug_image(bloom_pass_.sampler(),
+                                            bloom_pass_.bloom_view(),
+                                            bloom_pass_.descriptor_layout());
+        update_post_process_descriptors();
         log().info("Renderer initialized");
     } catch (...) {
         wait_idle();
@@ -119,6 +136,7 @@ Renderer::Renderer(Window& window,
         destroy_swapchain_sync();
         destroy_frame_contexts();
         depth_image_ = vk::Image{};
+        hdr_color_image_ = vk::Image{};
         throw;
     }
 }
@@ -176,11 +194,17 @@ bool Renderer::draw_frame(double delta_seconds, double elapsed_seconds)
                                     scene_.directional_lights(),
                                     scene_.point_lights(),
                                     mesh_pass_.material_data(),
+                                    tone_map_settings_,
+                                    bloom_settings_,
+                                    environment_settings_,
                                     shadow_settings_);
     const auto camera_data = update_camera_buffer(frame, delta_seconds);
     update_lighting_buffer(frame);
     const auto shadow_data = update_shadow_buffer(frame);
-    mesh_pass_.upload_material_data();
+    auto& material_data = mesh_pass_.material_data();
+    material_data.ibl_parameters.x = environment_settings_.ibl_enabled ? 1.0F : 0.0F;
+    material_data.ibl_parameters.y = environment_settings_.ibl_intensity;
+    material_data.ibl_parameters.z = static_cast<float>(skybox_pass_.environment_mip_levels());    mesh_pass_.upload_material_data();
     imgui_layer_->build_light_gizmos(camera_data,
                                      swapchain_.extent(),
                                      scene_.directional_lights(),
@@ -343,6 +367,32 @@ void Renderer::create_depth_resources()
     };
 }
 
+void Renderer::create_hdr_resources()
+{
+    const auto desc = render::make_hdr_render_target_desc(swapchain_.extent());
+    hdr_color_image_ = vk::Image{
+        allocator_,
+        vk::ImageCreateInfo{
+            .extent = desc.extent,
+            .format = desc.format,
+            .usage = desc.usage,
+            .aspect = VK_IMAGE_ASPECT_COLOR_BIT,
+            .memory_usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE,
+            .debug_name = "HDR Scene Color",
+        },
+    };
+}
+
+void Renderer::update_post_process_descriptors()
+{
+    bloom_pass_.set_scene_input(hdr_color_image_.view(),
+                                VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    tone_map_pass_.set_input_images(hdr_color_image_.view(),
+                                    VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                                    bloom_pass_.bloom_view(),
+                                    bloom_pass_.descriptor_layout());
+}
+
 void Renderer::create_swapchain_sync()
 {
     const auto device = device_.logical_device();
@@ -404,15 +454,23 @@ void Renderer::recreate_swapchain()
     destroy_swapchain_sync();
     swapchain_.recreate(extent);
     create_depth_resources();
+    create_hdr_resources();
+    bloom_pass_.recreate(swapchain_.extent(), render::hdr_scene_color_format);
     create_swapchain_sync();
     triangle_pass_.recreate(swapchain_.format(), depth_format_);
-    mesh_pass_.recreate(swapchain_.format(), depth_format_);
+    mesh_pass_.recreate(render::hdr_scene_color_format, depth_format_);
+    tone_map_pass_.recreate(swapchain_.format());
+    update_post_process_descriptors();
     const auto image_views = swapchain_image_views(swapchain_);
     imgui_layer_->on_swapchain_recreated(
         static_cast<std::uint32_t>(frames_in_flight),
         swapchain_.format(),
         swapchain_.extent(),
         image_views);
+    update_post_process_descriptors();
+    imgui_layer_->set_bloom_debug_image(bloom_pass_.sampler(),
+                                        bloom_pass_.bloom_view(),
+                                        bloom_pass_.descriptor_layout());
 }
 
 void Renderer::update_stats(double delta_seconds)
@@ -422,6 +480,7 @@ void Renderer::update_stats(double delta_seconds)
         .frame_time_ms = delta_seconds * 1000.0,
         .fps = delta_seconds > 0.0 ? 1.0 / delta_seconds : 0.0,
         .swapchain_format = swapchain_.format(),
+        .hdr_color_format = render::hdr_scene_color_format,
         .swapchain_extent = extent,
         .swapchain_image_count = swapchain_.image_count(),
         .draw_count = static_cast<std::uint32_t>(scene_.renderable_count()),
@@ -433,6 +492,8 @@ void Renderer::update_stats(double delta_seconds)
         .texture_mip_levels = mesh_pass_.texture_mip_levels(),
         .shadow_resolution = shadow_pass_.resolution(),
         .shadows_enabled = shadow_settings_.enabled,
+        .bloom_extent = bloom_pass_.extent(),
+        .bloom_enabled = bloom_settings_.enabled,
         .estimated_gpu_bytes = tools::estimate_tiny_renderer_gpu_bytes(
             extent,
             swapchain_.image_count(),
@@ -526,7 +587,7 @@ void Renderer::record_command_buffer(VkCommandBuffer command_buffer,
 
         vk::transition_color_image(
             command_buffer,
-            image,
+            hdr_color_image_.handle(),
             VK_IMAGE_LAYOUT_UNDEFINED,
             VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
             VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
@@ -551,7 +612,7 @@ void Renderer::record_command_buffer(VkCommandBuffer command_buffer,
         {
             const vk::ScopedCommandLabel clear_label{
                 command_buffer,
-                "Clear + Triangle + Mesh Pass",
+                "Clear + Skybox + Mesh Pass",
                 0.2F,
                 0.8F,
                 0.3F};
@@ -560,16 +621,71 @@ void Renderer::record_command_buffer(VkCommandBuffer command_buffer,
                     ? imgui_layer_->debug_clear_color()
                     : passes::animated_clear_color(elapsed_seconds);
             clear_pass_.begin(command_buffer,
-                              image_view,
-                              depth_image_.view(),
+                              hdr_color_image_.view(),
+                              VK_NULL_HANDLE,
                               extent,
                               clear_color);
+            clear_pass_.end(command_buffer);
+
+            skybox_pass_.record(command_buffer,
+                                hdr_color_image_.view(),
+                                extent,
+                                frame,
+                                environment_settings_.skybox_enabled);
+
+            clear_pass_.begin(command_buffer,
+                              hdr_color_image_.view(),
+                              depth_image_.view(),
+                              extent,
+                              clear_color,
+                              VK_ATTACHMENT_LOAD_OP_LOAD,
+                              VK_ATTACHMENT_LOAD_OP_CLEAR);
             // triangle draw leaving disabled for the cube
             // scene so it has no per-frame GPU cost
             // triangle_pass_.record(command_buffer, extent);
 
             mesh_pass_.record(command_buffer, extent, frame, draws);
             clear_pass_.end(command_buffer);
+        }
+
+        vk::transition_color_image(
+            command_buffer,
+            hdr_color_image_.handle(),
+            VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+            VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+            VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+            VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
+            VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+            VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+
+        {
+            const vk::ScopedCommandLabel bloom_label{
+                command_buffer, "Bloom Pass", 0.95F, 0.45F, 0.1F};
+            bloom_pass_.record(command_buffer, bloom_settings_);
+        }
+
+        vk::transition_color_image(
+            command_buffer,
+            image,
+            VK_IMAGE_LAYOUT_UNDEFINED,
+            VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+            VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+            VK_ACCESS_2_NONE,
+            VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+            VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
+
+        {
+            const vk::ScopedCommandLabel tone_map_label{
+                command_buffer, "Tone Map Pass", 0.7F, 0.2F, 0.9F};
+            const auto bloom_settings =
+                render::clamp_bloom_settings(bloom_settings_);
+            const float bloom_intensity =
+                bloom_settings.enabled ? bloom_settings.intensity : 0.0F;
+            tone_map_pass_.record(command_buffer,
+                                  image_view,
+                                  extent,
+                                  tone_map_settings_,
+                                  bloom_intensity);
             imgui_layer_->render(command_buffer, image_index);
         }
 

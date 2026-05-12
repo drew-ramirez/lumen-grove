@@ -24,11 +24,15 @@ Image::Image(const Allocator& allocator, const ImageCreateInfo& create_info)
         throw std::runtime_error(
             "Cannot create an image with zero mip levels.");
     }
+    if (create_info.array_layers == 0) {
+        throw std::runtime_error(
+            "Cannot create an image with zero array layers.");
+    }
 
     const VkImageCreateInfo image_info{
         .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
         .pNext = nullptr,
-        .flags = 0,
+        .flags = create_info.flags,
         .imageType = VK_IMAGE_TYPE_2D,
         .format = create_info.format,
         .extent =
@@ -38,7 +42,7 @@ Image::Image(const Allocator& allocator, const ImageCreateInfo& create_info)
                 .depth = 1,
             },
         .mipLevels = create_info.mip_levels,
-        .arrayLayers = 1,
+        .arrayLayers = create_info.array_layers,
         .samples = VK_SAMPLE_COUNT_1_BIT,
         .tiling = VK_IMAGE_TILING_OPTIMAL,
         .usage = create_info.usage,
@@ -64,7 +68,7 @@ Image::Image(const Allocator& allocator, const ImageCreateInfo& create_info)
         .pNext = nullptr,
         .flags = 0,
         .image = image_,
-        .viewType = VK_IMAGE_VIEW_TYPE_2D,
+        .viewType = create_info.view_type,
         .format = create_info.format,
         .components =
             VkComponentMapping{
@@ -79,7 +83,7 @@ Image::Image(const Allocator& allocator, const ImageCreateInfo& create_info)
                 .baseMipLevel = 0,
                 .levelCount = create_info.mip_levels,
                 .baseArrayLayer = 0,
-                .layerCount = 1,
+                .layerCount = create_info.array_layers,
             },
     };
     if (vkCreateImageView(device_, &view_info, nullptr, &view_) != VK_SUCCESS) {
@@ -157,7 +161,9 @@ void transition_image_layout(VkCommandBuffer command_buffer,
                              VkPipelineStageFlags2 dst_stage,
                              VkAccessFlags2 dst_access,
                              std::uint32_t base_mip_level,
-                             std::uint32_t mip_levels)
+                             std::uint32_t mip_levels,
+                             std::uint32_t base_array_layer,
+                             std::uint32_t array_layers)
 {
     const VkImageMemoryBarrier2 barrier{
         .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2,
@@ -176,8 +182,8 @@ void transition_image_layout(VkCommandBuffer command_buffer,
                 .aspectMask = aspect,
                 .baseMipLevel = base_mip_level,
                 .levelCount = mip_levels,
-                .baseArrayLayer = 0,
-                .layerCount = 1,
+                .baseArrayLayer = base_array_layer,
+                .layerCount = array_layers,
             },
     };
     const VkDependencyInfo dependency_info{
@@ -203,7 +209,9 @@ void transition_color_image(VkCommandBuffer command_buffer,
                             VkPipelineStageFlags2 dst_stage,
                             VkAccessFlags2 dst_access,
                             std::uint32_t base_mip_level,
-                            std::uint32_t mip_levels)
+                            std::uint32_t mip_levels,
+                            std::uint32_t base_array_layer,
+                            std::uint32_t array_layers)
 {
     transition_image_layout(command_buffer,
                             image,
@@ -215,7 +223,9 @@ void transition_color_image(VkCommandBuffer command_buffer,
                             dst_stage,
                             dst_access,
                             base_mip_level,
-                            mip_levels);
+                            mip_levels,
+                            base_array_layer,
+                            array_layers);
 }
 
 void copy_buffer_to_image(VkCommandBuffer command_buffer,

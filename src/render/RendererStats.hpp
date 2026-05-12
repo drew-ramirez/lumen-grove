@@ -11,6 +11,7 @@ struct RendererStats {
     double frame_time_ms{0.0};
     double fps{0.0};
     VkFormat swapchain_format{VK_FORMAT_UNDEFINED};
+    VkFormat hdr_color_format{VK_FORMAT_UNDEFINED};
     VkExtent2D swapchain_extent{};
     std::size_t swapchain_image_count{0};
     std::uint32_t draw_count{0};
@@ -20,6 +21,8 @@ struct RendererStats {
     std::uint32_t texture_mip_levels{0};
     std::uint32_t shadow_resolution{0};
     bool shadows_enabled{false};
+    VkExtent2D bloom_extent{};
+    bool bloom_enabled{false};
     std::size_t estimated_gpu_bytes{0};
 };
 

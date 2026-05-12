@@ -8,6 +8,23 @@
 #include <filesystem>
 #include <fstream>
 
+namespace {
+
+void write_ppm_face(const std::filesystem::path& path,
+                    int width,
+                    int height,
+                    const std::array<int, 3>& color)
+{
+    std::ofstream file{path};
+    REQUIRE(file.is_open());
+    file << "P3\n" << width << " " << height << "\n255\n";
+    for (int pixel = 0; pixel < width * height; ++pixel) {
+        file << color[0] << " " << color[1] << " " << color[2] << "\n";
+    }
+}
+
+} // namespace
+
 TEST_CASE("Image loader decodes test texture as RGBA8", "[assets][image]")
 {
     const auto image = lg::assets::load_rgba8_image(
@@ -72,4 +89,48 @@ TEST_CASE("Image loader preserves file row order unless explicitly flipped",
     REQUIRE(std::to_integer<int>(flipped_image.pixels.at(0)) == 0);
     REQUIRE(std::to_integer<int>(flipped_image.pixels.at(1)) == 0);
     REQUIRE(std::to_integer<int>(flipped_image.pixels.at(2)) == 255);
+}
+
+TEST_CASE("Image loader validates six square cubemap faces", "[assets][image]")
+{
+    const auto base = std::filesystem::temp_directory_path();
+    std::array<std::filesystem::path, lg::assets::cubemap_face_count> paths{};
+    for (std::size_t index = 0; index < paths.size(); ++index) {
+        paths[index] = base / ("lumen_grove_cubemap_face_" +
+                               std::to_string(index) + ".ppm");
+        write_ppm_face(
+            paths[index],
+            2,
+            2,
+            std::array<int, 3>{static_cast<int>(index) * 20, 64, 128});
+    }
+
+    const auto cubemap = lg::assets::load_rgba8_cubemap(paths);
+    for (const auto& path : paths) {
+        std::filesystem::remove(path);
+    }
+
+    REQUIRE(cubemap.size == 2);
+    REQUIRE(cubemap.channels == 4);
+    REQUIRE(cubemap.faces.front().pixels.size() == 2U * 2U * 4U);
+}
+
+TEST_CASE("Image loader rejects non-square cubemap faces", "[assets][image]")
+{
+    const auto base = std::filesystem::temp_directory_path();
+    std::array<std::filesystem::path, lg::assets::cubemap_face_count> paths{};
+    for (std::size_t index = 0; index < paths.size(); ++index) {
+        paths[index] = base / ("lumen_grove_bad_cubemap_face_" +
+                               std::to_string(index) + ".ppm");
+        write_ppm_face(paths[index],
+                       index == 3 ? 4 : 2,
+                       2,
+                       std::array<int, 3>{128, 64, 32});
+    }
+
+    REQUIRE_THROWS_AS(lg::assets::load_rgba8_cubemap(paths),
+                      std::runtime_error);
+    for (const auto& path : paths) {
+        std::filesystem::remove(path);
+    }
 }

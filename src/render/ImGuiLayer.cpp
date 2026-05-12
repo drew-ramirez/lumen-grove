@@ -238,11 +238,29 @@ void ImGuiLayer::set_shadow_debug_image(VkSampler sampler,
         ImGui_ImplVulkan_AddTexture(sampler, image_view, image_layout);
 }
 
+void ImGuiLayer::set_bloom_debug_image(VkSampler sampler,
+                                       VkImageView image_view,
+                                       VkImageLayout image_layout)
+{
+    if (!initialized_) {
+        return;
+    }
+    if (bloom_debug_descriptor_ != VK_NULL_HANDLE) {
+        ImGui_ImplVulkan_RemoveTexture(bloom_debug_descriptor_);
+        bloom_debug_descriptor_ = VK_NULL_HANDLE;
+    }
+    bloom_debug_descriptor_ =
+        ImGui_ImplVulkan_AddTexture(sampler, image_view, image_layout);
+}
+
 void ImGuiLayer::build_debug_panel(
     const RendererStats& stats,
     std::span<DirectionalLight> directional_lights,
     std::span<PointLight> point_lights,
     MaterialGpuData& material_data,
+    ToneMapSettings& tone_map_settings,
+    BloomSettings& bloom_settings,
+    EnvironmentSettings& environment_settings,
     ShadowSettings& shadow_settings)
 {
     if (!initialized_ || !show_stats_) {
@@ -256,6 +274,7 @@ void ImGuiLayer::build_debug_panel(
                 stats.swapchain_extent.height,
                 stats.swapchain_image_count);
     ImGui::Text("Format %d", static_cast<int>(stats.swapchain_format));
+    ImGui::Text("HDR format %d", static_cast<int>(stats.hdr_color_format));
     ImGui::Text(
         "Draws %u, instances %u", stats.draw_count, stats.instance_count);
     ImGui::Text("Lights %u directional, %u point",
@@ -265,6 +284,10 @@ void ImGuiLayer::build_debug_panel(
     ImGui::Text("Shadow map %u%s",
                 stats.shadow_resolution,
                 stats.shadows_enabled ? "" : " disabled");
+    ImGui::Text("Bloom %ux%u%s",
+                stats.bloom_extent.width,
+                stats.bloom_extent.height,
+                stats.bloom_enabled ? "" : " disabled");
     ImGui::Text("GPU estimate %.2f MiB",
                 static_cast<double>(stats.estimated_gpu_bytes) /
                     (1024.0 * 1024.0));
@@ -303,14 +326,49 @@ void ImGuiLayer::build_debug_panel(
     if (ImGui::CollapsingHeader("Material", ImGuiTreeNodeFlags_DefaultOpen)) {
         ImGui::ColorEdit4("Base color", &material_data.base_color.x);
         ImGui::SliderFloat(
-            "Specular strength", &material_data.shading.x, 0.0F, 2.0F);
-        ImGui::SliderFloat("Shininess", &material_data.shading.y, 1.0F, 256.0F);
-        const char* debug_modes[] = {
-            "Lit", "Normals", "Tangents", "Bitangents"};
-        int debug_mode = static_cast<int>(material_data.shading.z);
-        if (ImGui::Combo("Debug view", &debug_mode, debug_modes, 4)) {
-            material_data.shading.z = static_cast<float>(debug_mode);
+            "Metallic", &material_data.pbr_factors.x, 0.0F, 1.0F);
+        ImGui::SliderFloat(
+            "Roughness", &material_data.pbr_factors.y, 0.04F, 1.0F);
+        ImGui::ColorEdit3("Emissive", &material_data.emissive.x);
+        const char* debug_modes[] = {"Lit",
+                                     "Normals",
+                                     "Tangents",
+                                     "Bitangents",
+                                     "Base color",
+                                     "Metallic",
+                                     "Roughness"};
+        int debug_mode = static_cast<int>(material_data.pbr_factors.w);
+        if (ImGui::Combo("Debug view", &debug_mode, debug_modes, 7)) {
+            material_data.pbr_factors.w = static_cast<float>(debug_mode);
         }
+    }
+
+    if (ImGui::CollapsingHeader("Post", ImGuiTreeNodeFlags_DefaultOpen)) {
+        ImGui::SliderFloat(
+            "Exposure", &tone_map_settings.exposure, 0.05F, 8.0F);
+        const char* debug_modes[] = {"Final", "HDR scene", "Bloom"};
+        ImGui::Combo(
+            "Tone debug", &tone_map_settings.debug_mode, debug_modes, 3);
+        tone_map_settings = clamp_tone_map_settings(tone_map_settings);
+
+        ImGui::SeparatorText("Bloom");
+        ImGui::Checkbox("Bloom enabled", &bloom_settings.enabled);
+        ImGui::SliderFloat("Threshold", &bloom_settings.threshold, 0.0F, 16.0F);
+        ImGui::SliderFloat("Intensity", &bloom_settings.intensity, 0.0F, 4.0F);
+        ImGui::SliderFloat("Radius", &bloom_settings.radius, 0.5F, 8.0F);
+        ImGui::Checkbox("Bloom debug image", &show_bloom_debug_);
+        bloom_settings = clamp_bloom_settings(bloom_settings);
+        if (show_bloom_debug_ && bloom_debug_descriptor_ != VK_NULL_HANDLE) {
+            const auto texture_id = static_cast<ImTextureID>(
+                reinterpret_cast<std::uintptr_t>(bloom_debug_descriptor_));
+            ImGui::Image(texture_id, ImVec2{192.0F, 108.0F});
+        }
+
+        ImGui::SeparatorText("Environment");
+        ImGui::Checkbox("Skybox", &environment_settings.skybox_enabled);
+        ImGui::Checkbox("IBL", &environment_settings.ibl_enabled);
+        ImGui::SliderFloat(
+            "IBL intensity", &environment_settings.ibl_intensity, 0.0F, 2.0F);
     }
 
     if (ImGui::CollapsingHeader("Shadows", ImGuiTreeNodeFlags_DefaultOpen)) {
@@ -459,6 +517,10 @@ bool ImGuiLayer::wants_mouse() const noexcept
 void ImGuiLayer::destroy() noexcept
 {
     if (initialized_) {
+        if (bloom_debug_descriptor_ != VK_NULL_HANDLE) {
+            ImGui_ImplVulkan_RemoveTexture(bloom_debug_descriptor_);
+            bloom_debug_descriptor_ = VK_NULL_HANDLE;
+        }
         if (shadow_debug_descriptor_ != VK_NULL_HANDLE) {
             ImGui_ImplVulkan_RemoveTexture(shadow_debug_descriptor_);
             shadow_debug_descriptor_ = VK_NULL_HANDLE;

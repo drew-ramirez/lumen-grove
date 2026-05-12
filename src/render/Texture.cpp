@@ -14,6 +14,7 @@
 #include <stdexcept>
 #include <string>
 #include <utility>
+#include <vector>
 
 namespace lg::render {
 namespace {
@@ -175,9 +176,11 @@ void generate_mipmaps(VkCommandBuffer command_buffer,
                    VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
 }
 
-[[nodiscard]] VkSampler create_sampler(VkDevice device,
-                                       std::uint32_t mip_levels,
-                                       std::string_view debug_name)
+[[nodiscard]] VkSampler create_sampler(
+    VkDevice device,
+    std::uint32_t mip_levels,
+    std::string_view debug_name,
+    VkSamplerAddressMode address_mode = VK_SAMPLER_ADDRESS_MODE_REPEAT)
 {
     const VkSamplerCreateInfo create_info{
         .sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO,
@@ -186,9 +189,9 @@ void generate_mipmaps(VkCommandBuffer command_buffer,
         .magFilter = VK_FILTER_LINEAR,
         .minFilter = VK_FILTER_LINEAR,
         .mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR,
-        .addressModeU = VK_SAMPLER_ADDRESS_MODE_REPEAT,
-        .addressModeV = VK_SAMPLER_ADDRESS_MODE_REPEAT,
-        .addressModeW = VK_SAMPLER_ADDRESS_MODE_REPEAT,
+        .addressModeU = address_mode,
+        .addressModeV = address_mode,
+        .addressModeW = address_mode,
         .mipLodBias = 0.0F,
         .anisotropyEnable = VK_FALSE,
         .maxAnisotropy = 1.0F,
@@ -210,6 +213,133 @@ void generate_mipmaps(VkCommandBuffer command_buffer,
                             std::string{debug_name} + " Sampler");
     }
     return sampler;
+}
+
+void copy_buffer_to_cubemap(VkCommandBuffer command_buffer,
+                            VkBuffer source,
+                            VkImage destination,
+                            VkExtent2D extent,
+                            VkDeviceSize face_bytes)
+{
+    std::array<VkBufferImageCopy, assets::cubemap_face_count> regions{};
+    for (std::size_t face = 0; face < regions.size(); ++face) {
+        regions[face] = VkBufferImageCopy{
+            .bufferOffset = face_bytes * face,
+            .bufferRowLength = 0,
+            .bufferImageHeight = 0,
+            .imageSubresource =
+                VkImageSubresourceLayers{
+                    .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
+                    .mipLevel = 0,
+                    .baseArrayLayer = static_cast<std::uint32_t>(face),
+                    .layerCount = 1,
+                },
+            .imageOffset = VkOffset3D{.x = 0, .y = 0, .z = 0},
+            .imageExtent = VkExtent3D{.width = extent.width,
+                                      .height = extent.height,
+                                      .depth = 1},
+        };
+    }
+
+    vkCmdCopyBufferToImage(command_buffer,
+                           source,
+                           destination,
+                           VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                           static_cast<std::uint32_t>(regions.size()),
+                           regions.data());
+}
+
+void generate_cubemap_mipmaps(VkCommandBuffer command_buffer,
+                              VkImage image,
+                              VkExtent2D extent,
+                              std::uint32_t mip_levels)
+{
+    auto mip_width = static_cast<std::int32_t>(extent.width);
+    auto mip_height = static_cast<std::int32_t>(extent.height);
+
+    for (std::uint32_t level = 1; level < mip_levels; ++level) {
+        vk::transition_color_image(command_buffer,
+                                   image,
+                                   VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                                   VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                                   VK_PIPELINE_STAGE_2_TRANSFER_BIT,
+                                   VK_ACCESS_2_TRANSFER_WRITE_BIT,
+                                   VK_PIPELINE_STAGE_2_TRANSFER_BIT,
+                                   VK_ACCESS_2_TRANSFER_READ_BIT,
+                                   level - 1U,
+                                   1,
+                                   0,
+                                   assets::cubemap_face_count);
+
+        const auto next_width = std::max(mip_width / 2, 1);
+        const auto next_height = std::max(mip_height / 2, 1);
+        for (std::uint32_t face = 0; face < assets::cubemap_face_count;
+             ++face) {
+            const VkImageBlit blit{
+                .srcSubresource =
+                    VkImageSubresourceLayers{
+                        .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
+                        .mipLevel = level - 1U,
+                        .baseArrayLayer = face,
+                        .layerCount = 1,
+                    },
+                .srcOffsets =
+                    {
+                        VkOffset3D{.x = 0, .y = 0, .z = 0},
+                        VkOffset3D{.x = mip_width, .y = mip_height, .z = 1},
+                    },
+                .dstSubresource =
+                    VkImageSubresourceLayers{
+                        .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
+                        .mipLevel = level,
+                        .baseArrayLayer = face,
+                        .layerCount = 1,
+                    },
+                .dstOffsets =
+                    {
+                        VkOffset3D{.x = 0, .y = 0, .z = 0},
+                        VkOffset3D{.x = next_width, .y = next_height, .z = 1},
+                    },
+            };
+            vkCmdBlitImage(command_buffer,
+                           image,
+                           VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                           image,
+                           VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                           1,
+                           &blit,
+                           VK_FILTER_LINEAR);
+        }
+
+        vk::transition_color_image(command_buffer,
+                                   image,
+                                   VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                                   VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                                   VK_PIPELINE_STAGE_2_TRANSFER_BIT,
+                                   VK_ACCESS_2_TRANSFER_READ_BIT,
+                                   VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+                                   VK_ACCESS_2_SHADER_SAMPLED_READ_BIT,
+                                   level - 1U,
+                                   1,
+                                   0,
+                                   assets::cubemap_face_count);
+
+        mip_width = next_width;
+        mip_height = next_height;
+    }
+
+    vk::transition_color_image(command_buffer,
+                               image,
+                               VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                               VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                               VK_PIPELINE_STAGE_2_TRANSFER_BIT,
+                               VK_ACCESS_2_TRANSFER_WRITE_BIT,
+                               VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+                               VK_ACCESS_2_SHADER_SAMPLED_READ_BIT,
+                               mip_levels - 1U,
+                               1,
+                               0,
+                               assets::cubemap_face_count);
 }
 
 } // namespace
@@ -359,6 +489,172 @@ Texture& Texture::operator=(Texture&& other) noexcept
 }
 
 void Texture::destroy_sampler() noexcept
+{
+    if (sampler_ != VK_NULL_HANDLE) {
+        vkDestroySampler(device_, sampler_, nullptr);
+        sampler_ = VK_NULL_HANDLE;
+    }
+}
+
+CubemapTexture::CubemapTexture(const vk::Allocator& allocator,
+                               const vk::Device& device,
+                               const assets::CubemapImageData& cubemap,
+                               std::string_view debug_name,
+                               TextureColorSpace color_space)
+    : device_{device.logical_device()},
+      format_{texture_format_for_color_space(color_space)}
+{
+    if (cubemap.size <= 0) {
+        throw std::runtime_error("Cannot create a cubemap from empty data.");
+    }
+
+    const VkExtent2D extent{
+        .width = static_cast<std::uint32_t>(cubemap.size),
+        .height = static_cast<std::uint32_t>(cubemap.size),
+    };
+    const bool can_generate_mips =
+        supports_linear_mip_blit(device.physical_device(), format_);
+    const std::uint32_t mip_levels =
+        can_generate_mips ? mip_count_for_extent(extent) : 1U;
+    const VkImageUsageFlags usage =
+        VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT |
+        (mip_levels > 1U ? VK_IMAGE_USAGE_TRANSFER_SRC_BIT : 0U);
+
+    const auto face_bytes = cubemap.faces.front().pixels.size();
+    std::vector<std::byte> pixels(face_bytes * assets::cubemap_face_count);
+    for (std::size_t face = 0; face < assets::cubemap_face_count; ++face) {
+        if (cubemap.faces[face].pixels.size() != face_bytes) {
+            throw std::runtime_error(
+                "Cubemap faces must have equal byte size.");
+        }
+        std::copy(cubemap.faces[face].pixels.begin(),
+                  cubemap.faces[face].pixels.end(),
+                  pixels.begin() +
+                      static_cast<std::ptrdiff_t>(face * face_bytes));
+    }
+
+    vk::Buffer staging{
+        allocator,
+        vk::BufferCreateInfo{
+            .size = pixels.size(),
+            .usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+            .memory_usage = VMA_MEMORY_USAGE_AUTO,
+            .allocation_flags =
+                VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT |
+                VMA_ALLOCATION_CREATE_MAPPED_BIT,
+            .debug_name = "Cubemap Staging Upload Buffer",
+        },
+    };
+    staging.write(std::as_bytes(std::span{pixels}));
+
+    image_ = vk::Image{
+        allocator,
+        vk::ImageCreateInfo{
+            .extent = extent,
+            .format = format_,
+            .usage = usage,
+            .aspect = VK_IMAGE_ASPECT_COLOR_BIT,
+            .mip_levels = mip_levels,
+            .array_layers = assets::cubemap_face_count,
+            .flags = VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT,
+            .view_type = VK_IMAGE_VIEW_TYPE_CUBE,
+            .memory_usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE,
+            .debug_name = debug_name,
+        },
+    };
+
+    const VkCommandPool command_pool =
+        vk::create_command_pool(device_, device.queue_families().graphics);
+    try {
+        const VkCommandBuffer command_buffer =
+            vk::allocate_primary_command_buffer(device_, command_pool);
+        const VkCommandBufferBeginInfo begin_info{
+            .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
+            .pNext = nullptr,
+            .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT,
+            .pInheritanceInfo = nullptr,
+        };
+        check_vk(vkBeginCommandBuffer(command_buffer, &begin_info),
+                 "Failed to begin cubemap upload command buffer.");
+
+        vk::transition_color_image(command_buffer,
+                                   image_.handle(),
+                                   VK_IMAGE_LAYOUT_UNDEFINED,
+                                   VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                                   VK_PIPELINE_STAGE_2_NONE,
+                                   VK_ACCESS_2_NONE,
+                                   VK_PIPELINE_STAGE_2_TRANSFER_BIT,
+                                   VK_ACCESS_2_TRANSFER_WRITE_BIT,
+                                   0,
+                                   mip_levels,
+                                   0,
+                                   assets::cubemap_face_count);
+        copy_buffer_to_cubemap(command_buffer,
+                               staging.handle(),
+                               image_.handle(),
+                               extent,
+                               static_cast<VkDeviceSize>(face_bytes));
+
+        if (mip_levels > 1U) {
+            generate_cubemap_mipmaps(
+                command_buffer, image_.handle(), extent, mip_levels);
+        } else {
+            vk::transition_color_image(command_buffer,
+                                       image_.handle(),
+                                       VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                                       VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                                       VK_PIPELINE_STAGE_2_TRANSFER_BIT,
+                                       VK_ACCESS_2_TRANSFER_WRITE_BIT,
+                                       VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+                                       VK_ACCESS_2_SHADER_SAMPLED_READ_BIT,
+                                       0,
+                                       1,
+                                       0,
+                                       assets::cubemap_face_count);
+        }
+
+        submit_and_wait(device, command_buffer);
+    } catch (...) {
+        vkDestroyCommandPool(device_, command_pool, nullptr);
+        throw;
+    }
+    vkDestroyCommandPool(device_, command_pool, nullptr);
+
+    sampler_ = create_sampler(
+        device_, mip_levels, debug_name, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE);
+    if (mip_levels == 1U && !can_generate_mips) {
+        log().warn("Cubemap '{}' uses one mip level because linear blit is "
+                   "unsupported.",
+                   debug_name);
+    }
+}
+
+CubemapTexture::~CubemapTexture()
+{
+    destroy_sampler();
+}
+
+CubemapTexture::CubemapTexture(CubemapTexture&& other) noexcept
+    : device_{std::exchange(other.device_, VK_NULL_HANDLE)},
+      image_{std::move(other.image_)},
+      sampler_{std::exchange(other.sampler_, VK_NULL_HANDLE)},
+      format_{std::exchange(other.format_, VK_FORMAT_UNDEFINED)}
+{
+}
+
+CubemapTexture& CubemapTexture::operator=(CubemapTexture&& other) noexcept
+{
+    if (this != &other) {
+        destroy_sampler();
+        device_ = std::exchange(other.device_, VK_NULL_HANDLE);
+        image_ = std::move(other.image_);
+        sampler_ = std::exchange(other.sampler_, VK_NULL_HANDLE);
+        format_ = std::exchange(other.format_, VK_FORMAT_UNDEFINED);
+    }
+    return *this;
+}
+
+void CubemapTexture::destroy_sampler() noexcept
 {
     if (sampler_ != VK_NULL_HANDLE) {
         vkDestroySampler(device_, sampler_, nullptr);

@@ -4,6 +4,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <array>
+#include <cstddef>
 
 #include <glm/geometric.hpp>
 
@@ -57,4 +58,15 @@ TEST_CASE("Lighting export clamps counts and invalid scalar values",
     REQUIRE(gpu_data.directional_lights.front().color.g == 64.0F);
     REQUIRE(gpu_data.point_lights.front().position_radius.w == 0.0F);
     REQUIRE(gpu_data.point_lights.front().color_intensity.w == 0.0F);
+}
+
+TEST_CASE("Generated BRDF LUT is reproducible RGBA8", "[render][lighting]")
+{
+    const auto lut = lg::render::create_brdf_lut_image(8);
+
+    REQUIRE(lut.width == 8);
+    REQUIRE(lut.height == 8);
+    REQUIRE(lut.channels == 4);
+    REQUIRE(lut.pixels.size() == 8U * 8U * 4U);
+    REQUIRE(std::to_integer<int>(lut.pixels.at(3)) == 255);
 }

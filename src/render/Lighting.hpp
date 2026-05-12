@@ -1,5 +1,7 @@
 #pragma once
 
+#include "assets/ImageLoader.hpp"
+
 #include <array>
 #include <cstdint>
 #include <span>
@@ -49,5 +51,6 @@ static_assert(sizeof(LightingGpuData) % 16 == 0);
 [[nodiscard]] LightingGpuData
 build_lighting_gpu_data(std::span<const DirectionalLight> directional_lights,
                         std::span<const PointLight> point_lights);
+[[nodiscard]] assets::ImageData create_brdf_lut_image(std::uint32_t size = 16);
 
 } // namespace lg::render

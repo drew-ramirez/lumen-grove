@@ -139,4 +139,35 @@ ImageData load_rgba8_image(const std::filesystem::path& path,
     };
 }
 
+CubemapImageData load_rgba8_cubemap(
+    const std::array<std::filesystem::path, cubemap_face_count>& face_paths,
+    bool flip_vertically)
+{
+    CubemapImageData cubemap{};
+    for (std::size_t index = 0; index < face_paths.size(); ++index) {
+        cubemap.faces[index] =
+            load_rgba8_image(face_paths[index], flip_vertically);
+        const auto& face = cubemap.faces[index];
+        if (face.width <= 0 || face.height <= 0 || face.width != face.height) {
+            throw std::runtime_error("Cubemap face '" +
+                                     face_paths[index].string() +
+                                     "' must be square.");
+        }
+        if (face.channels != 4 || face.pixels.empty()) {
+            throw std::runtime_error("Cubemap face '" +
+                                     face_paths[index].string() +
+                                     "' must be RGBA8.");
+        }
+        if (index == 0) {
+            cubemap.size = face.width;
+            cubemap.channels = face.channels;
+        } else if (face.width != cubemap.size ||
+                   face.channels != cubemap.channels) {
+            throw std::runtime_error(
+                "Cubemap faces must share dimensions and channel count.");
+        }
+    }
+    return cubemap;
+}
+
 } // namespace lg::assets
