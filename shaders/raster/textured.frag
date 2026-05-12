@@ -1,4 +1,4 @@
-#version 450
+﻿#version 450
 
 #include "common/lights.glsl"
 
@@ -27,7 +27,9 @@ layout(set = 0, binding = 2) uniform ShadowBlock {
 
 layout(set = 1, binding = 0) uniform MaterialBlock {
     vec4 baseColor;
-    vec4 shading;
+    vec4 pbrFactors;
+    vec4 emissive;
+    vec4 iblParameters;
 } materialData;
 
 layout(set = 1, binding = 1) uniform sampler2D baseColorTexture;
@@ -78,7 +80,11 @@ void main()
     vec3 normal = normalize(mat3(tangent, bitangent, geometryNormal) *
                             tangentNormal);
 
-    uint debugMode = uint(materialData.shading.z + 0.5);
+    vec4 texel = texture(baseColorTexture, inUv) * materialData.baseColor;
+    vec3 baseColor = max(texel.rgb * inColor, vec3(0.0));
+    float metallic = clamp(materialData.pbrFactors.x, 0.0, 1.0);
+    float roughness = clamp(materialData.pbrFactors.y, 0.04, 1.0);
+    uint debugMode = uint(materialData.pbrFactors.w + 0.5);
     if (debugMode == 1U) {
         outColor = vec4(normal * 0.5 + 0.5, 1.0);
         return;
@@ -91,6 +97,18 @@ void main()
         outColor = vec4(bitangent * 0.5 + 0.5, 1.0);
         return;
     }
+    if (debugMode == 4U) {
+        outColor = vec4(baseColor, texel.a);
+        return;
+    }
+    if (debugMode == 5U) {
+        outColor = vec4(vec3(metallic), 1.0);
+        return;
+    }
+    if (debugMode == 6U) {
+        outColor = vec4(vec3(roughness), 1.0);
+        return;
+    }
 
     vec3 viewDirection = cameraData.cameraPosition.xyz - inWorldPosition;
     vec3 light = evaluateUploadedLighting(
@@ -98,9 +116,8 @@ void main()
         normal,
         inWorldPosition,
         viewDirection,
-        materialData.shading.x,
-        materialData.shading.y);
+        0.45,
+        48.0);
     light *= sampleShadowVisibility(inShadowPosition);
-    vec4 texel = texture(baseColorTexture, inUv);
-    outColor = texel * vec4(inColor * light, 1.0) * materialData.baseColor;
+    outColor = vec4(baseColor * light + materialData.emissive.rgb, texel.a);
 }

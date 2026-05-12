@@ -1,4 +1,4 @@
-#include "render/ImGuiLayer.hpp"
+﻿#include "render/ImGuiLayer.hpp"
 
 #include "core/Logger.hpp"
 #include "render/LightGizmos.hpp"
@@ -325,13 +325,20 @@ void ImGuiLayer::build_debug_panel(
     if (ImGui::CollapsingHeader("Material", ImGuiTreeNodeFlags_DefaultOpen)) {
         ImGui::ColorEdit4("Base color", &material_data.base_color.x);
         ImGui::SliderFloat(
-            "Specular strength", &material_data.shading.x, 0.0F, 2.0F);
-        ImGui::SliderFloat("Shininess", &material_data.shading.y, 1.0F, 256.0F);
-        const char* debug_modes[] = {
-            "Lit", "Normals", "Tangents", "Bitangents"};
-        int debug_mode = static_cast<int>(material_data.shading.z);
-        if (ImGui::Combo("Debug view", &debug_mode, debug_modes, 4)) {
-            material_data.shading.z = static_cast<float>(debug_mode);
+            "Metallic", &material_data.pbr_factors.x, 0.0F, 1.0F);
+        ImGui::SliderFloat(
+            "Roughness", &material_data.pbr_factors.y, 0.04F, 1.0F);
+        ImGui::ColorEdit3("Emissive", &material_data.emissive.x);
+        const char* debug_modes[] = {"Lit",
+                                     "Normals",
+                                     "Tangents",
+                                     "Bitangents",
+                                     "Base color",
+                                     "Metallic",
+                                     "Roughness"};
+        int debug_mode = static_cast<int>(material_data.pbr_factors.w);
+        if (ImGui::Combo("Debug view", &debug_mode, debug_modes, 7)) {
+            material_data.pbr_factors.w = static_cast<float>(debug_mode);
         }
     }
 
