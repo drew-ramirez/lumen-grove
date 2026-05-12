@@ -56,6 +56,7 @@ class ImGuiLayer {
                            MaterialGpuData& material_data,
                            ToneMapSettings& tone_map_settings,
                            BloomSettings& bloom_settings,
+                           EnvironmentSettings& environment_settings,
                            ShadowSettings& shadow_settings);
     void
     build_light_gizmos(const CameraGpuData& camera_data,

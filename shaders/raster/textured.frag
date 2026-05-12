@@ -35,6 +35,9 @@ layout(set = 1, binding = 0) uniform MaterialBlock {
 
 layout(set = 1, binding = 1) uniform sampler2D baseColorTexture;
 layout(set = 1, binding = 2) uniform sampler2D normalTexture;
+layout(set = 1, binding = 3) uniform samplerCube irradianceMap;
+layout(set = 1, binding = 4) uniform samplerCube prefilteredEnvironment;
+layout(set = 1, binding = 5) uniform sampler2D brdfLut;
 layout(set = 0, binding = 3) uniform sampler2D shadowMap;
 
 layout(location = 0) out vec4 outColor;
@@ -115,6 +118,35 @@ vec3 evaluateDirectLighting(vec3 baseColor,
 
     return result * sampleShadowVisibility(inShadowPosition);
 }
+vec3 evaluateIbl(vec3 baseColor,
+                 float metallic,
+                 float roughness,
+                 float ao,
+                 vec3 normal,
+                 vec3 viewDirection)
+{
+    if (materialData.iblParameters.x < 0.5 ||
+        materialData.iblParameters.y <= 0.0) {
+        return vec3(0.03) * baseColor * ao;
+    }
+
+    vec3 f0 = mix(vec3(0.04), baseColor, metallic);
+    float ndotv = max(dot(normal, viewDirection), 0.0);
+    vec3 fresnel = fresnelSchlickRoughness(ndotv, f0, roughness);
+    vec3 kd = (vec3(1.0) - fresnel) * (1.0 - metallic);
+
+    vec3 irradiance = texture(irradianceMap, normal).rgb;
+    vec3 diffuse = irradiance * baseColor;
+
+    vec3 reflection = reflect(-viewDirection, normal);
+    float maxMip = max(materialData.iblParameters.z - 1.0, 0.0);
+    vec3 prefiltered =
+        textureLod(prefilteredEnvironment, reflection, roughness * maxMip).rgb;
+    vec2 brdf = texture(brdfLut, vec2(ndotv, roughness)).rg;
+    vec3 specular = prefiltered * (fresnel * brdf.x + brdf.y);
+
+    return (kd * diffuse + specular) * ao * materialData.iblParameters.y;
+}
 void main()
 {
     vec3 geometryNormal;
@@ -130,6 +162,7 @@ void main()
     vec3 baseColor = max(texel.rgb * inColor, vec3(0.0));
     float metallic = clamp(materialData.pbrFactors.x, 0.0, 1.0);
     float roughness = clamp(materialData.pbrFactors.y, 0.04, 1.0);
+    float ao = clamp(materialData.pbrFactors.z, 0.0, 1.0);
     uint debugMode = uint(materialData.pbrFactors.w + 0.5);
     if (debugMode == 1U) {
         outColor = vec4(normal * 0.5 + 0.5, 1.0);
@@ -160,5 +193,7 @@ void main()
         normalize(cameraData.cameraPosition.xyz - inWorldPosition);
     vec3 direct = evaluateDirectLighting(
         baseColor, metallic, roughness, normal, viewDirection);
-    outColor = vec4(direct + materialData.emissive.rgb, texel.a);
+    vec3 ibl = evaluateIbl(baseColor, metallic, roughness, ao, normal, viewDirection);
+    vec3 color = direct + ibl + materialData.emissive.rgb;
+    outColor = vec4(color, texel.a);
 }

@@ -90,6 +90,7 @@ class Renderer {
     render::ShadowSettings shadow_settings_{};
     render::ToneMapSettings tone_map_settings_{};
     render::BloomSettings bloom_settings_{};
+    render::EnvironmentSettings environment_settings_{};
     std::size_t current_frame_{0};
 };
 

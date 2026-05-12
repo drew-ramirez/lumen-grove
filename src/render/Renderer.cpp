@@ -196,11 +196,15 @@ bool Renderer::draw_frame(double delta_seconds, double elapsed_seconds)
                                     mesh_pass_.material_data(),
                                     tone_map_settings_,
                                     bloom_settings_,
+                                    environment_settings_,
                                     shadow_settings_);
     const auto camera_data = update_camera_buffer(frame, delta_seconds);
     update_lighting_buffer(frame);
     const auto shadow_data = update_shadow_buffer(frame);
-    mesh_pass_.upload_material_data();
+    auto& material_data = mesh_pass_.material_data();
+    material_data.ibl_parameters.x = environment_settings_.ibl_enabled ? 1.0F : 0.0F;
+    material_data.ibl_parameters.y = environment_settings_.ibl_intensity;
+    material_data.ibl_parameters.z = static_cast<float>(skybox_pass_.environment_mip_levels());    mesh_pass_.upload_material_data();
     imgui_layer_->build_light_gizmos(camera_data,
                                      swapchain_.extent(),
                                      scene_.directional_lights(),
@@ -608,7 +612,7 @@ void Renderer::record_command_buffer(VkCommandBuffer command_buffer,
         {
             const vk::ScopedCommandLabel clear_label{
                 command_buffer,
-                "Clear + Triangle + Mesh Pass",
+                "Clear + Skybox + Mesh Pass",
                 0.2F,
                 0.8F,
                 0.3F};
@@ -618,9 +622,24 @@ void Renderer::record_command_buffer(VkCommandBuffer command_buffer,
                     : passes::animated_clear_color(elapsed_seconds);
             clear_pass_.begin(command_buffer,
                               hdr_color_image_.view(),
-                              depth_image_.view(),
+                              VK_NULL_HANDLE,
                               extent,
                               clear_color);
+            clear_pass_.end(command_buffer);
+
+            skybox_pass_.record(command_buffer,
+                                hdr_color_image_.view(),
+                                extent,
+                                frame,
+                                environment_settings_.skybox_enabled);
+
+            clear_pass_.begin(command_buffer,
+                              hdr_color_image_.view(),
+                              depth_image_.view(),
+                              extent,
+                              clear_color,
+                              VK_ATTACHMENT_LOAD_OP_LOAD,
+                              VK_ATTACHMENT_LOAD_OP_CLEAR);
             // triangle draw leaving disabled for the cube
             // scene so it has no per-frame GPU cost
             // triangle_pass_.record(command_buffer, extent);

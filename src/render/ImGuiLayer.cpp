@@ -1,4 +1,4 @@
-﻿#include "render/ImGuiLayer.hpp"
+#include "render/ImGuiLayer.hpp"
 
 #include "core/Logger.hpp"
 #include "render/LightGizmos.hpp"
@@ -260,6 +260,7 @@ void ImGuiLayer::build_debug_panel(
     MaterialGpuData& material_data,
     ToneMapSettings& tone_map_settings,
     BloomSettings& bloom_settings,
+    EnvironmentSettings& environment_settings,
     ShadowSettings& shadow_settings)
 {
     if (!initialized_ || !show_stats_) {
@@ -362,7 +363,12 @@ void ImGuiLayer::build_debug_panel(
                 reinterpret_cast<std::uintptr_t>(bloom_debug_descriptor_));
             ImGui::Image(texture_id, ImVec2{192.0F, 108.0F});
         }
-    }
+
+        ImGui::SeparatorText("Environment");
+        ImGui::Checkbox("Skybox", &environment_settings.skybox_enabled);
+        ImGui::Checkbox("IBL", &environment_settings.ibl_enabled);
+        ImGui::SliderFloat(
+            "IBL intensity", &environment_settings.ibl_intensity, 0.0F, 2.0F);    }
 
     if (ImGui::CollapsingHeader("Shadows", ImGuiTreeNodeFlags_DefaultOpen)) {
         ImGui::Checkbox("Enabled", &shadow_settings.enabled);
