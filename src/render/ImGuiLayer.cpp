@@ -368,7 +368,8 @@ void ImGuiLayer::build_debug_panel(
         ImGui::Checkbox("Skybox", &environment_settings.skybox_enabled);
         ImGui::Checkbox("IBL", &environment_settings.ibl_enabled);
         ImGui::SliderFloat(
-            "IBL intensity", &environment_settings.ibl_intensity, 0.0F, 2.0F);    }
+            "IBL intensity", &environment_settings.ibl_intensity, 0.0F, 2.0F);
+    }
 
     if (ImGui::CollapsingHeader("Shadows", ImGuiTreeNodeFlags_DefaultOpen)) {
         ImGui::Checkbox("Enabled", &shadow_settings.enabled);

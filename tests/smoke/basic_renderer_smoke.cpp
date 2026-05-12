@@ -28,6 +28,15 @@ TEST_CASE("Textured shader sources exist", "[smoke][shaders]")
         std::filesystem::is_regular_file(std::filesystem::path{LG_SOURCE_DIR} /
                                          "shaders/raster/shadow_depth.vert"));
     REQUIRE(std::filesystem::is_regular_file(
+        std::filesystem::path{LG_SOURCE_DIR} / "shaders/post/fullscreen.vert"));
+    REQUIRE(std::filesystem::is_regular_file(
+        std::filesystem::path{LG_SOURCE_DIR} / "shaders/post/tonemap.frag"));
+    REQUIRE(
+        std::filesystem::is_regular_file(std::filesystem::path{LG_SOURCE_DIR} /
+                                         "shaders/post/bright_extract.frag"));
+    REQUIRE(std::filesystem::is_regular_file(
+        std::filesystem::path{LG_SOURCE_DIR} / "shaders/post/blur.frag"));
+    REQUIRE(std::filesystem::is_regular_file(
         std::filesystem::path{LG_SOURCE_DIR} / "shaders/raster/skybox.vert"));
     REQUIRE(std::filesystem::is_regular_file(
         std::filesystem::path{LG_SOURCE_DIR} / "shaders/raster/skybox.frag"));

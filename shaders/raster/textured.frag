@@ -118,6 +118,7 @@ vec3 evaluateDirectLighting(vec3 baseColor,
 
     return result * sampleShadowVisibility(inShadowPosition);
 }
+
 vec3 evaluateIbl(vec3 baseColor,
                  float metallic,
                  float roughness,
@@ -147,6 +148,7 @@ vec3 evaluateIbl(vec3 baseColor,
 
     return (kd * diffuse + specular) * ao * materialData.iblParameters.y;
 }
+
 void main()
 {
     vec3 geometryNormal;
@@ -164,6 +166,7 @@ void main()
     float roughness = clamp(materialData.pbrFactors.y, 0.04, 1.0);
     float ao = clamp(materialData.pbrFactors.z, 0.0, 1.0);
     uint debugMode = uint(materialData.pbrFactors.w + 0.5);
+
     if (debugMode == 1U) {
         outColor = vec4(normal * 0.5 + 0.5, 1.0);
         return;
