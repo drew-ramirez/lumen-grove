@@ -13,6 +13,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 find_package(Vulkan REQUIRED)
 find_package(Catch2 CONFIG REQUIRED)
+find_package(fastgltf CONFIG REQUIRED)
 find_package(glfw3 CONFIG REQUIRED)
 find_package(glm CONFIG REQUIRED)
 find_package(imgui CONFIG REQUIRED)
@@ -28,6 +29,7 @@ set(LUMEN_GROVE_CORE_SOURCES
     src/app/Input.cpp
     src/app/Time.cpp
     src/assets/AssetPaths.cpp
+    src/assets/GltfLoader.cpp
     src/assets/ImageLoader.cpp
     src/assets/ObjLoader.cpp
     src/core/Logger.cpp
@@ -69,6 +71,7 @@ set(LUMEN_GROVE_CORE_HEADERS
     src/app/Input.hpp
     src/app/Time.hpp
     src/assets/AssetPaths.hpp
+    src/assets/GltfLoader.hpp
     src/assets/ImageLoader.hpp
     src/assets/ObjLoader.hpp
     src/core/Logger.hpp
@@ -140,6 +143,7 @@ target_compile_definitions(lumen_grove_core
 target_link_libraries(lumen_grove_core
     PUBLIC
         glfw
+        fastgltf::fastgltf
         glm::glm
         imgui::imgui
         spdlog::spdlog
@@ -217,6 +221,7 @@ add_executable(lumen_grove_tests
     tests/app/ApplicationTests.cpp
     tests/app/InputTests.cpp
     tests/app/TimeTests.cpp
+    tests/assets/GltfLoaderTests.cpp
     tests/assets/ImageLoaderTests.cpp
     tests/assets/ObjLoaderTests.cpp
     tests/math/CameraTests.cpp
@@ -252,6 +257,7 @@ set(LUMEN_GROVE_FORMAT_FILES
     tests/app/ApplicationTests.cpp
     tests/app/InputTests.cpp
     tests/app/TimeTests.cpp
+    tests/assets/GltfLoaderTests.cpp
     tests/assets/ImageLoaderTests.cpp
     tests/assets/ObjLoaderTests.cpp
     tests/math/CameraTests.cpp
