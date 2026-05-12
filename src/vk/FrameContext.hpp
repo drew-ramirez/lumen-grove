@@ -16,6 +16,7 @@ struct FrameContext {
     Buffer lighting_buffer{};
     Buffer shadow_buffer{};
     VkDescriptorSet global_descriptor_set{VK_NULL_HANDLE};
+    VkDescriptorSet skybox_descriptor_set{VK_NULL_HANDLE};
     DeletionQueue deferred_deletions{};
 };
 
