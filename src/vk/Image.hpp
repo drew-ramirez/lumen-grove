@@ -15,6 +15,9 @@ struct ImageCreateInfo {
     VkImageUsageFlags usage{0};
     VkImageAspectFlags aspect{0};
     std::uint32_t mip_levels{1};
+    std::uint32_t array_layers{1};
+    VkImageCreateFlags flags{0};
+    VkImageViewType view_type{VK_IMAGE_VIEW_TYPE_2D};
     VmaMemoryUsage memory_usage{VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE};
     std::string_view debug_name{};
 };
@@ -74,7 +77,9 @@ void transition_image_layout(VkCommandBuffer command_buffer,
                              VkPipelineStageFlags2 dst_stage,
                              VkAccessFlags2 dst_access,
                              std::uint32_t base_mip_level = 0,
-                             std::uint32_t mip_levels = 1);
+                             std::uint32_t mip_levels = 1,
+                             std::uint32_t base_array_layer = 0,
+                             std::uint32_t array_layers = 1);
 
 void transition_color_image(VkCommandBuffer command_buffer,
                             VkImage image,
@@ -85,7 +90,9 @@ void transition_color_image(VkCommandBuffer command_buffer,
                             VkPipelineStageFlags2 dst_stage,
                             VkAccessFlags2 dst_access,
                             std::uint32_t base_mip_level = 0,
-                            std::uint32_t mip_levels = 1);
+                            std::uint32_t mip_levels = 1,
+                            std::uint32_t base_array_layer = 0,
+                            std::uint32_t array_layers = 1);
 
 void copy_buffer_to_image(VkCommandBuffer command_buffer,
                           VkBuffer source,

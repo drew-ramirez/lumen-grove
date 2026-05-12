@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <filesystem>
 #include <vector>
@@ -14,7 +15,18 @@ struct ImageData {
     std::vector<std::byte> pixels{};
 };
 
+inline constexpr std::size_t cubemap_face_count = 6;
+
+struct CubemapImageData {
+    int size{0};
+    int channels{4};
+    std::array<ImageData, cubemap_face_count> faces{};
+};
+
 [[nodiscard]] ImageData load_rgba8_image(const std::filesystem::path& path,
                                          bool flip_vertically = false);
+[[nodiscard]] CubemapImageData load_rgba8_cubemap(
+    const std::array<std::filesystem::path, cubemap_face_count>& face_paths,
+    bool flip_vertically = false);
 
 } // namespace lg::assets
