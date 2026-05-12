@@ -1,6 +1,7 @@
-﻿#version 450
+#version 450
 
 #include "common/lights.glsl"
+#include "common/pbr.glsl"
 
 layout(location = 0) in vec3 inColor;
 layout(location = 1) in vec2 inUv;
@@ -69,6 +70,51 @@ float sampleShadowVisibility(vec4 shadowPosition)
     return currentDepth <= closestDepth ? 1.0 : 0.35;
 }
 
+vec3 evaluateDirectLighting(vec3 baseColor,
+                            float metallic,
+                            float roughness,
+                            vec3 normal,
+                            vec3 viewDirection)
+{
+    vec3 result = vec3(0.0);
+
+    uint directionalCount = min(lightingData.lighting.counts.x, lgMaxDirectionalLights);
+    for (uint index = 0U; index < directionalCount; ++index) {
+        DirectionalLightGpu light = lightingData.lighting.directionalLights[index];
+        vec3 toLight = normalize(-light.directionIntensity.xyz);
+        vec3 radiance = light.color.rgb * light.directionIntensity.w;
+        result += evaluateDirectPbr(baseColor,
+                                    metallic,
+                                    roughness,
+                                    normal,
+                                    viewDirection,
+                                    toLight,
+                                    radiance);
+    }
+
+    uint pointCount = min(lightingData.lighting.counts.y, lgMaxPointLights);
+    for (uint index = 0U; index < pointCount; ++index) {
+        PointLightGpu light = lightingData.lighting.pointLights[index];
+        vec3 offset = light.positionRadius.xyz - inWorldPosition;
+        float distanceToLight = length(offset);
+        vec3 toLight = distanceToLight > 0.0001 ? offset / distanceToLight
+                                                : vec3(0.0, 1.0, 0.0);
+        float radius = max(light.positionRadius.w, 0.0001);
+        float attenuation = clamp(1.0 - distanceToLight / radius, 0.0, 1.0);
+        attenuation *= attenuation;
+        vec3 radiance = light.colorIntensity.rgb * light.colorIntensity.w *
+                        attenuation;
+        result += evaluateDirectPbr(baseColor,
+                                    metallic,
+                                    roughness,
+                                    normal,
+                                    viewDirection,
+                                    toLight,
+                                    radiance);
+    }
+
+    return result * sampleShadowVisibility(inShadowPosition);
+}
 void main()
 {
     vec3 geometryNormal;
@@ -110,14 +156,9 @@ void main()
         return;
     }
 
-    vec3 viewDirection = cameraData.cameraPosition.xyz - inWorldPosition;
-    vec3 light = evaluateUploadedLighting(
-        lightingData.lighting,
-        normal,
-        inWorldPosition,
-        viewDirection,
-        0.45,
-        48.0);
-    light *= sampleShadowVisibility(inShadowPosition);
-    outColor = vec4(baseColor * light + materialData.emissive.rgb, texel.a);
+    vec3 viewDirection =
+        normalize(cameraData.cameraPosition.xyz - inWorldPosition);
+    vec3 direct = evaluateDirectLighting(
+        baseColor, metallic, roughness, normal, viewDirection);
+    outColor = vec4(direct + materialData.emissive.rgb, texel.a);
 }
