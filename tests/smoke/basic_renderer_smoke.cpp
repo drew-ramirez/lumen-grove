@@ -13,6 +13,8 @@ TEST_CASE("Renderer smoke assets exist", "[smoke][assets]")
     REQUIRE(std::filesystem::is_regular_file(
         lg::assets::asset_path("models/simple_pyramid.obj")));
     REQUIRE(std::filesystem::is_regular_file(
+        lg::assets::asset_path("models/gltf/material_triangle.gltf")));
+    REQUIRE(std::filesystem::is_regular_file(
         lg::assets::asset_path("models/fallback_triangle.obj")));
 }
 

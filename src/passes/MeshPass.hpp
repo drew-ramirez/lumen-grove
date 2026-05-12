@@ -60,6 +60,10 @@ class MeshPass {
     {
         return obj_mesh_;
     }
+    [[nodiscard]] const render::Mesh& gltf_mesh() const noexcept
+    {
+        return gltf_mesh_;
+    }
     [[nodiscard]] std::uint32_t texture_mip_levels() const noexcept
     {
         return base_color_texture_.mip_levels();
@@ -82,6 +86,7 @@ class MeshPass {
     vk::ShaderModule fragment_shader_{};
     render::Mesh cube_mesh_{};
     render::Mesh obj_mesh_{};
+    render::Mesh gltf_mesh_{};
     render::Texture base_color_texture_{};
     render::Texture normal_texture_{};
     render::Texture brdf_lut_texture_{};

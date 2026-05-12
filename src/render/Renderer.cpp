@@ -498,7 +498,8 @@ void Renderer::update_stats(double delta_seconds)
             extent,
             swapchain_.image_count(),
             mesh_pass_.cube_mesh().index_count() +
-                mesh_pass_.obj_mesh().index_count(),
+                mesh_pass_.obj_mesh().index_count() +
+                mesh_pass_.gltf_mesh().index_count(),
             mesh_pass_.texture_mip_levels()),
     };
 }
@@ -572,6 +573,7 @@ void Renderer::record_command_buffer(VkCommandBuffer command_buffer,
         scene::MeshRegistry{
             .cube = mesh_pass_.cube_mesh(),
             .obj_model = mesh_pass_.obj_mesh(),
+            .gltf_model = mesh_pass_.gltf_mesh(),
         },
         elapsed_seconds);
 

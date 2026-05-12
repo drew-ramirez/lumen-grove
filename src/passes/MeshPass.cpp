@@ -1,6 +1,7 @@
 #include "passes/MeshPass.hpp"
 
 #include "assets/AssetPaths.hpp"
+#include "assets/GltfLoader.hpp"
 #include "assets/ImageLoader.hpp"
 #include "assets/ObjLoader.hpp"
 #include "core/Logger.hpp"
@@ -50,6 +51,12 @@ MeshPass::MeshPass(const vk::Device& device,
           assets::load_obj_mesh_data(
               assets::asset_path("models/simple_pyramid.obj")),
           "Simple Pyramid")},
+      gltf_mesh_{render::create_mesh_from_data(
+          allocator,
+          device,
+          assets::merge_gltf_primitives(assets::load_gltf_scene(
+              assets::asset_path("models/gltf/material_triangle.gltf"))),
+          "Material Viewer glTF")},
       base_color_texture_{
           allocator,
           device,

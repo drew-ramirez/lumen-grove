@@ -21,6 +21,8 @@ namespace {
         return meshes.cube;
     case MeshId::obj_model:
         return meshes.obj_model;
+    case MeshId::gltf_model:
+        return meshes.gltf_model;
     }
     return meshes.cube;
 }
