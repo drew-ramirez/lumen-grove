@@ -1,0 +1,28 @@
+{
+  "defaultPreset": "brushed-gold",
+  "model": "assets/models/gltf/material_triangle.gltf",
+  "presets": [
+    {
+      "name": "brushed-gold",
+      "baseColor": [1.0, 0.76, 0.33, 1.0],
+      "metallic": 1.0,
+      "roughness": 0.32,
+      "exposure": 1.1
+    },
+    {
+      "name": "painted-ceramic",
+      "baseColor": [0.82, 0.18, 0.12, 1.0],
+      "metallic": 0.0,
+      "roughness": 0.48,
+      "exposure": 1.0
+    },
+    {
+      "name": "emissive-check",
+      "baseColor": [0.08, 0.1, 0.14, 1.0],
+      "metallic": 0.0,
+      "roughness": 0.65,
+      "emissive": [0.15, 0.45, 0.95],
+      "exposure": 0.9
+    }
+  ]
+}

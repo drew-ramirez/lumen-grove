@@ -1,5 +1,6 @@
 #include "render/Renderer.hpp"
 
+#include "app/MaterialViewer.hpp"
 #include "core/Logger.hpp"
 #include "tools/GpuProfiler.hpp"
 #include "vk/Commands.hpp"
@@ -90,9 +91,14 @@ Renderer::Renderer(Window& window,
                   allocator_,
                   swapchain_.extent(),
                   render::hdr_scene_color_format},
-      scene_{scene::create_demo_scene()}
+      scene_{create_material_viewer_scene()}
 {
     try {
+        const auto presets = material_viewer_presets();
+        if (!presets.empty()) {
+            mesh_pass_.material_data() = presets.front().material;
+            tone_map_settings_.exposure = presets.front().exposure;
+        }
         create_depth_resources();
         create_hdr_resources();
         update_post_process_descriptors();
@@ -498,6 +504,7 @@ void Renderer::update_stats(double delta_seconds)
             extent,
             swapchain_.image_count(),
             mesh_pass_.cube_mesh().index_count() +
+                mesh_pass_.sphere_mesh().index_count() +
                 mesh_pass_.obj_mesh().index_count() +
                 mesh_pass_.gltf_mesh().index_count(),
             mesh_pass_.texture_mip_levels()),
@@ -572,6 +579,7 @@ void Renderer::record_command_buffer(VkCommandBuffer command_buffer,
     const auto draws = scene_.build_draw_packets(
         scene::MeshRegistry{
             .cube = mesh_pass_.cube_mesh(),
+            .sphere = mesh_pass_.sphere_mesh(),
             .obj_model = mesh_pass_.obj_mesh(),
             .gltf_model = mesh_pass_.gltf_mesh(),
         },

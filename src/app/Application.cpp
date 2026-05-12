@@ -94,6 +94,9 @@ int Application::run()
                               "checker texture");
         require_existing_file(assets::asset_path("models/simple_pyramid.obj"),
                               "simple OBJ model");
+        require_existing_file(
+            assets::asset_path("models/gltf/material_triangle.gltf"),
+            "material viewer glTF model");
         require_existing_file(std::filesystem::path{LG_SHADER_DIR} /
                                   "raster/textured.vert.spv",
                               "textured vertex shader");

@@ -2,7 +2,10 @@
 
 #include "render/TangentBuilder.hpp"
 
+#include <cmath>
 #include <cstddef>
+#include <cstdint>
+#include <numbers>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -113,6 +116,59 @@ Mesh create_cube_mesh(const vk::Allocator& allocator, const vk::Device& device)
     return create_mesh_from_data(allocator, device, data, "Cube");
 }
 
+MeshData create_uv_sphere_mesh_data(std::uint32_t segments, std::uint32_t rings)
+{
+    if (segments < 3U || rings < 2U) {
+        throw std::runtime_error(
+            "UV sphere requires at least 3 segments and 2 rings.");
+    }
+
+    MeshData data{};
+    const glm::vec3 white{1.0F, 1.0F, 1.0F};
+    for (std::uint32_t ring = 0; ring <= rings; ++ring) {
+        const float v = static_cast<float>(ring) / static_cast<float>(rings);
+        const float theta = v * static_cast<float>(std::numbers::pi);
+        const float sin_theta = std::sin(theta);
+        const float cos_theta = std::cos(theta);
+
+        for (std::uint32_t segment = 0; segment <= segments; ++segment) {
+            const float u =
+                static_cast<float>(segment) / static_cast<float>(segments);
+            const float phi = u * 2.0F * static_cast<float>(std::numbers::pi);
+            const glm::vec3 normal{
+                std::cos(phi) * sin_theta,
+                cos_theta,
+                std::sin(phi) * sin_theta,
+            };
+            data.vertices.push_back(Vertex{
+                .position = normal * 0.5F,
+                .color = white,
+                .normal = normal,
+                .uv = {u, v},
+            });
+        }
+    }
+
+    const auto stride = segments + 1U;
+    for (std::uint32_t ring = 0; ring < rings; ++ring) {
+        for (std::uint32_t segment = 0; segment < segments; ++segment) {
+            const auto a = ring * stride + segment;
+            const auto b = a + stride;
+            data.indices.insert(data.indices.end(),
+                                {a, b, a + 1U, a + 1U, b, b + 1U});
+        }
+    }
+
+    generate_tangents(data);
+    return data;
+}
+
+Mesh create_uv_sphere_mesh(const vk::Allocator& allocator,
+                           const vk::Device& device)
+{
+    return create_mesh_from_data(
+        allocator, device, create_uv_sphere_mesh_data(), "Material Sphere");
+}
 Mesh create_mesh_from_data(const vk::Allocator& allocator,
                            const vk::Device& device,
                            const MeshData& data,

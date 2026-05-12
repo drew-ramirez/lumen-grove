@@ -45,6 +45,7 @@ MeshPass::MeshPass(const vk::Device& device,
       fragment_shader_{device.logical_device(),
                        shader_path("raster/textured.frag.spv")},
       cube_mesh_{render::create_cube_mesh(allocator, device)},
+      sphere_mesh_{render::create_uv_sphere_mesh(allocator, device)},
       obj_mesh_{render::create_mesh_from_data(
           allocator,
           device,

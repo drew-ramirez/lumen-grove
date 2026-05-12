@@ -27,6 +27,7 @@ find_package(VulkanMemoryAllocator CONFIG REQUIRED)
 set(LUMEN_GROVE_CORE_SOURCES
     src/app/Application.cpp
     src/app/Input.cpp
+    src/app/MaterialViewer.cpp
     src/app/Time.cpp
     src/assets/AssetPaths.cpp
     src/assets/GltfLoader.cpp
@@ -69,6 +70,7 @@ set(LUMEN_GROVE_CORE_SOURCES
 set(LUMEN_GROVE_CORE_HEADERS
     src/app/Application.hpp
     src/app/Input.hpp
+    src/app/MaterialViewer.hpp
     src/app/Time.hpp
     src/assets/AssetPaths.hpp
     src/assets/GltfLoader.hpp
@@ -220,6 +222,7 @@ add_dependencies(lumen_grove compile_shaders)
 add_executable(lumen_grove_tests
     tests/app/ApplicationTests.cpp
     tests/app/InputTests.cpp
+    tests/app/MaterialViewerTests.cpp
     tests/app/TimeTests.cpp
     tests/assets/GltfLoaderTests.cpp
     tests/assets/ImageLoaderTests.cpp
@@ -256,6 +259,7 @@ set(LUMEN_GROVE_FORMAT_FILES
     src/main.cpp
     tests/app/ApplicationTests.cpp
     tests/app/InputTests.cpp
+    tests/app/MaterialViewerTests.cpp
     tests/app/TimeTests.cpp
     tests/assets/GltfLoaderTests.cpp
     tests/assets/ImageLoaderTests.cpp

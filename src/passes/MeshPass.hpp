@@ -56,6 +56,10 @@ class MeshPass {
     {
         return cube_mesh_;
     }
+    [[nodiscard]] const render::Mesh& sphere_mesh() const noexcept
+    {
+        return sphere_mesh_;
+    }
     [[nodiscard]] const render::Mesh& obj_mesh() const noexcept
     {
         return obj_mesh_;
@@ -85,6 +89,7 @@ class MeshPass {
     vk::ShaderModule vertex_shader_{};
     vk::ShaderModule fragment_shader_{};
     render::Mesh cube_mesh_{};
+    render::Mesh sphere_mesh_{};
     render::Mesh obj_mesh_{};
     render::Mesh gltf_mesh_{};
     render::Texture base_color_texture_{};

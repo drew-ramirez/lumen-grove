@@ -9,10 +9,12 @@
 TEST_CASE("Demo scene produces deterministic draw packets", "[scene]")
 {
     const lg::render::Mesh cube{};
+    const lg::render::Mesh sphere{};
     const lg::render::Mesh obj{};
     const lg::render::Mesh gltf{};
     const lg::scene::MeshRegistry registry{
         .cube = cube,
+        .sphere = sphere,
         .obj_model = obj,
         .gltf_model = gltf,
     };
@@ -33,10 +35,12 @@ TEST_CASE("Demo scene produces deterministic draw packets", "[scene]")
 TEST_CASE("Removing a scene object removes one draw packet", "[scene]")
 {
     const lg::render::Mesh cube{};
+    const lg::render::Mesh sphere{};
     const lg::render::Mesh obj{};
     const lg::render::Mesh gltf{};
     const lg::scene::MeshRegistry registry{
         .cube = cube,
+        .sphere = sphere,
         .obj_model = obj,
         .gltf_model = gltf,
     };
