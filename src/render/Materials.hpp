@@ -12,6 +12,11 @@ enum class MaterialDebugMode : int {
     base_color = 4,
     metallic = 5,
     roughness = 6,
+    occlusion = 7,
+    emissive = 8,
+    alpha = 9,
+    tangent_handedness = 10,
+    uv0 = 11,
 };
 
 struct MaterialGpuData {

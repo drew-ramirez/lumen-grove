@@ -336,9 +336,14 @@ void ImGuiLayer::build_debug_panel(
                                      "Bitangents",
                                      "Base color",
                                      "Metallic",
-                                     "Roughness"};
+                                     "Roughness",
+                                     "Occlusion",
+                                     "Emissive",
+                                     "Alpha",
+                                     "Tangent handedness",
+                                     "UV0"};
         int debug_mode = static_cast<int>(material_data.pbr_factors.w);
-        if (ImGui::Combo("Debug view", &debug_mode, debug_modes, 7)) {
+        if (ImGui::Combo("Debug view", &debug_mode, debug_modes, 12)) {
             material_data.pbr_factors.w = static_cast<float>(debug_mode);
         }
     }
