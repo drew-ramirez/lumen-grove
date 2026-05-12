@@ -52,12 +52,6 @@ MeshPass::MeshPass(const vk::Device& device,
           assets::load_obj_mesh_data(
               assets::asset_path("models/simple_pyramid.obj")),
           "Simple Pyramid")},
-      gltf_mesh_{render::create_mesh_from_data(
-          allocator,
-          device,
-          assets::merge_gltf_primitives(assets::load_gltf_scene(
-              assets::asset_path("models/gltf/material_triangle.gltf"))),
-          "Material Viewer glTF")},
       base_color_texture_{
           allocator,
           device,
@@ -88,6 +82,17 @@ MeshPass::MeshPass(const vk::Device& device,
       }
 {
     material_data_.base_color = {0.92F, 0.96F, 1.0F, 1.0F};
+    const auto imported_gltf = assets::load_gltf_scene(
+        assets::asset_path("models/gltf/material_triangle.gltf"));
+    gltf_mesh_ = render::create_mesh_from_data(
+        allocator,
+        device,
+        assets::merge_gltf_primitives(imported_gltf),
+        "Material Viewer glTF");
+    if (!imported_gltf.materials.empty()) {
+        material_data_ =
+            assets::material_gpu_data(imported_gltf.materials.front());
+    }
     upload_material_data();
     create_layouts();
     create_pipeline(color_format, depth_format);

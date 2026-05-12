@@ -107,6 +107,12 @@ int Application::run()
                                   "raster/shadow_depth.vert.spv",
                               "shadow depth vertex shader");
         require_existing_file(std::filesystem::path{LG_SHADER_DIR} /
+                                  "raster/skybox.vert.spv",
+                              "skybox vertex shader");
+        require_existing_file(std::filesystem::path{LG_SHADER_DIR} /
+                                  "raster/skybox.frag.spv",
+                              "skybox fragment shader");
+        require_existing_file(std::filesystem::path{LG_SHADER_DIR} /
                                   "post/fullscreen.vert.spv",
                               "fullscreen post vertex shader");
         require_existing_file(std::filesystem::path{LG_SHADER_DIR} /

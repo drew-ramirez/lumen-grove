@@ -208,9 +208,13 @@ bool Renderer::draw_frame(double delta_seconds, double elapsed_seconds)
     update_lighting_buffer(frame);
     const auto shadow_data = update_shadow_buffer(frame);
     auto& material_data = mesh_pass_.material_data();
-    material_data.ibl_parameters.x = environment_settings_.ibl_enabled ? 1.0F : 0.0F;
-    material_data.ibl_parameters.y = environment_settings_.ibl_intensity;
-    material_data.ibl_parameters.z = static_cast<float>(skybox_pass_.environment_mip_levels());    mesh_pass_.upload_material_data();
+    material_data.ibl_parameters = {
+        environment_settings_.ibl_enabled ? 1.0F : 0.0F,
+        environment_settings_.ibl_intensity,
+        static_cast<float>(skybox_pass_.environment_mip_levels()),
+        0.0F,
+    };
+    mesh_pass_.upload_material_data();
     imgui_layer_->build_light_gizmos(camera_data,
                                      swapchain_.extent(),
                                      scene_.directional_lights(),
@@ -465,6 +469,7 @@ void Renderer::recreate_swapchain()
     create_swapchain_sync();
     triangle_pass_.recreate(swapchain_.format(), depth_format_);
     mesh_pass_.recreate(render::hdr_scene_color_format, depth_format_);
+    skybox_pass_.recreate(render::hdr_scene_color_format);
     tone_map_pass_.recreate(swapchain_.format());
     update_post_process_descriptors();
     const auto image_views = swapchain_image_views(swapchain_);
@@ -650,10 +655,6 @@ void Renderer::record_command_buffer(VkCommandBuffer command_buffer,
                               clear_color,
                               VK_ATTACHMENT_LOAD_OP_LOAD,
                               VK_ATTACHMENT_LOAD_OP_CLEAR);
-            // triangle draw leaving disabled for the cube
-            // scene so it has no per-frame GPU cost
-            // triangle_pass_.record(command_buffer, extent);
-
             mesh_pass_.record(command_buffer, extent, frame, draws);
             clear_pass_.end(command_buffer);
         }
