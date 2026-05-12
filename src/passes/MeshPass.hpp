@@ -42,7 +42,10 @@ class MeshPass {
     void create_descriptors(std::span<vk::FrameContext> frames,
                             VkSampler shadow_sampler,
                             VkImageView shadow_image_view,
-                            VkImageLayout shadow_image_layout);
+                            VkImageLayout shadow_image_layout,
+                            VkSampler environment_sampler,
+                            VkImageView environment_image_view,
+                            VkImageLayout environment_image_layout);
     void upload_material_data();
     void record(VkCommandBuffer command_buffer,
                 VkExtent2D extent,
@@ -81,6 +84,7 @@ class MeshPass {
     render::Mesh obj_mesh_{};
     render::Texture base_color_texture_{};
     render::Texture normal_texture_{};
+    render::Texture brdf_lut_texture_{};
     render::MaterialGpuData material_data_{};
     vk::Buffer material_buffer_{};
     vk::DescriptorSetLayout global_layout_{};

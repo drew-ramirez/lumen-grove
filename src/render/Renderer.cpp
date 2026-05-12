@@ -84,6 +84,7 @@ Renderer::Renderer(Window& window,
       mesh_pass_{
           device_, allocator_, render::hdr_scene_color_format, depth_format_},
       shadow_pass_{device_, allocator_, depth_format_, shadow_resolution},
+      skybox_pass_{device_, allocator_, render::hdr_scene_color_format},
       tone_map_pass_{device_, swapchain_.format()},
       bloom_pass_{device_,
                   allocator_,
@@ -96,10 +97,14 @@ Renderer::Renderer(Window& window,
         create_hdr_resources();
         update_post_process_descriptors();
         create_frame_contexts();
+        skybox_pass_.create_descriptors(frames_);
         mesh_pass_.create_descriptors(frames_,
                                       shadow_pass_.sampler(),
                                       shadow_pass_.depth_view(),
-                                      shadow_pass_.descriptor_layout());
+                                      shadow_pass_.descriptor_layout(),
+                                      skybox_pass_.environment_sampler(),
+                                      skybox_pass_.environment_view(),
+                                      skybox_pass_.environment_layout());
         create_swapchain_sync();
         const auto image_views = swapchain_image_views(swapchain_);
         imgui_layer_ =

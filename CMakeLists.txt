@@ -35,6 +35,7 @@ set(LUMEN_GROVE_CORE_SOURCES
     src/passes/ClearPass.cpp
     src/passes/MeshPass.cpp
     src/passes/ShadowPass.cpp
+    src/passes/SkyboxPass.cpp
     src/passes/ToneMapPass.cpp
     src/passes/TrianglePass.cpp
     src/platform/Window.cpp
@@ -76,6 +77,7 @@ set(LUMEN_GROVE_CORE_HEADERS
     src/passes/ClearPass.hpp
     src/passes/MeshPass.hpp
     src/passes/ShadowPass.hpp
+    src/passes/SkyboxPass.hpp
     src/passes/ToneMapPass.hpp
     src/passes/TrianglePass.hpp
     src/platform/Window.hpp
@@ -164,13 +166,16 @@ set(LUMEN_GROVE_SHADERS
     ${CMAKE_SOURCE_DIR}/shaders/raster/mesh.frag
     ${CMAKE_SOURCE_DIR}/shaders/raster/mesh.vert
     ${CMAKE_SOURCE_DIR}/shaders/raster/shadow_depth.vert
+    ${CMAKE_SOURCE_DIR}/shaders/raster/skybox.frag
+    ${CMAKE_SOURCE_DIR}/shaders/raster/skybox.vert
     ${CMAKE_SOURCE_DIR}/shaders/raster/textured.frag
     ${CMAKE_SOURCE_DIR}/shaders/raster/textured.vert
     ${CMAKE_SOURCE_DIR}/shaders/raster/triangle.frag
     ${CMAKE_SOURCE_DIR}/shaders/raster/triangle.vert)
 
 set(LUMEN_GROVE_SHADER_INCLUDES
-    ${CMAKE_SOURCE_DIR}/shaders/common/lights.glsl)
+    ${CMAKE_SOURCE_DIR}/shaders/common/lights.glsl
+    ${CMAKE_SOURCE_DIR}/shaders/common/pbr.glsl)
 
 find_program(GLSLC_EXE
     NAMES glslc glslc.exe

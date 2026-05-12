@@ -4,6 +4,7 @@
 #include "passes/ClearPass.hpp"
 #include "passes/MeshPass.hpp"
 #include "passes/ShadowPass.hpp"
+#include "passes/SkyboxPass.hpp"
 #include "passes/ToneMapPass.hpp"
 #include "passes/TrianglePass.hpp"
 #include "platform/Window.hpp"
@@ -76,6 +77,7 @@ class Renderer {
     passes::TrianglePass triangle_pass_;
     passes::MeshPass mesh_pass_;
     passes::ShadowPass shadow_pass_;
+    passes::SkyboxPass skybox_pass_;
     passes::ToneMapPass tone_map_pass_;
     passes::BloomPass bloom_pass_;
     scene::Scene scene_;

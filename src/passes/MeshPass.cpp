@@ -61,6 +61,11 @@ MeshPass::MeshPass(const vk::Device& device,
                           assets::asset_path("textures/flat_normal.ppm")),
                       "Flat Normal Map",
                       render::TextureColorSpace::linear},
+      brdf_lut_texture_{allocator,
+                        device,
+                        render::create_brdf_lut_image(),
+                        "Generated BRDF LUT",
+                        render::TextureColorSpace::linear},
       material_buffer_{
           allocator,
           vk::BufferCreateInfo{
@@ -95,7 +100,10 @@ void MeshPass::upload_material_data()
 void MeshPass::create_descriptors(std::span<vk::FrameContext> frames,
                                   VkSampler shadow_sampler,
                                   VkImageView shadow_image_view,
-                                  VkImageLayout shadow_image_layout)
+                                  VkImageLayout shadow_image_layout,
+                                  VkSampler environment_sampler,
+                                  VkImageView environment_image_view,
+                                  VkImageLayout environment_image_layout)
 {
     const std::array pool_sizes{
         VkDescriptorPoolSize{
@@ -105,7 +113,7 @@ void MeshPass::create_descriptors(std::span<vk::FrameContext> frames,
         },
         VkDescriptorPoolSize{
             .type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
-            .descriptorCount = static_cast<std::uint32_t>(frames.size() + 2U),
+            .descriptorCount = static_cast<std::uint32_t>(frames.size() + 5U),
         },
     };
     descriptor_pool_ =
@@ -139,6 +147,27 @@ void MeshPass::create_descriptors(std::span<vk::FrameContext> frames,
         normal_texture_.sampler(),
         normal_texture_.image_view(),
         normal_texture_.descriptor_layout());
+    vk::write_combined_image_sampler_descriptor(
+        device_->logical_device(),
+        material_descriptor_set_,
+        render::descriptor_bindings::irradiance_map,
+        environment_sampler,
+        environment_image_view,
+        environment_image_layout);
+    vk::write_combined_image_sampler_descriptor(
+        device_->logical_device(),
+        material_descriptor_set_,
+        render::descriptor_bindings::prefiltered_environment,
+        environment_sampler,
+        environment_image_view,
+        environment_image_layout);
+    vk::write_combined_image_sampler_descriptor(
+        device_->logical_device(),
+        material_descriptor_set_,
+        render::descriptor_bindings::brdf_lut,
+        brdf_lut_texture_.sampler(),
+        brdf_lut_texture_.image_view(),
+        brdf_lut_texture_.descriptor_layout());
 
     std::vector<VkDescriptorSetLayout> global_layouts(frames.size(),
                                                       global_layout_.handle());
@@ -293,6 +322,27 @@ void MeshPass::create_layouts()
         .stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT,
         .pImmutableSamplers = nullptr,
     };
+    const VkDescriptorSetLayoutBinding irradiance_binding{
+        .binding = render::descriptor_bindings::irradiance_map,
+        .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+        .descriptorCount = 1,
+        .stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT,
+        .pImmutableSamplers = nullptr,
+    };
+    const VkDescriptorSetLayoutBinding prefiltered_environment_binding{
+        .binding = render::descriptor_bindings::prefiltered_environment,
+        .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+        .descriptorCount = 1,
+        .stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT,
+        .pImmutableSamplers = nullptr,
+    };
+    const VkDescriptorSetLayoutBinding brdf_lut_binding{
+        .binding = render::descriptor_bindings::brdf_lut,
+        .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+        .descriptorCount = 1,
+        .stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT,
+        .pImmutableSamplers = nullptr,
+    };
     const std::array global_bindings{
         camera_binding,
         lighting_binding,
@@ -307,6 +357,9 @@ void MeshPass::create_layouts()
         material_binding,
         texture_binding,
         normal_texture_binding,
+        irradiance_binding,
+        prefiltered_environment_binding,
+        brdf_lut_binding,
     };
     material_layout_ =
         vk::DescriptorSetLayout{device_->logical_device(),
