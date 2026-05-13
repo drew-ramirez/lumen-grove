@@ -29,6 +29,7 @@ set(LUMEN_GROVE_CORE_SOURCES
     src/app/Input.cpp
     src/app/MaterialViewer.cpp
     src/app/Time.cpp
+    src/assets/AssetManager.cpp
     src/assets/AssetPaths.cpp
     src/assets/GltfLoader.cpp
     src/assets/ImageLoader.cpp
@@ -72,6 +73,7 @@ set(LUMEN_GROVE_CORE_HEADERS
     src/app/Input.hpp
     src/app/MaterialViewer.hpp
     src/app/Time.hpp
+    src/assets/AssetManager.hpp
     src/assets/AssetPaths.hpp
     src/assets/GltfLoader.hpp
     src/assets/ImageLoader.hpp
@@ -225,6 +227,7 @@ add_executable(lumen_grove_tests
     tests/app/InputTests.cpp
     tests/app/MaterialViewerTests.cpp
     tests/app/TimeTests.cpp
+    tests/assets/AssetManagerTests.cpp
     tests/assets/GltfLoaderTests.cpp
     tests/assets/ImageLoaderTests.cpp
     tests/assets/ObjLoaderTests.cpp
@@ -262,6 +265,7 @@ set(LUMEN_GROVE_FORMAT_FILES
     tests/app/InputTests.cpp
     tests/app/MaterialViewerTests.cpp
     tests/app/TimeTests.cpp
+    tests/assets/AssetManagerTests.cpp
     tests/assets/GltfLoaderTests.cpp
     tests/assets/ImageLoaderTests.cpp
     tests/assets/ObjLoaderTests.cpp
