@@ -62,6 +62,7 @@ set(LUMEN_GROVE_CORE_SOURCES
     src/vk/Image.cpp
     src/vk/Memory.cpp
     src/vk/Pipeline.cpp
+    src/vk/ShaderInterface.cpp
     src/vk/ShaderModule.cpp
     src/vk/Swapchain.cpp
     src/vk/Sync.cpp
@@ -116,6 +117,7 @@ set(LUMEN_GROVE_CORE_HEADERS
     src/vk/Image.hpp
     src/vk/Memory.hpp
     src/vk/Pipeline.hpp
+    src/vk/ShaderInterface.hpp
     src/vk/ShaderModule.hpp
     src/vk/Swapchain.hpp
     src/vk/Sync.hpp
@@ -245,7 +247,8 @@ add_executable(lumen_grove_tests
     tests/scene/SceneTests.cpp
     tests/smoke/basic_renderer_smoke.cpp
     tests/smoke/windowed_renderer_smoke.cpp
-    tests/vk/DeletionQueueTests.cpp)
+    tests/vk/DeletionQueueTests.cpp
+    tests/vk/ShaderInterfaceTests.cpp)
 target_link_libraries(lumen_grove_tests
     PRIVATE
         Catch2::Catch2WithMain
@@ -283,7 +286,8 @@ set(LUMEN_GROVE_FORMAT_FILES
     tests/scene/SceneTests.cpp
     tests/smoke/basic_renderer_smoke.cpp
     tests/smoke/windowed_renderer_smoke.cpp
-    tests/vk/DeletionQueueTests.cpp)
+    tests/vk/DeletionQueueTests.cpp
+    tests/vk/ShaderInterfaceTests.cpp)
 
 if(WIN32)
     list(APPEND LUMEN_GROVE_LLVM_HINTS
