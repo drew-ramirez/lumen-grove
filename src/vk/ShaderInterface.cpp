@@ -1,5 +1,6 @@
 #include "vk/ShaderInterface.hpp"
 
+
 #include <algorithm>
 #include <cctype>
 #include <fstream>
@@ -108,7 +109,7 @@ resolve_layout_value(std::string token, const MacroTable& macros)
 }
 
 [[nodiscard]] VkDescriptorType
-shader_descriptor_type(std::string_view declaration)
+descriptor_type_for_uniform(std::string_view declaration)
 {
     if (declaration.find("sampler") != std::string_view::npos) {
         return VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
@@ -135,6 +136,102 @@ shader_descriptor_type(std::string_view declaration)
         return match[1].str();
     }
     return declaration;
+}
+
+[[nodiscard]] std::string descriptor_key(std::uint32_t set,
+                                         std::uint32_t binding)
+{
+    return std::to_string(set) + ":" + std::to_string(binding);
+}
+
+[[nodiscard]] const ScannedDescriptorBinding*
+find_descriptor(std::span<const ScannedDescriptorBinding> descriptors,
+                const ShaderDescriptorBindingSpec& expected)
+{
+    const auto found = std::find_if(
+        descriptors.begin(), descriptors.end(), [&expected](const auto& item) {
+            return item.set == expected.set && item.binding == expected.binding;
+        });
+    return found == descriptors.end() ? nullptr : &*found;
+}
+
+[[nodiscard]] const ScannedPushConstant*
+find_push_constant(std::span<const ScannedPushConstant> push_constants,
+                   const ShaderPushConstantSpec& expected)
+{
+    const auto found = std::find_if(
+        push_constants.begin(),
+        push_constants.end(),
+        [&expected](const auto& item) { return item.name == expected.name; });
+    return found == push_constants.end() ? nullptr : &*found;
+}
+
+[[nodiscard]] const ScannedVertexInput*
+find_vertex_input(std::span<const ScannedVertexInput> inputs,
+                  const ShaderVertexInputSpec& expected)
+{
+    const auto found = std::find_if(
+        inputs.begin(), inputs.end(), [&expected](const auto& item) {
+            return item.location == expected.location;
+        });
+    return found == inputs.end() ? nullptr : &*found;
+}
+
+[[nodiscard]] std::vector<ScannedDescriptorBinding>
+merge_descriptors(std::span<const ShaderSourceScan> scans)
+{
+    std::vector<ScannedDescriptorBinding> merged{};
+    for (const auto& scan : scans) {
+        for (const auto& descriptor : scan.descriptors) {
+            const auto found = std::find_if(
+                merged.begin(), merged.end(), [&descriptor](const auto& item) {
+                    return item.set == descriptor.set &&
+                           item.binding == descriptor.binding;
+                });
+            if (found == merged.end()) {
+                merged.push_back(descriptor);
+            } else {
+                found->stages |= descriptor.stages;
+                if (found->descriptor_type != descriptor.descriptor_type) {
+                    found->descriptor_type = VK_DESCRIPTOR_TYPE_MAX_ENUM;
+                }
+            }
+        }
+    }
+    return merged;
+}
+
+[[nodiscard]] std::vector<ScannedPushConstant>
+merge_push_constants(std::span<const ShaderSourceScan> scans)
+{
+    std::vector<ScannedPushConstant> merged{};
+    for (const auto& scan : scans) {
+        for (const auto& push_constant : scan.push_constants) {
+            const auto found =
+                std::find_if(merged.begin(),
+                             merged.end(),
+                             [&push_constant](const auto& item) {
+                                 return item.name == push_constant.name;
+                             });
+            if (found == merged.end()) {
+                merged.push_back(push_constant);
+            } else {
+                found->stages |= push_constant.stages;
+            }
+        }
+    }
+    return merged;
+}
+
+[[nodiscard]] std::vector<ScannedVertexInput>
+merge_vertex_inputs(std::span<const ShaderSourceScan> scans)
+{
+    std::vector<ScannedVertexInput> merged{};
+    for (const auto& scan : scans) {
+        merged.insert(
+            merged.end(), scan.vertex_inputs.begin(), scan.vertex_inputs.end());
+    }
+    return merged;
 }
 
 } // namespace
@@ -182,7 +279,7 @@ ShaderSourceScan scan_shader_source_text(std::string_view source,
         scan.descriptors.push_back(ScannedDescriptorBinding{
             .set = *set,
             .binding = *binding,
-            .descriptor_type = shader_descriptor_type(declaration),
+            .descriptor_type = descriptor_type_for_uniform(declaration),
             .stages = stage,
             .name = uniform_name(declaration),
         });
@@ -216,5 +313,103 @@ ShaderSourceScan scan_shader_source_text(std::string_view source,
 
     return scan;
 }
+
+std::vector<std::string>
+validate_shader_interface(const ShaderInterfaceSpec& spec,
+                          std::span<const ShaderSourceScan> scans)
+{
+    std::vector<std::string> diagnostics{};
+    const auto descriptors = merge_descriptors(scans);
+    const auto push_constants = merge_push_constants(scans);
+    const auto vertex_inputs = merge_vertex_inputs(scans);
+
+    for (const auto& expected : spec.descriptors) {
+        const auto* observed = find_descriptor(descriptors, expected);
+        if (observed == nullptr) {
+            diagnostics.push_back(
+                spec.name + " missing descriptor '" + expected.name +
+                "' at set " + descriptor_key(expected.set, expected.binding));
+            continue;
+        }
+        if (observed->descriptor_type != expected.descriptor_type) {
+            diagnostics.push_back(spec.name + " descriptor '" + expected.name +
+                                  "' has wrong descriptor type.");
+        }
+        if (observed->stages != expected.stages) {
+            diagnostics.push_back(spec.name + " descriptor '" + expected.name +
+                                  "' has wrong shader stage visibility.");
+        }
+    }
+
+    for (const auto& observed : descriptors) {
+        const auto found =
+            std::find_if(spec.descriptors.begin(),
+                         spec.descriptors.end(),
+                         [&observed](const auto& expected) {
+                             return expected.set == observed.set &&
+                                    expected.binding == observed.binding;
+                         });
+        if (found == spec.descriptors.end()) {
+            diagnostics.push_back(
+                spec.name + " has unexpected descriptor '" + observed.name +
+                "' at set " + descriptor_key(observed.set, observed.binding));
+        }
+    }
+
+    for (const auto& expected : spec.push_constants) {
+        const auto* observed = find_push_constant(push_constants, expected);
+        if (observed == nullptr) {
+            diagnostics.push_back(spec.name + " missing push constant '" +
+                                  expected.name + "'.");
+            continue;
+        }
+        if (observed->stages != expected.stages) {
+            diagnostics.push_back(spec.name + " push constant '" +
+                                  expected.name +
+                                  "' has wrong shader stage visibility.");
+        }
+    }
+
+    for (const auto& expected : spec.vertex_inputs) {
+        if (find_vertex_input(vertex_inputs, expected) == nullptr) {
+            diagnostics.push_back(spec.name +
+                                  " missing vertex input location " +
+                                  std::to_string(expected.location) + " ('" +
+                                  expected.name + "').");
+        }
+    }
+
+    return diagnostics;
+}
+
+std::vector<std::string>
+validate_shader_sources(const ShaderInterfaceSpec& spec,
+                        std::span<const std::filesystem::path> sources,
+                        const std::filesystem::path& include_root)
+{
+    std::vector<ShaderSourceScan> scans{};
+    scans.reserve(sources.size());
+    for (const auto& source : sources) {
+        const auto extension = source.extension().string();
+        const VkShaderStageFlags stage = extension == ".vert"
+                                             ? VK_SHADER_STAGE_VERTEX_BIT
+                                             : VK_SHADER_STAGE_FRAGMENT_BIT;
+        scans.push_back(scan_shader_source(source, stage, include_root));
+    }
+    return validate_shader_interface(spec, scans);
+}
+
+void require_shader_sources(const ShaderInterfaceSpec& spec,
+                            std::span<const std::filesystem::path> sources,
+                            const std::filesystem::path& include_root)
+{
+    const auto diagnostics =
+        validate_shader_sources(spec, sources, include_root);
+    if (!diagnostics.empty()) {
+        throw std::runtime_error("Shader interface validation failed: " +
+                                 diagnostics.front());
+    }
+}
+
 
 } // namespace lg::vk

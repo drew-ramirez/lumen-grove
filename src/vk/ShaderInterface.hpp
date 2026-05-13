@@ -4,11 +4,39 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
 namespace lg::vk {
+
+struct ShaderDescriptorBindingSpec {
+    std::uint32_t set{0};
+    std::uint32_t binding{0};
+    VkDescriptorType descriptor_type{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER};
+    VkShaderStageFlags stages{0};
+    std::string name{};
+};
+
+struct ShaderPushConstantSpec {
+    VkShaderStageFlags stages{0};
+    std::uint32_t size{0};
+    std::string name{};
+};
+
+struct ShaderVertexInputSpec {
+    std::uint32_t location{0};
+    VkFormat format{VK_FORMAT_UNDEFINED};
+    std::string name{};
+};
+
+struct ShaderInterfaceSpec {
+    std::string name{};
+    std::vector<ShaderDescriptorBindingSpec> descriptors{};
+    std::vector<ShaderPushConstantSpec> push_constants{};
+    std::vector<ShaderVertexInputSpec> vertex_inputs{};
+};
 
 struct ScannedDescriptorBinding {
     std::uint32_t set{0};
@@ -47,5 +75,23 @@ scan_shader_source(const std::filesystem::path& path,
 
 [[nodiscard]] ShaderSourceScan
 scan_shader_source_text(std::string_view source, VkShaderStageFlags stage);
+
+[[nodiscard]] std::vector<std::string>
+validate_shader_interface(const ShaderInterfaceSpec& spec,
+                          std::span<const ShaderSourceScan> scans);
+
+[[nodiscard]] std::vector<std::string>
+validate_shader_sources(const ShaderInterfaceSpec& spec,
+                        std::span<const std::filesystem::path> sources,
+                        const std::filesystem::path& include_root);
+
+void require_shader_sources(const ShaderInterfaceSpec& spec,
+                            std::span<const std::filesystem::path> sources,
+                            const std::filesystem::path& include_root);
+
+[[nodiscard]] ShaderInterfaceSpec make_legacy_mesh_shader_spec();
+[[nodiscard]] ShaderInterfaceSpec make_skybox_shader_spec();
+[[nodiscard]] ShaderInterfaceSpec make_bloom_extract_shader_spec();
+[[nodiscard]] ShaderInterfaceSpec make_triangle_shader_spec();
 
 } // namespace lg::vk
