@@ -84,8 +84,6 @@ Renderer::Renderer(Window& window,
       asset_manager_{device_, allocator_},
       depth_format_{select_depth_format(device_.physical_device())},
       triangle_pass_{device_, swapchain_.format(), depth_format_},
-      mesh_pass_{
-          device_, allocator_, render::hdr_scene_color_format, depth_format_},
       shadow_pass_{device_, allocator_, depth_format_, shadow_resolution},
       skybox_pass_{device_, allocator_, render::hdr_scene_color_format},
       tone_map_pass_{device_, swapchain_.format()},
@@ -96,6 +94,12 @@ Renderer::Renderer(Window& window,
 {
     try {
         material_viewer_assets_ = asset_manager_.load_material_viewer_assets();
+        mesh_pass_.initialize(device_,
+                              allocator_,
+                              asset_manager_,
+                              material_viewer_assets_,
+                              render::hdr_scene_color_format,
+                              depth_format_);
         scene_handle_ = asset_manager_.add_scene(
             "Material Viewer Scene",
             create_material_viewer_scene(material_viewer_assets_.meshes),

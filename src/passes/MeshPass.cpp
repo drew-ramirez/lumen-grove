@@ -1,9 +1,5 @@
 #include "passes/MeshPass.hpp"
 
-#include "assets/AssetPaths.hpp"
-#include "assets/GltfLoader.hpp"
-#include "assets/ImageLoader.hpp"
-#include "assets/ObjLoader.hpp"
 #include "core/Logger.hpp"
 #include "render/Camera.hpp"
 #include "render/DescriptorModel.hpp"
@@ -28,6 +24,7 @@ std::filesystem::path shader_path(const char* relative_path)
     return std::filesystem::path{LG_SHADER_DIR} / relative_path;
 }
 
+
 [[nodiscard]] std::span<const std::byte>
 material_bytes(const render::MaterialGpuData& material)
 {
@@ -36,68 +33,38 @@ material_bytes(const render::MaterialGpuData& material)
 
 } // namespace
 
-MeshPass::MeshPass(const vk::Device& device,
-                   const vk::Allocator& allocator,
-                   VkFormat color_format,
-                   VkFormat depth_format)
-    : device_{&device}, vertex_shader_{device.logical_device(),
-                                       shader_path("raster/textured.vert.spv")},
-      fragment_shader_{device.logical_device(),
-                       shader_path("raster/textured.frag.spv")},
-      cube_mesh_{render::create_cube_mesh(allocator, device)},
-      sphere_mesh_{render::create_uv_sphere_mesh(allocator, device)},
-      obj_mesh_{render::create_mesh_from_data(
-          allocator,
-          device,
-          assets::load_obj_mesh_data(
-              assets::asset_path("models/simple_pyramid.obj")),
-          "Simple Pyramid")},
-      base_color_texture_{
-          allocator,
-          device,
-          assets::load_rgba8_image(assets::asset_path("textures/checker.ppm")),
-          "Checker Base Color Texture"},
-      normal_texture_{allocator,
-                      device,
-                      assets::load_rgba8_image(
-                          assets::asset_path("textures/flat_normal.ppm")),
-                      "Flat Normal Map",
-                      render::TextureColorSpace::linear},
-      brdf_lut_texture_{allocator,
-                        device,
-                        render::create_brdf_lut_image(),
-                        "Generated BRDF LUT",
-                        render::TextureColorSpace::linear},
-      material_buffer_{
-          allocator,
-          vk::BufferCreateInfo{
-              .size = sizeof(render::MaterialGpuData),
-              .usage = VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
-              .memory_usage = VMA_MEMORY_USAGE_AUTO,
-              .allocation_flags =
-                  VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT |
-                  VMA_ALLOCATION_CREATE_MAPPED_BIT,
-              .debug_name = "Default Material Uniform Buffer",
-          },
-      }
+void MeshPass::initialize(const vk::Device& device,
+                          const vk::Allocator& allocator,
+                          assets::AssetManager& assets,
+                          const assets::MaterialViewerAssets& asset_handles,
+                          VkFormat color_format,
+                          VkFormat depth_format)
 {
-    material_data_.base_color = {0.92F, 0.96F, 1.0F, 1.0F};
-    const auto imported_gltf = assets::load_gltf_scene(
-        assets::asset_path("models/gltf/material_triangle.gltf"));
-    gltf_mesh_ = render::create_mesh_from_data(
+    device_ = &device;
+    assets_ = &assets;
+    asset_handles_ = asset_handles;
+    vertex_shader_ = vk::ShaderModule{device.logical_device(),
+                                      shader_path("raster/textured.vert.spv")};
+    fragment_shader_ = vk::ShaderModule{
+        device.logical_device(), shader_path("raster/textured.frag.spv")};
+    material_buffer_ = vk::Buffer{
         allocator,
-        device,
-        assets::merge_gltf_primitives(imported_gltf),
-        "Material Viewer glTF");
-    if (!imported_gltf.materials.empty()) {
-        material_data_ =
-            assets::material_gpu_data(imported_gltf.materials.front());
-    }
+        vk::BufferCreateInfo{
+            .size = sizeof(render::MaterialGpuData),
+            .usage = VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
+            .memory_usage = VMA_MEMORY_USAGE_AUTO,
+            .allocation_flags =
+                VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT |
+                VMA_ALLOCATION_CREATE_MAPPED_BIT,
+            .debug_name = "Default Material Uniform Buffer",
+        },
+    };
+
     upload_material_data();
     create_layouts();
     create_pipeline(color_format, depth_format);
     log().info("Mesh pass initialized with {} texture mip level(s)",
-               base_color_texture_.mip_levels());
+               texture_mip_levels());
 }
 
 void MeshPass::recreate(VkFormat color_format, VkFormat depth_format)
@@ -105,9 +72,46 @@ void MeshPass::recreate(VkFormat color_format, VkFormat depth_format)
     create_pipeline(color_format, depth_format);
 }
 
+const render::Mesh& MeshPass::cube_mesh() const noexcept
+{
+    return *assets_->mesh(asset_handles_.meshes.cube);
+}
+
+const render::Mesh& MeshPass::sphere_mesh() const noexcept
+{
+    return *assets_->mesh(asset_handles_.meshes.sphere);
+}
+
+const render::Mesh& MeshPass::obj_mesh() const noexcept
+{
+    return *assets_->mesh(asset_handles_.meshes.obj_model);
+}
+
+const render::Mesh& MeshPass::gltf_mesh() const noexcept
+{
+    return *assets_->mesh(asset_handles_.meshes.gltf_model);
+}
+
+std::uint32_t MeshPass::texture_mip_levels() const noexcept
+{
+    const auto* texture = assets_->texture(asset_handles_.base_color_texture);
+    return texture == nullptr ? 0U : texture->mip_levels();
+}
+
+VkFormat MeshPass::normal_texture_format() const noexcept
+{
+    const auto* texture = assets_->texture(asset_handles_.normal_texture);
+    return texture == nullptr ? VK_FORMAT_UNDEFINED : texture->format();
+}
+
+render::MaterialGpuData& MeshPass::material_data() noexcept
+{
+    return *assets_->material(asset_handles_.material);
+}
+
 void MeshPass::upload_material_data()
 {
-    material_buffer_.write(material_bytes(material_data_));
+    material_buffer_.write(material_bytes(material_data()));
 }
 
 void MeshPass::create_descriptors(std::span<vk::FrameContext> frames,
@@ -140,6 +144,16 @@ void MeshPass::create_descriptors(std::span<vk::FrameContext> frames,
     };
     material_descriptor_set_ =
         descriptor_pool_.allocate(material_layouts).front();
+    const auto* base_color_texture =
+        assets_->texture(asset_handles_.base_color_texture);
+    const auto* normal_texture =
+        assets_->texture(asset_handles_.normal_texture);
+    const auto* brdf_lut_texture =
+        assets_->texture(asset_handles_.brdf_lut_texture);
+    if (base_color_texture == nullptr || normal_texture == nullptr ||
+        brdf_lut_texture == nullptr) {
+        throw std::runtime_error("Mesh material textures are not loaded.");
+    }
     vk::write_uniform_buffer_descriptor(
         device_->logical_device(),
         material_descriptor_set_,
@@ -150,16 +164,16 @@ void MeshPass::create_descriptors(std::span<vk::FrameContext> frames,
         device_->logical_device(),
         material_descriptor_set_,
         render::descriptor_bindings::base_color_texture,
-        base_color_texture_.sampler(),
-        base_color_texture_.image_view(),
-        base_color_texture_.descriptor_layout());
+        base_color_texture->sampler(),
+        base_color_texture->image_view(),
+        base_color_texture->descriptor_layout());
     vk::write_combined_image_sampler_descriptor(
         device_->logical_device(),
         material_descriptor_set_,
         render::descriptor_bindings::normal_texture,
-        normal_texture_.sampler(),
-        normal_texture_.image_view(),
-        normal_texture_.descriptor_layout());
+        normal_texture->sampler(),
+        normal_texture->image_view(),
+        normal_texture->descriptor_layout());
     vk::write_combined_image_sampler_descriptor(
         device_->logical_device(),
         material_descriptor_set_,
@@ -178,9 +192,9 @@ void MeshPass::create_descriptors(std::span<vk::FrameContext> frames,
         device_->logical_device(),
         material_descriptor_set_,
         render::descriptor_bindings::brdf_lut,
-        brdf_lut_texture_.sampler(),
-        brdf_lut_texture_.image_view(),
-        brdf_lut_texture_.descriptor_layout());
+        brdf_lut_texture->sampler(),
+        brdf_lut_texture->image_view(),
+        brdf_lut_texture->descriptor_layout());
 
     std::vector<VkDescriptorSetLayout> global_layouts(frames.size(),
                                                       global_layout_.handle());
@@ -238,8 +252,9 @@ void MeshPass::record(VkCommandBuffer command_buffer,
         .extent = extent,
     };
 
-    vkCmdBindPipeline(
-        command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline_.handle());
+    vkCmdBindPipeline(command_buffer,
+                      VK_PIPELINE_BIND_POINT_GRAPHICS,
+                      pipeline_.handle());
     vkCmdSetViewport(command_buffer, 0, 1, &viewport);
     vkCmdSetScissor(command_buffer, 0, 1, &scissor);
 
