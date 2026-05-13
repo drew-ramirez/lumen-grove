@@ -72,15 +72,7 @@ swapchain_image_views(const vk::Swapchain& swapchain)
     return image_views;
 }
 
-[[nodiscard]] scene::SceneMeshHandles material_viewer_mesh_handles() noexcept
-{
-    return scene::SceneMeshHandles{
-        .cube = render::MeshHandle{0, 1},
-        .sphere = render::MeshHandle{1, 1},
-        .obj_model = render::MeshHandle{2, 1},
-        .gltf_model = render::MeshHandle{3, 1},
-    };
-}
+
 } // namespace
 
 Renderer::Renderer(Window& window,
@@ -89,6 +81,7 @@ Renderer::Renderer(Window& window,
     : window_{window}, context_{window, enable_validation}, device_{context_},
       allocator_{context_, device_},
       swapchain_{device_, context_, window.framebuffer_extent()},
+      asset_manager_{device_, allocator_},
       depth_format_{select_depth_format(device_.physical_device())},
       triangle_pass_{device_, swapchain_.format(), depth_format_},
       mesh_pass_{
@@ -99,10 +92,14 @@ Renderer::Renderer(Window& window,
       bloom_pass_{device_,
                   allocator_,
                   swapchain_.extent(),
-                  render::hdr_scene_color_format},
-      scene_{create_material_viewer_scene(material_viewer_mesh_handles())}
+                  render::hdr_scene_color_format}
 {
     try {
+        material_viewer_assets_ = asset_manager_.load_material_viewer_assets();
+        scene_handle_ = asset_manager_.add_scene(
+            "Material Viewer Scene",
+            create_material_viewer_scene(material_viewer_assets_.meshes),
+            material_viewer_preset_path());
         const auto presets = material_viewer_presets();
         if (!presets.empty()) {
             mesh_pass_.material_data() = presets.front().material;
@@ -204,10 +201,11 @@ bool Renderer::draw_frame(double delta_seconds, double elapsed_seconds)
              "Failed to reset command pool.");
 
     update_stats(delta_seconds);
+    auto& scene = active_scene();
     imgui_layer_->begin_frame();
     imgui_layer_->build_debug_panel(stats_,
-                                    scene_.directional_lights(),
-                                    scene_.point_lights(),
+                                    scene.directional_lights(),
+                                    scene.point_lights(),
                                     mesh_pass_.material_data(),
                                     tone_map_settings_,
                                     bloom_settings_,
@@ -226,8 +224,8 @@ bool Renderer::draw_frame(double delta_seconds, double elapsed_seconds)
     mesh_pass_.upload_material_data();
     imgui_layer_->build_light_gizmos(camera_data,
                                      swapchain_.extent(),
-                                     scene_.directional_lights(),
-                                     scene_.point_lights());
+                                     scene.directional_lights(),
+                                     scene.point_lights());
     record_command_buffer(
         frame.command_buffer, image_index, frame, shadow_data, elapsed_seconds);
 
@@ -496,6 +494,7 @@ void Renderer::recreate_swapchain()
 void Renderer::update_stats(double delta_seconds)
 {
     const auto extent = swapchain_.extent();
+    const auto& scene = active_scene();
     stats_ = render::RendererStats{
         .frame_time_ms = delta_seconds * 1000.0,
         .fps = delta_seconds > 0.0 ? 1.0 / delta_seconds : 0.0,
@@ -503,12 +502,12 @@ void Renderer::update_stats(double delta_seconds)
         .hdr_color_format = render::hdr_scene_color_format,
         .swapchain_extent = extent,
         .swapchain_image_count = swapchain_.image_count(),
-        .draw_count = static_cast<std::uint32_t>(scene_.renderable_count()),
-        .instance_count = static_cast<std::uint32_t>(scene_.renderable_count()),
+        .draw_count = static_cast<std::uint32_t>(scene.renderable_count()),
+        .instance_count = static_cast<std::uint32_t>(scene.renderable_count()),
         .directional_light_count =
-            static_cast<std::uint32_t>(scene_.directional_light_count()),
+            static_cast<std::uint32_t>(scene.directional_light_count()),
         .point_light_count =
-            static_cast<std::uint32_t>(scene_.point_light_count()),
+            static_cast<std::uint32_t>(scene.point_light_count()),
         .texture_mip_levels = mesh_pass_.texture_mip_levels(),
         .shadow_resolution = shadow_pass_.resolution(),
         .shadows_enabled = shadow_settings_.enabled,
@@ -524,7 +523,23 @@ void Renderer::update_stats(double delta_seconds)
             mesh_pass_.texture_mip_levels()),
     };
 }
+scene::Scene& Renderer::active_scene()
+{
+    auto* scene = asset_manager_.scene(scene_handle_);
+    if (scene == nullptr) {
+        throw std::runtime_error("Renderer active scene handle is invalid.");
+    }
+    return *scene;
+}
 
+const scene::Scene& Renderer::active_scene() const
+{
+    const auto* scene = asset_manager_.scene(scene_handle_);
+    if (scene == nullptr) {
+        throw std::runtime_error("Renderer active scene handle is invalid.");
+    }
+    return *scene;
+}
 CameraGpuData Renderer::update_camera_buffer(vk::FrameContext& frame,
                                              double delta_seconds)
 {
@@ -560,14 +575,14 @@ CameraGpuData Renderer::update_camera_buffer(vk::FrameContext& frame,
 
 void Renderer::update_lighting_buffer(vk::FrameContext& frame)
 {
-    const auto lighting_data = scene_.lighting_gpu_data();
+    const auto lighting_data = active_scene().lighting_gpu_data();
     frame.lighting_buffer.write(lighting_bytes(lighting_data));
 }
 
 render::ShadowGpuData Renderer::update_shadow_buffer(vk::FrameContext& frame)
 {
     const auto shadow_data =
-        render::shadow_gpu_data(scene_.directional_lights(), shadow_settings_);
+        render::shadow_gpu_data(active_scene().directional_lights(), shadow_settings_);
     frame.shadow_buffer.write(std::as_bytes(std::span{&shadow_data, 1}));
     return shadow_data;
 }
@@ -590,22 +605,9 @@ void Renderer::record_command_buffer(VkCommandBuffer command_buffer,
     const auto image = swapchain_.image(image_index);
     const auto image_view = swapchain_.image_view(image_index);
     const auto extent = swapchain_.extent();
-    const auto mesh_handles = material_viewer_mesh_handles();
-    const auto draws = scene_.build_draw_packets(
-        [this, mesh_handles](render::MeshHandle handle) -> const render::Mesh* {
-            if (handle == mesh_handles.cube) {
-                return &mesh_pass_.cube_mesh();
-            }
-            if (handle == mesh_handles.sphere) {
-                return &mesh_pass_.sphere_mesh();
-            }
-            if (handle == mesh_handles.obj_model) {
-                return &mesh_pass_.obj_mesh();
-            }
-            if (handle == mesh_handles.gltf_model) {
-                return &mesh_pass_.gltf_mesh();
-            }
-            return nullptr;
+    const auto draws = active_scene().build_draw_packets(
+        [this](render::MeshHandle handle) {
+            return asset_manager_.mesh(handle);
         },
         elapsed_seconds);
 

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "assets/AssetManager.hpp"
 #include "passes/BloomPass.hpp"
 #include "passes/ClearPass.hpp"
 #include "passes/MeshPass.hpp"
@@ -54,6 +55,8 @@ class Renderer {
     void destroy_swapchain_sync() noexcept;
     void recreate_swapchain();
     void update_stats(double delta_seconds);
+    [[nodiscard]] scene::Scene& active_scene();
+    [[nodiscard]] const scene::Scene& active_scene() const;
     [[nodiscard]] CameraGpuData update_camera_buffer(vk::FrameContext& frame,
                                                      double delta_seconds);
     void update_lighting_buffer(vk::FrameContext& frame);
@@ -70,6 +73,9 @@ class Renderer {
     vk::Device device_;
     vk::Allocator allocator_;
     vk::Swapchain swapchain_;
+    assets::AssetManager asset_manager_;
+    assets::MaterialViewerAssets material_viewer_assets_{};
+    render::SceneHandle scene_handle_{};
     VkFormat depth_format_{VK_FORMAT_UNDEFINED};
     vk::Image depth_image_{};
     vk::Image hdr_color_image_{};
@@ -80,7 +86,6 @@ class Renderer {
     passes::SkyboxPass skybox_pass_;
     passes::ToneMapPass tone_map_pass_;
     passes::BloomPass bloom_pass_;
-    scene::Scene scene_;
     std::unique_ptr<render::ImGuiLayer> imgui_layer_;
     std::array<vk::FrameContext, frames_in_flight> frames_{};
     std::vector<VkSemaphore> image_render_finished_{};
