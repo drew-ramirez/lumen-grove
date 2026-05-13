@@ -1,8 +1,10 @@
 #version 450
 
+#include "common/bindings.glsl"
+
 layout(location = 0) in vec3 inColor;
 
-layout(set = 1, binding = 0) uniform MaterialBlock {
+layout(set = LG_SET_MATERIAL, binding = LG_BINDING_MATERIAL_DATA) uniform MaterialBlock {
     vec4 baseColor;
 } materialData;
 

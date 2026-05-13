@@ -30,4 +30,11 @@ inline constexpr std::uint32_t bloom_color = 1;
 inline constexpr std::uint32_t source_color = 0;
 } // namespace post_descriptor_bindings
 
+namespace shader_manifest {
+inline constexpr const char* bindings_include = "common/bindings.glsl";
+inline constexpr const char* global_set_macro = "LG_SET_GLOBAL";
+inline constexpr const char* material_set_macro = "LG_SET_MATERIAL";
+inline constexpr const char* object_set_macro = "LG_SET_OBJECT";
+} // namespace shader_manifest
+
 } // namespace lg::render

@@ -1,9 +1,11 @@
 #version 450
 
+#include "common/bindings.glsl"
+
 layout(location = 0) in vec2 inUv;
 
-layout(set = 0, binding = 0) uniform sampler2D sceneColor;
-layout(set = 0, binding = 1) uniform sampler2D bloomColor;
+layout(set = LG_SET_GLOBAL, binding = LG_POST_BINDING_SCENE_COLOR) uniform sampler2D sceneColor;
+layout(set = LG_SET_GLOBAL, binding = LG_POST_BINDING_BLOOM_COLOR) uniform sampler2D bloomColor;
 
 layout(push_constant) uniform ToneMapPushConstants {
     float exposure;

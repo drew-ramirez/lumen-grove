@@ -183,6 +183,7 @@ set(LUMEN_GROVE_SHADERS
     ${CMAKE_SOURCE_DIR}/shaders/raster/triangle.vert)
 
 set(LUMEN_GROVE_SHADER_INCLUDES
+    ${CMAKE_SOURCE_DIR}/shaders/common/bindings.glsl
     ${CMAKE_SOURCE_DIR}/shaders/common/lights.glsl
     ${CMAKE_SOURCE_DIR}/shaders/common/pbr.glsl)
 

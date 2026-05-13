@@ -1,9 +1,11 @@
 #version 450
 
+#include "common/bindings.glsl"
+
 layout(location = 0) in vec3 inPosition;
 layout(location = 1) in vec3 inColor;
 
-layout(set = 0, binding = 0) uniform CameraBlock {
+layout(set = LG_SET_GLOBAL, binding = LG_BINDING_CAMERA) uniform CameraBlock {
     mat4 view;
     mat4 projection;
     mat4 viewProjection;
