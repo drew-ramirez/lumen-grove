@@ -21,6 +21,7 @@ struct MaterialViewerPreset {
 [[nodiscard]] std::span<const MaterialViewerPreset>
 material_viewer_presets() noexcept;
 [[nodiscard]] std::filesystem::path material_viewer_preset_path();
-[[nodiscard]] scene::Scene create_material_viewer_scene();
+[[nodiscard]] scene::Scene
+create_material_viewer_scene(const scene::SceneMeshHandles& meshes);
 
 } // namespace lg

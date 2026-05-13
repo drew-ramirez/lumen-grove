@@ -3,6 +3,7 @@
 #include "scene/Components.hpp"
 
 #include <cstddef>
+#include <functional>
 #include <span>
 #include <string_view>
 #include <vector>
@@ -11,6 +12,8 @@ namespace lg::scene {
 
 class Scene {
   public:
+    using MeshResolver = std::function<const render::Mesh*(render::MeshHandle)>;
+
     void add(Renderable renderable);
     [[nodiscard]] bool remove(std::string_view name);
     [[nodiscard]] std::size_t renderable_count() const noexcept;
@@ -25,7 +28,7 @@ class Scene {
     [[nodiscard]] std::span<const PointLight> point_lights() const noexcept;
     [[nodiscard]] render::LightingGpuData lighting_gpu_data() const;
     [[nodiscard]] std::vector<render::DrawPacket>
-    build_draw_packets(const MeshRegistry& meshes,
+    build_draw_packets(const MeshResolver& resolve_mesh,
                        double elapsed_seconds) const;
 
   private:
@@ -34,6 +37,6 @@ class Scene {
     std::vector<PointLight> point_lights_{};
 };
 
-[[nodiscard]] Scene create_demo_scene();
+[[nodiscard]] Scene create_demo_scene(const SceneMeshHandles& meshes);
 
 } // namespace lg::scene

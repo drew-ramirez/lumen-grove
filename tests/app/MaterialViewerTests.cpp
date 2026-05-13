@@ -24,15 +24,31 @@ TEST_CASE("Material viewer scene places sphere cube and glTF model",
     const lg::render::Mesh sphere{};
     const lg::render::Mesh obj{};
     const lg::render::Mesh gltf{};
-    const lg::scene::MeshRegistry registry{
-        .cube = cube,
-        .sphere = sphere,
-        .obj_model = obj,
-        .gltf_model = gltf,
+    const lg::scene::SceneMeshHandles handles{
+        .cube = lg::render::MeshHandle{0, 1},
+        .sphere = lg::render::MeshHandle{1, 1},
+        .obj_model = lg::render::MeshHandle{2, 1},
+        .gltf_model = lg::render::MeshHandle{3, 1},
     };
 
-    const auto scene = lg::create_material_viewer_scene();
-    const auto draws = scene.build_draw_packets(registry, 0.0);
+    const auto scene = lg::create_material_viewer_scene(handles);
+    const auto draws = scene.build_draw_packets(
+        [&](lg::render::MeshHandle handle) -> const lg::render::Mesh* {
+            if (handle == handles.cube) {
+                return &cube;
+            }
+            if (handle == handles.sphere) {
+                return &sphere;
+            }
+            if (handle == handles.obj_model) {
+                return &obj;
+            }
+            if (handle == handles.gltf_model) {
+                return &gltf;
+            }
+            return nullptr;
+        },
+        0.0);
 
     REQUIRE(scene.renderable_count() == 3);
     REQUIRE(scene.directional_light_count() == 1);

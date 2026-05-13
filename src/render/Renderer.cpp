@@ -72,6 +72,15 @@ swapchain_image_views(const vk::Swapchain& swapchain)
     return image_views;
 }
 
+[[nodiscard]] scene::SceneMeshHandles material_viewer_mesh_handles() noexcept
+{
+    return scene::SceneMeshHandles{
+        .cube = render::MeshHandle{0, 1},
+        .sphere = render::MeshHandle{1, 1},
+        .obj_model = render::MeshHandle{2, 1},
+        .gltf_model = render::MeshHandle{3, 1},
+    };
+}
 } // namespace
 
 Renderer::Renderer(Window& window,
@@ -91,7 +100,7 @@ Renderer::Renderer(Window& window,
                   allocator_,
                   swapchain_.extent(),
                   render::hdr_scene_color_format},
-      scene_{create_material_viewer_scene()}
+      scene_{create_material_viewer_scene(material_viewer_mesh_handles())}
 {
     try {
         const auto presets = material_viewer_presets();
@@ -581,12 +590,22 @@ void Renderer::record_command_buffer(VkCommandBuffer command_buffer,
     const auto image = swapchain_.image(image_index);
     const auto image_view = swapchain_.image_view(image_index);
     const auto extent = swapchain_.extent();
+    const auto mesh_handles = material_viewer_mesh_handles();
     const auto draws = scene_.build_draw_packets(
-        scene::MeshRegistry{
-            .cube = mesh_pass_.cube_mesh(),
-            .sphere = mesh_pass_.sphere_mesh(),
-            .obj_model = mesh_pass_.obj_mesh(),
-            .gltf_model = mesh_pass_.gltf_mesh(),
+        [this, mesh_handles](render::MeshHandle handle) -> const render::Mesh* {
+            if (handle == mesh_handles.cube) {
+                return &mesh_pass_.cube_mesh();
+            }
+            if (handle == mesh_handles.sphere) {
+                return &mesh_pass_.sphere_mesh();
+            }
+            if (handle == mesh_handles.obj_model) {
+                return &mesh_pass_.obj_mesh();
+            }
+            if (handle == mesh_handles.gltf_model) {
+                return &mesh_pass_.gltf_mesh();
+            }
+            return nullptr;
         },
         elapsed_seconds);
 

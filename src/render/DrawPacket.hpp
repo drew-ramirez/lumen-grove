@@ -1,6 +1,8 @@
 #pragma once
 
-#include \
+#include "render/Handle.hpp"
+
+#include <cstdint>
 
 #include <glm/mat4x4.hpp>
 
