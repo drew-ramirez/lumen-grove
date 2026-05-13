@@ -3,12 +3,15 @@
 #include "render/Handle.hpp"
 #include "render/Materials.hpp"
 #include "render/Mesh.hpp"
+#include "render/Texture.hpp"
+#include "scene/Scene.hpp"
 
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <string>
 #include <string_view>
+#include <variant>
 #include <vector>
 
 namespace lg::vk {
@@ -20,7 +23,12 @@ namespace lg::assets {
 
 enum class AssetKind {
     mesh,
+    texture,
+    cubemap,
     material,
+    scene,
+    pipeline,
+    image,
 };
 
 [[nodiscard]] std::string_view asset_kind_name(AssetKind kind) noexcept;
@@ -39,6 +47,14 @@ struct AssetDebugSnapshot {
     std::vector<AssetDebugRecord> records{};
 };
 
+struct MaterialViewerAssets {
+    scene::SceneMeshHandles meshes{};
+    render::TextureHandle base_color_texture{};
+    render::TextureHandle normal_texture{};
+    render::TextureHandle brdf_lut_texture{};
+    render::MaterialHandle material{};
+};
+
 class AssetManager {
   public:
     AssetManager() = default;
@@ -49,14 +65,34 @@ class AssetManager {
     AssetManager(AssetManager&&) = delete;
     AssetManager& operator=(AssetManager&&) = delete;
 
+    [[nodiscard]] MaterialViewerAssets load_material_viewer_assets();
+
     [[nodiscard]] render::MeshHandle
     add_mesh(std::string_view name,
              render::Mesh mesh,
              std::filesystem::path source_path = {});
+    [[nodiscard]] render::TextureHandle
+    add_texture(std::string_view name,
+                render::Texture texture,
+                std::filesystem::path source_path = {});
+    [[nodiscard]] render::CubemapHandle
+    add_cubemap(std::string_view name,
+                render::CubemapTexture cubemap,
+                std::filesystem::path source_path = {});
     [[nodiscard]] render::MaterialHandle
     add_material(std::string_view name,
                  render::MaterialGpuData material,
                  std::filesystem::path source_path = {});
+    [[nodiscard]] render::SceneHandle
+    add_scene(std::string_view name,
+              scene::Scene scene,
+              std::filesystem::path source_path = {});
+    [[nodiscard]] render::PipelineHandle
+    register_pipeline(std::string_view name,
+                      std::filesystem::path source_path = {});
+    [[nodiscard]] render::ImageHandle
+    register_image(std::string_view name,
+                   std::filesystem::path source_path = {});
 
     [[nodiscard]] render::MeshHandle
     replace_mesh(render::MeshHandle handle,
@@ -64,20 +100,35 @@ class AssetManager {
                  render::Mesh mesh,
                  std::filesystem::path source_path = {});
     void destroy(render::MeshHandle handle) noexcept;
+    void destroy(render::TextureHandle handle) noexcept;
+    void destroy(render::CubemapHandle handle) noexcept;
     void destroy(render::MaterialHandle handle) noexcept;
+    void destroy(render::SceneHandle handle) noexcept;
+    void destroy(render::PipelineHandle handle) noexcept;
+    void destroy(render::ImageHandle handle) noexcept;
 
     [[nodiscard]] const render::Mesh*
     mesh(render::MeshHandle handle) const noexcept;
+    [[nodiscard]] const render::Texture*
+    texture(render::TextureHandle handle) const noexcept;
+    [[nodiscard]] const render::CubemapTexture*
+    cubemap(render::CubemapHandle handle) const noexcept;
     [[nodiscard]] render::MaterialGpuData*
     material(render::MaterialHandle handle) noexcept;
     [[nodiscard]] const render::MaterialGpuData*
     material(render::MaterialHandle handle) const noexcept;
+    [[nodiscard]] scene::Scene* scene(render::SceneHandle handle) noexcept;
+    [[nodiscard]] const scene::Scene*
+    scene(render::SceneHandle handle) const noexcept;
 
     [[nodiscard]] bool is_alive(render::MeshHandle handle) const noexcept;
+    [[nodiscard]] bool is_alive(render::TextureHandle handle) const noexcept;
     [[nodiscard]] bool is_alive(render::MaterialHandle handle) const noexcept;
+    [[nodiscard]] bool is_alive(render::SceneHandle handle) const noexcept;
 
     [[nodiscard]] AssetDebugSnapshot debug_snapshot() const;
     [[nodiscard]] std::size_t live_asset_count() const noexcept;
+    [[nodiscard]] std::size_t live_pipeline_count() const noexcept;
 
   private:
     template <typename Resource> struct Slot {
@@ -113,7 +164,12 @@ class AssetManager {
     const vk::Device* device_{nullptr};
     const vk::Allocator* allocator_{nullptr};
     std::vector<Slot<render::Mesh>> meshes_{};
+    std::vector<Slot<render::Texture>> textures_{};
+    std::vector<Slot<render::CubemapTexture>> cubemaps_{};
     std::vector<Slot<render::MaterialGpuData>> materials_{};
+    std::vector<Slot<scene::Scene>> scenes_{};
+    std::vector<Slot<std::monostate>> pipelines_{};
+    std::vector<Slot<std::monostate>> images_{};
 };
 
 } // namespace lg::assets
