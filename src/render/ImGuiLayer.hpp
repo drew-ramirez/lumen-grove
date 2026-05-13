@@ -16,6 +16,10 @@
 
 struct GLFWwindow;
 
+namespace lg::assets {
+struct AssetDebugSnapshot;
+} // namespace lg::assets
+
 namespace lg::render {
 
 struct ImGuiLayerCreateInfo {
@@ -57,7 +61,8 @@ class ImGuiLayer {
                            ToneMapSettings& tone_map_settings,
                            BloomSettings& bloom_settings,
                            EnvironmentSettings& environment_settings,
-                           ShadowSettings& shadow_settings);
+                           ShadowSettings& shadow_settings,
+                           const assets::AssetDebugSnapshot& asset_snapshot);
     void
     build_light_gizmos(const CameraGpuData& camera_data,
                        VkExtent2D extent,

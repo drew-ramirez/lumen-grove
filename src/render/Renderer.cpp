@@ -206,6 +206,7 @@ bool Renderer::draw_frame(double delta_seconds, double elapsed_seconds)
 
     update_stats(delta_seconds);
     auto& scene = active_scene();
+    const auto asset_snapshot = asset_manager_.debug_snapshot();
     imgui_layer_->begin_frame();
     imgui_layer_->build_debug_panel(stats_,
                                     scene.directional_lights(),
@@ -214,7 +215,8 @@ bool Renderer::draw_frame(double delta_seconds, double elapsed_seconds)
                                     tone_map_settings_,
                                     bloom_settings_,
                                     environment_settings_,
-                                    shadow_settings_);
+                                    shadow_settings_,
+                                    asset_snapshot);
     const auto camera_data = update_camera_buffer(frame, delta_seconds);
     update_lighting_buffer(frame);
     const auto shadow_data = update_shadow_buffer(frame);
@@ -517,6 +519,7 @@ void Renderer::update_stats(double delta_seconds)
         .shadows_enabled = shadow_settings_.enabled,
         .bloom_extent = bloom_pass_.extent(),
         .bloom_enabled = bloom_settings_.enabled,
+        .asset_count = asset_manager_.live_asset_count(),
         .estimated_gpu_bytes = tools::estimate_tiny_renderer_gpu_bytes(
             extent,
             swapchain_.image_count(),
