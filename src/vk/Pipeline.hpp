@@ -1,5 +1,7 @@
 #pragma once
 
+#include "render/RenderState.hpp"
+
 #include <volk.h>
 
 #include <span>
@@ -10,6 +12,7 @@ namespace lg::vk {
 struct GraphicsPipelineCreateInfo {
     VkFormat color_format{VK_FORMAT_UNDEFINED};
     VkFormat depth_format{VK_FORMAT_UNDEFINED};
+    render::RenderStateDesc render_state{};
     VkShaderModule vertex_shader{VK_NULL_HANDLE};
     VkShaderModule fragment_shader{VK_NULL_HANDLE};
     std::span<const VkVertexInputBindingDescription> vertex_bindings{};
