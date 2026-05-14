@@ -44,6 +44,7 @@ set(LUMEN_GROVE_CORE_SOURCES
     src/passes/TrianglePass.cpp
     src/platform/Window.cpp
     src/render/Camera.cpp
+    src/render/GpuScene.cpp
     src/render/ImGuiLayer.cpp
     src/render/LightGizmos.cpp
     src/render/Lighting.cpp
@@ -97,6 +98,7 @@ set(LUMEN_GROVE_CORE_HEADERS
     src/render/Camera.hpp
     src/render/DescriptorModel.hpp
     src/render/DrawPacket.hpp
+    src/render/GpuScene.hpp
     src/render/Handle.hpp
     src/render/ImGuiLayer.hpp
     src/render/LightGizmos.hpp
@@ -203,6 +205,7 @@ set(LUMEN_GROVE_SHADERS
 
 set(LUMEN_GROVE_SHADER_INCLUDES
     ${CMAKE_SOURCE_DIR}/shaders/common/bindings.glsl
+    ${CMAKE_SOURCE_DIR}/shaders/common/gpu_scene.glsl
     ${CMAKE_SOURCE_DIR}/shaders/common/lights.glsl
     ${CMAKE_SOURCE_DIR}/shaders/common/pbr.glsl)
 
@@ -253,6 +256,7 @@ add_executable(lumen_grove_tests
     tests/assets/ObjLoaderTests.cpp
     tests/math/CameraTests.cpp
     tests/render/DescriptorModelTests.cpp
+    tests/render/GpuSceneTests.cpp
     tests/render/LightGizmoTests.cpp
     tests/render/LightingTests.cpp
     tests/render/MaterialTests.cpp
@@ -299,6 +303,7 @@ set(LUMEN_GROVE_FORMAT_FILES
     tests/assets/ObjLoaderTests.cpp
     tests/math/CameraTests.cpp
     tests/render/DescriptorModelTests.cpp
+    tests/render/GpuSceneTests.cpp
     tests/render/LightGizmoTests.cpp
     tests/render/LightingTests.cpp
     tests/render/MaterialTests.cpp
