@@ -1,5 +1,6 @@
 #include "vk/ShaderInterface.hpp"
 
+#include "render/DescriptorModel.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -9,6 +10,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <unordered_map>
+#include <utility>
 
 namespace lg::vk {
 namespace {
@@ -411,5 +413,205 @@ void require_shader_sources(const ShaderInterfaceSpec& spec,
     }
 }
 
+ShaderInterfaceSpec make_textured_mesh_shader_spec()
+{
+    using namespace lg::render;
+    return ShaderInterfaceSpec{
+        .name = "textured mesh",
+        .descriptors =
+            {
+                {descriptor_sets::global,
+                 descriptor_bindings::camera,
+                 VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
+                 VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
+                 "camera"},
+                {descriptor_sets::global,
+                 descriptor_bindings::lighting,
+                 VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
+                 VK_SHADER_STAGE_FRAGMENT_BIT,
+                 "lighting"},
+                {descriptor_sets::global,
+                 descriptor_bindings::shadow_data,
+                 VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
+                 VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
+                 "shadow_data"},
+                {descriptor_sets::global,
+                 descriptor_bindings::shadow_map,
+                 VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+                 VK_SHADER_STAGE_FRAGMENT_BIT,
+                 "shadow_map"},
+                {descriptor_sets::material,
+                 descriptor_bindings::material_data,
+                 VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
+                 VK_SHADER_STAGE_FRAGMENT_BIT,
+                 "material_data"},
+                {descriptor_sets::material,
+                 descriptor_bindings::base_color_texture,
+                 VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+                 VK_SHADER_STAGE_FRAGMENT_BIT,
+                 "base_color_texture"},
+                {descriptor_sets::material,
+                 descriptor_bindings::normal_texture,
+                 VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+                 VK_SHADER_STAGE_FRAGMENT_BIT,
+                 "normal_texture"},
+                {descriptor_sets::material,
+                 descriptor_bindings::irradiance_map,
+                 VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+                 VK_SHADER_STAGE_FRAGMENT_BIT,
+                 "irradiance_map"},
+                {descriptor_sets::material,
+                 descriptor_bindings::prefiltered_environment,
+                 VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+                 VK_SHADER_STAGE_FRAGMENT_BIT,
+                 "prefiltered_environment"},
+                {descriptor_sets::material,
+                 descriptor_bindings::brdf_lut,
+                 VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+                 VK_SHADER_STAGE_FRAGMENT_BIT,
+                 "brdf_lut"},
+            },
+        .push_constants = {{VK_SHADER_STAGE_VERTEX_BIT,
+                            64,
+                            "ObjectPushConstants"}},
+        .vertex_inputs =
+            {
+                {0, VK_FORMAT_R32G32B32_SFLOAT, "inPosition"},
+                {1, VK_FORMAT_R32G32B32_SFLOAT, "inColor"},
+                {2, VK_FORMAT_R32G32B32_SFLOAT, "inNormal"},
+                {3, VK_FORMAT_R32G32_SFLOAT, "inUv"},
+                {4, VK_FORMAT_R32G32B32A32_SFLOAT, "inTangent"},
+            },
+    };
+}
+
+ShaderInterfaceSpec make_basic_mesh_shader_spec()
+{
+    using namespace lg::render;
+    return ShaderInterfaceSpec{
+        .name = "basic mesh",
+        .descriptors =
+            {
+                {descriptor_sets::global,
+                 descriptor_bindings::camera,
+                 VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
+                 VK_SHADER_STAGE_VERTEX_BIT,
+                 "camera"},
+                {descriptor_sets::material,
+                 descriptor_bindings::material_data,
+                 VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
+                 VK_SHADER_STAGE_FRAGMENT_BIT,
+                 "material_data"},
+            },
+        .push_constants = {{VK_SHADER_STAGE_VERTEX_BIT,
+                            64,
+                            "ObjectPushConstants"}},
+        .vertex_inputs =
+            {
+                {0, VK_FORMAT_R32G32B32_SFLOAT, "inPosition"},
+                {1, VK_FORMAT_R32G32B32_SFLOAT, "inColor"},
+            },
+    };
+}
+
+ShaderInterfaceSpec make_shadow_shader_spec()
+{
+    return ShaderInterfaceSpec{
+        .name = "shadow depth",
+        .descriptors = {},
+        .push_constants = {{VK_SHADER_STAGE_VERTEX_BIT,
+                            128,
+                            "ShadowPushConstants"}},
+        .vertex_inputs = {{0, VK_FORMAT_R32G32B32_SFLOAT, "inPosition"}},
+    };
+}
+
+ShaderInterfaceSpec make_skybox_shader_spec()
+{
+    using namespace lg::render;
+    return ShaderInterfaceSpec{
+        .name = "skybox",
+        .descriptors =
+            {
+                {descriptor_sets::global,
+                 descriptor_bindings::camera,
+                 VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
+                 VK_SHADER_STAGE_FRAGMENT_BIT,
+                 "camera"},
+                {descriptor_sets::material,
+                 post_descriptor_bindings::source_color,
+                 VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+                 VK_SHADER_STAGE_FRAGMENT_BIT,
+                 "environment"},
+            },
+    };
+}
+
+ShaderInterfaceSpec make_tone_map_shader_spec()
+{
+    using namespace lg::render;
+    return ShaderInterfaceSpec{
+        .name = "tone map",
+        .descriptors =
+            {
+                {descriptor_sets::global,
+                 post_descriptor_bindings::scene_color,
+                 VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+                 VK_SHADER_STAGE_FRAGMENT_BIT,
+                 "scene_color"},
+                {descriptor_sets::global,
+                 post_descriptor_bindings::bloom_color,
+                 VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+                 VK_SHADER_STAGE_FRAGMENT_BIT,
+                 "bloom_color"},
+            },
+        .push_constants = {{VK_SHADER_STAGE_FRAGMENT_BIT,
+                            16,
+                            "ToneMapPushConstants"}},
+    };
+}
+
+ShaderInterfaceSpec make_bloom_extract_shader_spec()
+{
+    using namespace lg::render;
+    return ShaderInterfaceSpec{
+        .name = "bloom extract",
+        .descriptors =
+            {
+                {descriptor_sets::global,
+                 post_descriptor_bindings::source_color,
+                 VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+                 VK_SHADER_STAGE_FRAGMENT_BIT,
+                 "source_color"},
+            },
+        .push_constants = {{VK_SHADER_STAGE_FRAGMENT_BIT,
+                            16,
+                            "BloomPushConstants"}},
+    };
+}
+
+ShaderInterfaceSpec make_bloom_blur_shader_spec()
+{
+    using namespace lg::render;
+    return ShaderInterfaceSpec{
+        .name = "bloom blur",
+        .descriptors =
+            {
+                {descriptor_sets::global,
+                 post_descriptor_bindings::source_color,
+                 VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+                 VK_SHADER_STAGE_FRAGMENT_BIT,
+                 "source_color"},
+            },
+        .push_constants = {{VK_SHADER_STAGE_FRAGMENT_BIT,
+                            16,
+                            "BlurPushConstants"}},
+    };
+}
+
+ShaderInterfaceSpec make_triangle_shader_spec()
+{
+    return ShaderInterfaceSpec{.name = "triangle"};
+}
 
 } // namespace lg::vk

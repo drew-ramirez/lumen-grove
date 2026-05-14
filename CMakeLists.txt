@@ -169,6 +169,9 @@ endif()
 add_executable(lumen_grove src/main.cpp)
 target_link_libraries(lumen_grove PRIVATE lumen_grove::core)
 
+add_executable(lumen_grove_shader_validator src/tools/validate_shaders.cpp)
+target_link_libraries(lumen_grove_shader_validator PRIVATE lumen_grove::core)
+
 set(LUMEN_GROVE_SHADERS
     ${CMAKE_SOURCE_DIR}/shaders/post/blur.frag
     ${CMAKE_SOURCE_DIR}/shaders/post/bright_extract.frag
@@ -260,11 +263,13 @@ include(Catch)
 catch_discover_tests(lumen_grove_tests)
 
 add_test(NAME lumen_grove_smoke COMMAND lumen_grove --smoke)
+add_test(NAME shader_interface_manifest COMMAND lumen_grove_shader_validator)
 
 set(LUMEN_GROVE_FORMAT_FILES
     ${LUMEN_GROVE_CORE_SOURCES}
     ${LUMEN_GROVE_CORE_HEADERS}
     src/main.cpp
+    src/tools/validate_shaders.cpp
     tests/app/ApplicationTests.cpp
     tests/app/InputTests.cpp
     tests/app/MaterialViewerTests.cpp

@@ -89,9 +89,13 @@ void require_shader_sources(const ShaderInterfaceSpec& spec,
                             std::span<const std::filesystem::path> sources,
                             const std::filesystem::path& include_root);
 
-[[nodiscard]] ShaderInterfaceSpec make_legacy_mesh_shader_spec();
+[[nodiscard]] ShaderInterfaceSpec make_textured_mesh_shader_spec();
+[[nodiscard]] ShaderInterfaceSpec make_basic_mesh_shader_spec();
+[[nodiscard]] ShaderInterfaceSpec make_shadow_shader_spec();
 [[nodiscard]] ShaderInterfaceSpec make_skybox_shader_spec();
+[[nodiscard]] ShaderInterfaceSpec make_tone_map_shader_spec();
 [[nodiscard]] ShaderInterfaceSpec make_bloom_extract_shader_spec();
+[[nodiscard]] ShaderInterfaceSpec make_bloom_blur_shader_spec();
 [[nodiscard]] ShaderInterfaceSpec make_triangle_shader_spec();
 
 } // namespace lg::vk
