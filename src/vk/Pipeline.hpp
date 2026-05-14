@@ -1,9 +1,11 @@
 #pragma once
 
 #include "render/RenderState.hpp"
+#include "vk/ShaderInterface.hpp"
 
 #include <volk.h>
 
+#include <filesystem>
 #include <span>
 #include <string_view>
 
@@ -19,6 +21,9 @@ struct GraphicsPipelineCreateInfo {
     std::span<const VkVertexInputAttributeDescription> vertex_attributes{};
     std::span<const VkDescriptorSetLayout> descriptor_set_layouts{};
     std::span<const VkPushConstantRange> push_constant_ranges{};
+    const ShaderInterfaceSpec* shader_interface{nullptr};
+    std::span<const std::filesystem::path> shader_sources{};
+    std::filesystem::path shader_include_root{};
     std::string_view debug_name{"Graphics"};
     bool depth_test_enabled{false};
 };
