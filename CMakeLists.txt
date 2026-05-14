@@ -34,6 +34,7 @@ set(LUMEN_GROVE_CORE_SOURCES
     src/assets/GltfLoader.cpp
     src/assets/ImageLoader.cpp
     src/assets/ObjLoader.cpp
+    src/compute/GpuCulling.cpp
     src/core/Logger.cpp
     src/passes/BloomPass.cpp
     src/passes/ClearPass.cpp
@@ -66,6 +67,7 @@ set(LUMEN_GROVE_CORE_SOURCES
     src/vk/Commands.cpp
     src/vk/DebugUtils.cpp
     src/vk/Descriptor.cpp
+    src/vk/DescriptorIndexing.cpp
     src/vk/Device.cpp
     src/vk/Image.cpp
     src/vk/Memory.cpp
@@ -88,6 +90,7 @@ set(LUMEN_GROVE_CORE_HEADERS
     src/assets/GltfLoader.hpp
     src/assets/ImageLoader.hpp
     src/assets/ObjLoader.hpp
+    src/compute/GpuCulling.hpp
     src/core/Logger.hpp
     src/core/Math.hpp
     src/passes/BloomPass.hpp
@@ -129,6 +132,7 @@ set(LUMEN_GROVE_CORE_HEADERS
     src/vk/DebugUtils.hpp
     src/vk/DeletionQueue.hpp
     src/vk/Descriptor.hpp
+    src/vk/DescriptorIndexing.hpp
     src/vk/Device.hpp
     src/vk/FrameContext.hpp
     src/vk/Image.hpp
@@ -263,6 +267,7 @@ add_executable(lumen_grove_tests
     tests/math/CameraTests.cpp
     tests/render/BatcherTests.cpp
     tests/render/CullingTests.cpp
+    tests/render/GpuDrivenFeatureTests.cpp
     tests/render/DescriptorModelTests.cpp
     tests/render/GpuSceneTests.cpp
     tests/render/LightGizmoTests.cpp
@@ -312,6 +317,7 @@ set(LUMEN_GROVE_FORMAT_FILES
     tests/math/CameraTests.cpp
     tests/render/BatcherTests.cpp
     tests/render/CullingTests.cpp
+    tests/render/GpuDrivenFeatureTests.cpp
     tests/render/DescriptorModelTests.cpp
     tests/render/GpuSceneTests.cpp
     tests/render/LightGizmoTests.cpp
