@@ -21,6 +21,11 @@ std::filesystem::path shader_path(const char* relative_path)
     return std::filesystem::path{LG_SHADER_DIR} / relative_path;
 }
 
+std::filesystem::path shader_source_path(const char* relative_path)
+{
+    return std::filesystem::path{LG_SOURCE_DIR} / "shaders" / relative_path;
+}
+
 std::array<std::filesystem::path, assets::cubemap_face_count>
 debug_environment_faces()
 {
@@ -203,20 +208,29 @@ void SkyboxPass::create_pipeline(VkFormat color_format)
         camera_layout_.handle(),
         environment_layout_.handle(),
     };
-    pipeline_ =
-        vk::GraphicsPipeline{device_->logical_device(),
-                             vk::GraphicsPipelineCreateInfo{
-                                 .color_format = color_format,
-                                 .depth_format = VK_FORMAT_UNDEFINED,
-                                 .vertex_shader = vertex_shader_.handle(),
-                                 .fragment_shader = fragment_shader_.handle(),
-                                 .vertex_bindings = {},
-                                 .vertex_attributes = {},
-                                 .descriptor_set_layouts = descriptor_layouts,
-                                 .push_constant_ranges = {},
-                                 .debug_name = "Skybox",
-                                 .depth_test_enabled = false,
-                             }};
+    const std::array shader_sources{
+        shader_source_path("raster/skybox.vert"),
+        shader_source_path("raster/skybox.frag"),
+    };
+    const auto shader_spec = vk::make_skybox_shader_spec();
+    pipeline_ = vk::GraphicsPipeline{
+        device_->logical_device(),
+        vk::GraphicsPipelineCreateInfo{
+            .color_format = color_format,
+            .depth_format = VK_FORMAT_UNDEFINED,
+            .vertex_shader = vertex_shader_.handle(),
+            .fragment_shader = fragment_shader_.handle(),
+            .vertex_bindings = {},
+            .vertex_attributes = {},
+            .descriptor_set_layouts = descriptor_layouts,
+            .push_constant_ranges = {},
+            .shader_interface = &shader_spec,
+            .shader_sources = shader_sources,
+            .shader_include_root =
+                std::filesystem::path{LG_SOURCE_DIR} / "shaders",
+            .debug_name = "Skybox",
+            .depth_test_enabled = false,
+        }};
 }
 
 } // namespace lg::passes
