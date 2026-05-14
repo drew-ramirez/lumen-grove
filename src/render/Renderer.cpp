@@ -83,7 +83,8 @@ Renderer::Renderer(Window& window,
       swapchain_{device_, context_, window.framebuffer_extent()},
       asset_manager_{device_, allocator_},
       depth_format_{select_depth_format(device_.physical_device())},
-      triangle_pass_{device_, swapchain_.format(), depth_format_},
+      triangle_pass_{
+          device_, pipeline_cache_, swapchain_.format(), depth_format_},
       shadow_pass_{device_, allocator_, depth_format_, shadow_resolution},
       skybox_pass_{device_, allocator_, render::hdr_scene_color_format},
       tone_map_pass_{device_, swapchain_.format()},
@@ -96,10 +97,18 @@ Renderer::Renderer(Window& window,
         material_viewer_assets_ = asset_manager_.load_material_viewer_assets();
         mesh_pass_.initialize(device_,
                               allocator_,
+                              pipeline_cache_,
                               asset_manager_,
                               material_viewer_assets_,
                               render::hdr_scene_color_format,
                               depth_format_);
+        (void)asset_manager_.register_pipeline("Triangle Pipeline");
+        (void)asset_manager_.register_pipeline("Directional Shadow Pipeline");
+        (void)asset_manager_.register_pipeline("Skybox Pipeline");
+        (void)asset_manager_.register_pipeline("Mesh Opaque Pipeline");
+        (void)asset_manager_.register_pipeline("Bloom Extract Pipeline");
+        (void)asset_manager_.register_pipeline("Bloom Blur Pipeline");
+        (void)asset_manager_.register_pipeline("Tone Map Pipeline");
         scene_handle_ = asset_manager_.add_scene(
             "Material Viewer Scene",
             create_material_viewer_scene(material_viewer_assets_.meshes),
@@ -520,6 +529,7 @@ void Renderer::update_stats(double delta_seconds)
         .bloom_extent = bloom_pass_.extent(),
         .bloom_enabled = bloom_settings_.enabled,
         .asset_count = asset_manager_.live_asset_count(),
+        .pipeline_count = pipeline_cache_.size(),
         .estimated_gpu_bytes = tools::estimate_tiny_renderer_gpu_bytes(
             extent,
             swapchain_.image_count(),

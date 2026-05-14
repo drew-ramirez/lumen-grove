@@ -18,6 +18,7 @@
 #include "vk/FrameContext.hpp"
 #include "vk/Image.hpp"
 #include "vk/Memory.hpp"
+#include "vk/PipelineCache.hpp"
 #include "vk/Swapchain.hpp"
 #include "vk/VulkanContext.hpp"
 
@@ -74,6 +75,7 @@ class Renderer {
     vk::Allocator allocator_;
     vk::Swapchain swapchain_;
     assets::AssetManager asset_manager_;
+    vk::PipelineCache pipeline_cache_{};
     assets::MaterialViewerAssets material_viewer_assets_{};
     render::SceneHandle scene_handle_{};
     VkFormat depth_format_{VK_FORMAT_UNDEFINED};

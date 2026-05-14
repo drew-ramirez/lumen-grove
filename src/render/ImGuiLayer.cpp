@@ -289,7 +289,9 @@ void ImGuiLayer::build_debug_panel(
     ImGui::Text("Bloom %ux%u%s",
                 stats.bloom_extent.width,
                 stats.bloom_extent.height,
-                stats.bloom_enabled ? "" : " disabled");    ImGui::Text("Assets %zu", stats.asset_count);
+                stats.bloom_enabled ? "" : " disabled");
+    ImGui::Text(
+        "Assets %zu, pipelines %zu", stats.asset_count, stats.pipeline_count);
     ImGui::Text("GPU estimate %.2f MiB",
                 static_cast<double>(stats.estimated_gpu_bytes) /
                     (1024.0 * 1024.0));

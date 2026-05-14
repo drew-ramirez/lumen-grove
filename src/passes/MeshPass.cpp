@@ -6,6 +6,7 @@
 #include "render/DrawPacket.hpp"
 #include "render/Lighting.hpp"
 #include "render/ShadowConfig.hpp"
+#include "vk/DebugUtils.hpp"
 #include "vk/Device.hpp"
 #include "vk/FrameContext.hpp"
 
@@ -14,6 +15,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <stdexcept>
+#include <utility>
 #include <vector>
 
 namespace lg::passes {
@@ -24,6 +26,10 @@ std::filesystem::path shader_path(const char* relative_path)
     return std::filesystem::path{LG_SHADER_DIR} / relative_path;
 }
 
+std::filesystem::path shader_source_path(const char* relative_path)
+{
+    return std::filesystem::path{LG_SOURCE_DIR} / "shaders" / relative_path;
+}
 
 [[nodiscard]] std::span<const std::byte>
 material_bytes(const render::MaterialGpuData& material)
@@ -35,12 +41,14 @@ material_bytes(const render::MaterialGpuData& material)
 
 void MeshPass::initialize(const vk::Device& device,
                           const vk::Allocator& allocator,
+                          vk::PipelineCache& pipeline_cache,
                           assets::AssetManager& assets,
                           const assets::MaterialViewerAssets& asset_handles,
                           VkFormat color_format,
                           VkFormat depth_format)
 {
     device_ = &device;
+    pipeline_cache_ = &pipeline_cache;
     assets_ = &assets;
     asset_handles_ = asset_handles;
     vertex_shader_ = vk::ShaderModule{device.logical_device(),
@@ -254,7 +262,7 @@ void MeshPass::record(VkCommandBuffer command_buffer,
 
     vkCmdBindPipeline(command_buffer,
                       VK_PIPELINE_BIND_POINT_GRAPHICS,
-                      pipeline_.handle());
+                      pipeline_.pipeline->handle());
     vkCmdSetViewport(command_buffer, 0, 1, &viewport);
     vkCmdSetScissor(command_buffer, 0, 1, &scissor);
 
@@ -264,7 +272,7 @@ void MeshPass::record(VkCommandBuffer command_buffer,
     };
     vkCmdBindDescriptorSets(command_buffer,
                             VK_PIPELINE_BIND_POINT_GRAPHICS,
-                            pipeline_.layout(),
+                            pipeline_.pipeline->layout(),
                             0,
                             static_cast<std::uint32_t>(descriptor_sets.size()),
                             descriptor_sets.data(),
@@ -290,7 +298,7 @@ void MeshPass::record(VkCommandBuffer command_buffer,
             command_buffer, draw.mesh->index_buffer(), 0, VK_INDEX_TYPE_UINT32);
 
         vkCmdPushConstants(command_buffer,
-                           pipeline_.layout(),
+                           pipeline_.pipeline->layout(),
                            VK_SHADER_STAGE_VERTEX_BIT,
                            0,
                            sizeof(glm::mat4),
@@ -408,29 +416,51 @@ void MeshPass::create_pipeline(VkFormat color_format, VkFormat depth_format)
         material_layout_.handle(),
         object_layout_.handle(),
     };
+    const std::array shader_sources{
+        shader_source_path("raster/textured.vert"),
+        shader_source_path("raster/textured.frag"),
+    };
+    const auto shader_spec = vk::make_textured_mesh_shader_spec();
     const VkPushConstantRange model_push_constants{
         .stageFlags = VK_SHADER_STAGE_VERTEX_BIT,
         .offset = 0,
         .size = sizeof(glm::mat4),
     };
+    auto render_state =
+        render::make_render_state_desc(render::MaterialVariant::opaque,
+                                       color_format,
+                                       depth_format,
+                                       "raster/textured.vert",
+                                       "raster/textured.frag");
+    render_state.descriptor_layouts = {
+        vk::object_handle(global_layout_.handle()),
+        vk::object_handle(material_layout_.handle()),
+        vk::object_handle(object_layout_.handle()),
+    };
+    render_state.push_constant_ranges = {model_push_constants};
 
     // The pipeline layout mirrors the descriptor model: set 0 is per-frame
     // camera data, set 1 is material data, and set 2 is reserved for object or
     // storage data
-    pipeline_ = vk::GraphicsPipeline{
+    pipeline_ = pipeline_cache_->get_or_create(
         device_->logical_device(),
         vk::GraphicsPipelineCreateInfo{
             .color_format = color_format,
             .depth_format = depth_format,
+            .render_state = std::move(render_state),
             .vertex_shader = vertex_shader_.handle(),
             .fragment_shader = fragment_shader_.handle(),
             .vertex_bindings = std::span{&binding, 1},
             .vertex_attributes = attributes,
             .descriptor_set_layouts = descriptor_layouts,
             .push_constant_ranges = std::span{&model_push_constants, 1},
+            .shader_interface = &shader_spec,
+            .shader_sources = shader_sources,
+            .shader_include_root =
+                std::filesystem::path{LG_SOURCE_DIR} / "shaders",
             .debug_name = "Mesh",
             .depth_test_enabled = true,
-        }};
+        });
 }
 
 } // namespace lg::passes

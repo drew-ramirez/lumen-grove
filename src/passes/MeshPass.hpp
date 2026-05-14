@@ -6,6 +6,7 @@
 #include "render/Texture.hpp"
 #include "vk/Descriptor.hpp"
 #include "vk/Pipeline.hpp"
+#include "vk/PipelineCache.hpp"
 #include "vk/ShaderModule.hpp"
 
 #include <volk.h>
@@ -31,6 +32,7 @@ class MeshPass {
     MeshPass() = default;
     void initialize(const vk::Device& device,
                     const vk::Allocator& allocator,
+                    vk::PipelineCache& pipeline_cache,
                     assets::AssetManager& assets,
                     const assets::MaterialViewerAssets& asset_handles,
                     VkFormat color_format,
@@ -68,6 +70,7 @@ class MeshPass {
     void create_pipeline(VkFormat color_format, VkFormat depth_format);
 
     const vk::Device* device_{nullptr};
+    vk::PipelineCache* pipeline_cache_{nullptr};
     assets::AssetManager* assets_{nullptr};
     assets::MaterialViewerAssets asset_handles_{};
     vk::ShaderModule vertex_shader_{};
@@ -76,7 +79,7 @@ class MeshPass {
     vk::DescriptorSetLayout global_layout_{};
     vk::DescriptorSetLayout material_layout_{};
     vk::DescriptorSetLayout object_layout_{};
-    vk::GraphicsPipeline pipeline_{};
+    vk::PipelineView pipeline_{};
     vk::DescriptorPool descriptor_pool_{};
     VkDescriptorSet material_descriptor_set_{VK_NULL_HANDLE};
 };
