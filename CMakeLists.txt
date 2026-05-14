@@ -44,7 +44,9 @@ set(LUMEN_GROVE_CORE_SOURCES
     src/passes/TrianglePass.cpp
     src/platform/Window.cpp
     src/render/Batcher.cpp
+    src/render/Bounds.cpp
     src/render/Camera.cpp
+    src/render/Culling.cpp
     src/render/GpuScene.cpp
     src/render/ImGuiLayer.cpp
     src/render/LightGizmos.cpp
@@ -97,7 +99,9 @@ set(LUMEN_GROVE_CORE_HEADERS
     src/passes/TrianglePass.hpp
     src/platform/Window.hpp
     src/render/Batcher.hpp
+    src/render/Bounds.hpp
     src/render/Camera.hpp
+    src/render/Culling.hpp
     src/render/DescriptorModel.hpp
     src/render/DrawPacket.hpp
     src/render/GpuScene.hpp
@@ -258,6 +262,7 @@ add_executable(lumen_grove_tests
     tests/assets/ObjLoaderTests.cpp
     tests/math/CameraTests.cpp
     tests/render/BatcherTests.cpp
+    tests/render/CullingTests.cpp
     tests/render/DescriptorModelTests.cpp
     tests/render/GpuSceneTests.cpp
     tests/render/LightGizmoTests.cpp
@@ -306,6 +311,7 @@ set(LUMEN_GROVE_FORMAT_FILES
     tests/assets/ObjLoaderTests.cpp
     tests/math/CameraTests.cpp
     tests/render/BatcherTests.cpp
+    tests/render/CullingTests.cpp
     tests/render/DescriptorModelTests.cpp
     tests/render/GpuSceneTests.cpp
     tests/render/LightGizmoTests.cpp
