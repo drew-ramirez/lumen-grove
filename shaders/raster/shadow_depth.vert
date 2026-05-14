@@ -1,5 +1,7 @@
 #version 450
 
+#include "common/bindings.glsl"
+
 layout(location = 0) in vec3 inPosition;
 
 layout(push_constant) uniform ShadowPushConstants {

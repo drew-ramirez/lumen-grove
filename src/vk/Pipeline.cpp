@@ -34,6 +34,24 @@ GraphicsPipeline::GraphicsPipeline(
     VkDevice device, const GraphicsPipelineCreateInfo& create_info)
     : device_{device}
 {
+    if (create_info.shader_interface != nullptr &&
+        !create_info.shader_sources.empty()) {
+        require_shader_sources(*create_info.shader_interface,
+                               create_info.shader_sources,
+                               create_info.shader_include_root);
+    }
+    auto render_state = create_info.render_state;
+    if (render_state.color_format == VK_FORMAT_UNDEFINED) {
+        render_state.color_format = create_info.color_format;
+    }
+    if (render_state.depth_format == VK_FORMAT_UNDEFINED) {
+        render_state.depth_format = create_info.depth_format;
+    }
+    if (create_info.depth_test_enabled) {
+        render_state.depth_test_enabled = true;
+        render_state.depth_write_enabled = true;
+    }
+
     const VkPipelineLayoutCreateInfo layout_info{
         .sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,
         .pNext = nullptr,
@@ -88,7 +106,7 @@ GraphicsPipeline::GraphicsPipeline(
         .sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO,
         .pNext = nullptr,
         .flags = 0,
-        .topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST,
+        .topology = render_state.topology,
         .primitiveRestartEnable = VK_FALSE,
     };
     const VkPipelineViewportStateCreateInfo viewport_state{
@@ -107,8 +125,8 @@ GraphicsPipeline::GraphicsPipeline(
         .depthClampEnable = VK_FALSE,
         .rasterizerDiscardEnable = VK_FALSE,
         .polygonMode = VK_POLYGON_MODE_FILL,
-        .cullMode = VK_CULL_MODE_NONE,
-        .frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE,
+        .cullMode = render_state.cull_mode,
+        .frontFace = render_state.front_face,
         .depthBiasEnable = VK_FALSE,
         .depthBiasConstantFactor = 0.0F,
         .depthBiasClamp = 0.0F,
@@ -130,9 +148,10 @@ GraphicsPipeline::GraphicsPipeline(
         .sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO,
         .pNext = nullptr,
         .flags = 0,
-        .depthTestEnable = create_info.depth_test_enabled ? VK_TRUE : VK_FALSE,
-        .depthWriteEnable = create_info.depth_test_enabled ? VK_TRUE : VK_FALSE,
-        .depthCompareOp = VK_COMPARE_OP_LESS,
+        .depthTestEnable = render_state.depth_test_enabled ? VK_TRUE : VK_FALSE,
+        .depthWriteEnable =
+            render_state.depth_write_enabled ? VK_TRUE : VK_FALSE,
+        .depthCompareOp = render_state.depth_compare_op,
         .depthBoundsTestEnable = VK_FALSE,
         .stencilTestEnable = VK_FALSE,
         .front = VkStencilOpState{},
@@ -141,12 +160,12 @@ GraphicsPipeline::GraphicsPipeline(
         .maxDepthBounds = 1.0F,
     };
     const VkPipelineColorBlendAttachmentState color_blend_attachment{
-        .blendEnable = VK_FALSE,
-        .srcColorBlendFactor = VK_BLEND_FACTOR_ONE,
-        .dstColorBlendFactor = VK_BLEND_FACTOR_ZERO,
+        .blendEnable = render_state.color_blend_enabled ? VK_TRUE : VK_FALSE,
+        .srcColorBlendFactor = VK_BLEND_FACTOR_SRC_ALPHA,
+        .dstColorBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA,
         .colorBlendOp = VK_BLEND_OP_ADD,
         .srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE,
-        .dstAlphaBlendFactor = VK_BLEND_FACTOR_ZERO,
+        .dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA,
         .alphaBlendOp = VK_BLEND_OP_ADD,
         .colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |
                           VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT,
@@ -158,34 +177,31 @@ GraphicsPipeline::GraphicsPipeline(
         .logicOpEnable = VK_FALSE,
         .logicOp = VK_LOGIC_OP_COPY,
         .attachmentCount =
-            create_info.color_format == VK_FORMAT_UNDEFINED ? 0U : 1U,
-        .pAttachments = create_info.color_format == VK_FORMAT_UNDEFINED
+            render_state.color_format == VK_FORMAT_UNDEFINED ? 0U : 1U,
+        .pAttachments = render_state.color_format == VK_FORMAT_UNDEFINED
                             ? nullptr
                             : &color_blend_attachment,
         .blendConstants = {0.0F, 0.0F, 0.0F, 0.0F},
-    };
-    const std::array dynamic_states{
-        VK_DYNAMIC_STATE_VIEWPORT,
-        VK_DYNAMIC_STATE_SCISSOR,
     };
     const VkPipelineDynamicStateCreateInfo dynamic_state{
         .sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO,
         .pNext = nullptr,
         .flags = 0,
-        .dynamicStateCount = static_cast<std::uint32_t>(dynamic_states.size()),
-        .pDynamicStates = dynamic_states.data(),
+        .dynamicStateCount =
+            static_cast<std::uint32_t>(render_state.dynamic_states.size()),
+        .pDynamicStates = render_state.dynamic_states.data(),
     };
     const VkPipelineRenderingCreateInfo rendering_info{
         .sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO,
         .pNext = nullptr,
         .viewMask = 0,
         .colorAttachmentCount =
-            create_info.color_format == VK_FORMAT_UNDEFINED ? 0U : 1U,
+            render_state.color_format == VK_FORMAT_UNDEFINED ? 0U : 1U,
         .pColorAttachmentFormats =
-            create_info.color_format == VK_FORMAT_UNDEFINED
+            render_state.color_format == VK_FORMAT_UNDEFINED
                 ? nullptr
-                : &create_info.color_format,
-        .depthAttachmentFormat = create_info.depth_format,
+                : &render_state.color_format,
+        .depthAttachmentFormat = render_state.depth_format,
         .stencilAttachmentFormat = VK_FORMAT_UNDEFINED,
     };
     const VkGraphicsPipelineCreateInfo pipeline_info{
@@ -200,7 +216,7 @@ GraphicsPipeline::GraphicsPipeline(
         .pViewportState = &viewport_state,
         .pRasterizationState = &rasterization,
         .pMultisampleState = &multisample,
-        .pDepthStencilState = create_info.depth_format == VK_FORMAT_UNDEFINED
+        .pDepthStencilState = render_state.depth_format == VK_FORMAT_UNDEFINED
                                   ? nullptr
                                   : &depth_stencil,
         .pColorBlendState = &color_blend,

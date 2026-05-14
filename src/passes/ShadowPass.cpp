@@ -30,6 +30,11 @@ std::filesystem::path shader_path(const char* relative_path)
     return std::filesystem::path{LG_SHADER_DIR} / relative_path;
 }
 
+std::filesystem::path shader_source_path(const char* relative_path)
+{
+    return std::filesystem::path{LG_SOURCE_DIR} / "shaders" / relative_path;
+}
+
 [[nodiscard]] VkSampler create_shadow_sampler(VkDevice device)
 {
     const VkSamplerCreateInfo create_info{
@@ -71,17 +76,6 @@ void ShadowPass::record(VkCommandBuffer command_buffer,
                         std::span<const render::DrawPacket> draws,
                         const render::ShadowGpuData& shadow_data) const
 {
-    vk::transition_image_layout(command_buffer,
-                                depth_image_.handle(),
-                                VK_IMAGE_ASPECT_DEPTH_BIT,
-                                VK_IMAGE_LAYOUT_UNDEFINED,
-                                VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL,
-                                VK_PIPELINE_STAGE_2_NONE,
-                                VK_ACCESS_2_NONE,
-                                VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT |
-                                    VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT,
-                                VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT);
-
     const VkRenderingAttachmentInfo depth_attachment{
         .sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
         .pNext = nullptr,
@@ -149,17 +143,6 @@ void ShadowPass::record(VkCommandBuffer command_buffer,
         vkCmdDrawIndexed(command_buffer, draw.mesh->index_count(), 1, 0, 0, 0);
     }
     vkCmdEndRendering(command_buffer);
-
-    vk::transition_image_layout(command_buffer,
-                                depth_image_.handle(),
-                                VK_IMAGE_ASPECT_DEPTH_BIT,
-                                VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL,
-                                descriptor_layout(),
-                                VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT |
-                                    VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT,
-                                VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
-                                VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
-                                VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
 }
 
 ShadowPass::ShadowPass(const vk::Device& device,
@@ -198,6 +181,10 @@ ShadowPass::ShadowPass(const vk::Device& device,
         .offset = 0,
         .size = sizeof(ShadowPushConstants),
     };
+    const std::array shader_sources{
+        shader_source_path("raster/shadow_depth.vert"),
+    };
+    const auto shader_spec = vk::make_shadow_shader_spec();
 
     pipeline_ = vk::GraphicsPipeline{
         device_,
@@ -210,6 +197,10 @@ ShadowPass::ShadowPass(const vk::Device& device,
             .vertex_attributes = std::span{&position_attribute, 1},
             .descriptor_set_layouts = {},
             .push_constant_ranges = std::span{&push_constants, 1},
+            .shader_interface = &shader_spec,
+            .shader_sources = shader_sources,
+            .shader_include_root =
+                std::filesystem::path{LG_SOURCE_DIR} / "shaders",
             .debug_name = "Directional Shadow",
             .depth_test_enabled = true,
         }};

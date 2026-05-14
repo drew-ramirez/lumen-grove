@@ -1,15 +1,17 @@
 #version 450
 
+#include "common/bindings.glsl"
+
 layout(location = 0) in vec2 inNdc;
 
-layout(set = 0, binding = 0) uniform CameraBlock {
+layout(set = LG_SET_GLOBAL, binding = LG_BINDING_CAMERA) uniform CameraBlock {
     mat4 view;
     mat4 projection;
     mat4 viewProjection;
     vec4 cameraPosition;
 } cameraData;
 
-layout(set = 1, binding = 0) uniform samplerCube environmentMap;
+layout(set = LG_SET_MATERIAL, binding = LG_POST_BINDING_SOURCE_COLOR) uniform samplerCube environmentMap;
 
 layout(location = 0) out vec4 outColor;
 

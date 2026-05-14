@@ -1,6 +1,7 @@
 #pragma once
 
 #include "render/DrawPacket.hpp"
+#include "render/Handle.hpp"
 #include "render/Lighting.hpp"
 
 #include <cstdint>
@@ -14,23 +15,16 @@ class Mesh;
 
 namespace lg::scene {
 
-enum class MeshId {
-    cube,
-    sphere,
-    obj_model,
-    gltf_model,
-};
-
-struct MeshRegistry {
-    const render::Mesh& cube;
-    const render::Mesh& sphere;
-    const render::Mesh& obj_model;
-    const render::Mesh& gltf_model;
+struct SceneMeshHandles {
+    render::MeshHandle cube{};
+    render::MeshHandle sphere{};
+    render::MeshHandle obj_model{};
+    render::MeshHandle gltf_model{};
 };
 
 struct Renderable {
     std::string name{};
-    MeshId mesh{MeshId::cube};
+    render::MeshHandle mesh{};
     glm::vec3 position{};
     glm::vec3 scale{1.0F, 1.0F, 1.0F};
     glm::vec3 rotation_axis{0.0F, 1.0F, 0.0F};

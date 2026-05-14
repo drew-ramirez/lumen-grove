@@ -1,5 +1,6 @@
 #version 450
 
+#include "common/bindings.glsl"
 #include "common/lights.glsl"
 #include "common/pbr.glsl"
 
@@ -10,35 +11,35 @@ layout(location = 3) in vec3 inWorldPosition;
 layout(location = 4) in vec4 inTangent;
 layout(location = 5) in vec4 inShadowPosition;
 
-layout(set = 0, binding = 1) uniform LightingBlock {
+layout(set = LG_SET_GLOBAL, binding = LG_BINDING_LIGHTING) uniform LightingBlock {
     LightingGpuData lighting;
 } lightingData;
 
-layout(set = 0, binding = 0) uniform CameraBlock {
+layout(set = LG_SET_GLOBAL, binding = LG_BINDING_CAMERA) uniform CameraBlock {
     mat4 view;
     mat4 projection;
     mat4 viewProjection;
     vec4 cameraPosition;
 } cameraData;
 
-layout(set = 0, binding = 2) uniform ShadowBlock {
+layout(set = LG_SET_GLOBAL, binding = LG_BINDING_SHADOW_DATA) uniform ShadowBlock {
     mat4 lightViewProjection;
     vec4 parameters;
 } shadowData;
 
-layout(set = 1, binding = 0) uniform MaterialBlock {
+layout(set = LG_SET_MATERIAL, binding = LG_BINDING_MATERIAL_DATA) uniform MaterialBlock {
     vec4 baseColor;
     vec4 pbrFactors;
     vec4 emissive;
     vec4 iblParameters;
 } materialData;
 
-layout(set = 1, binding = 1) uniform sampler2D baseColorTexture;
-layout(set = 1, binding = 2) uniform sampler2D normalTexture;
-layout(set = 1, binding = 3) uniform samplerCube irradianceMap;
-layout(set = 1, binding = 4) uniform samplerCube prefilteredEnvironment;
-layout(set = 1, binding = 5) uniform sampler2D brdfLut;
-layout(set = 0, binding = 3) uniform sampler2D shadowMap;
+layout(set = LG_SET_MATERIAL, binding = LG_BINDING_BASE_COLOR_TEXTURE) uniform sampler2D baseColorTexture;
+layout(set = LG_SET_MATERIAL, binding = LG_BINDING_NORMAL_TEXTURE) uniform sampler2D normalTexture;
+layout(set = LG_SET_MATERIAL, binding = LG_BINDING_IRRADIANCE_MAP) uniform samplerCube irradianceMap;
+layout(set = LG_SET_MATERIAL, binding = LG_BINDING_PREFILTERED_ENVIRONMENT) uniform samplerCube prefilteredEnvironment;
+layout(set = LG_SET_MATERIAL, binding = LG_BINDING_BRDF_LUT) uniform sampler2D brdfLut;
+layout(set = LG_SET_GLOBAL, binding = LG_BINDING_SHADOW_MAP) uniform sampler2D shadowMap;
 
 layout(location = 0) out vec4 outColor;
 

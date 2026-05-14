@@ -13,22 +13,6 @@
 namespace lg::scene {
 namespace {
 
-[[nodiscard]] const render::Mesh& mesh_for_id(const MeshRegistry& meshes,
-                                              MeshId id)
-{
-    switch (id) {
-    case MeshId::cube:
-        return meshes.cube;
-    case MeshId::sphere:
-        return meshes.sphere;
-    case MeshId::obj_model:
-        return meshes.obj_model;
-    case MeshId::gltf_model:
-        return meshes.gltf_model;
-    }
-    return meshes.cube;
-}
-
 [[nodiscard]] glm::mat4 model_matrix(const Renderable& renderable,
                                      double elapsed_seconds)
 {
@@ -112,7 +96,7 @@ render::LightingGpuData Scene::lighting_gpu_data() const
 }
 
 std::vector<render::DrawPacket>
-Scene::build_draw_packets(const MeshRegistry& meshes,
+Scene::build_draw_packets(const MeshResolver& resolve_mesh,
                           double elapsed_seconds) const
 {
     std::vector<render::DrawPacket> packets{};
@@ -130,7 +114,8 @@ Scene::build_draw_packets(const MeshRegistry& meshes,
 
     for (const auto* renderable : sorted) {
         packets.push_back(render::DrawPacket{
-            .mesh = &mesh_for_id(meshes, renderable->mesh),
+            .mesh_handle = renderable->mesh,
+            .mesh = resolve_mesh(renderable->mesh),
             .model = model_matrix(*renderable, elapsed_seconds),
             .sort_key = renderable->sort_key,
         });
@@ -138,7 +123,7 @@ Scene::build_draw_packets(const MeshRegistry& meshes,
     return packets;
 }
 
-Scene create_demo_scene()
+Scene create_demo_scene(const SceneMeshHandles& meshes)
 {
     Scene scene{};
     constexpr int grid_width = 3;
@@ -153,7 +138,7 @@ Scene create_demo_scene()
                              static_cast<float>(grid_height - 1) * 0.5F;
             scene.add(Renderable{
                 .name = "cube_" + std::to_string(z * grid_width + x),
-                .mesh = MeshId::cube,
+                .mesh = meshes.cube,
                 .position = {fx * 1.25F, -0.4F, fz * 1.25F - 1.0F},
                 .scale = {0.36F, 0.36F, 0.36F},
                 .rotation_axis = {0.2F + fx * 0.05F, 1.0F, 0.35F},
@@ -165,7 +150,7 @@ Scene create_demo_scene()
 
     scene.add(Renderable{
         .name = "simple_pyramid",
-        .mesh = MeshId::obj_model,
+        .mesh = meshes.obj_model,
         .position = {0.0F, 0.55F, -1.2F},
         .scale = {0.95F, 0.95F, 0.95F},
         .rotation_axis = {0.0F, 1.0F, 0.0F},

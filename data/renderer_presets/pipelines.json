@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "note": "Documented render-state presets for roadmap 08. Runtime defaults stay compiled until a parser is justified.",
+  "pipelines": [
+    {
+      "name": "mesh_opaque",
+      "variant": "Opaque",
+      "topology": "triangle_list",
+      "cullMode": "none",
+      "depthTest": true,
+      "depthWrite": true,
+      "blend": false
+    },
+    {
+      "name": "mesh_alpha_mask",
+      "variant": "AlphaMask",
+      "topology": "triangle_list",
+      "cullMode": "none",
+      "depthTest": true,
+      "depthWrite": true,
+      "blend": false
+    },
+    {
+      "name": "mesh_transparent",
+      "variant": "Transparent",
+      "topology": "triangle_list",
+      "cullMode": "none",
+      "depthTest": true,
+      "depthWrite": false,
+      "blend": true
+    },
+    {
+      "name": "shadow_depth",
+      "variant": "DepthOnly",
+      "topology": "triangle_list",
+      "cullMode": "none",
+      "depthTest": true,
+      "depthWrite": true,
+      "blend": false
+    }
+  ]
+}

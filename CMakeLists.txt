@@ -29,6 +29,7 @@ set(LUMEN_GROVE_CORE_SOURCES
     src/app/Input.cpp
     src/app/MaterialViewer.cpp
     src/app/Time.cpp
+    src/assets/AssetManager.cpp
     src/assets/AssetPaths.cpp
     src/assets/GltfLoader.cpp
     src/assets/ImageLoader.cpp
@@ -48,6 +49,8 @@ set(LUMEN_GROVE_CORE_SOURCES
     src/render/Lighting.cpp
     src/render/Mesh.cpp
     src/render/Renderer.cpp
+    src/render/RenderGraph.cpp
+    src/render/RenderState.cpp
     src/render/ShadowConfig.cpp
     src/render/TangentBuilder.cpp
     src/render/Texture.cpp
@@ -61,6 +64,8 @@ set(LUMEN_GROVE_CORE_SOURCES
     src/vk/Image.cpp
     src/vk/Memory.cpp
     src/vk/Pipeline.cpp
+    src/vk/PipelineCache.cpp
+    src/vk/ShaderInterface.cpp
     src/vk/ShaderModule.cpp
     src/vk/Swapchain.cpp
     src/vk/Sync.cpp
@@ -72,6 +77,7 @@ set(LUMEN_GROVE_CORE_HEADERS
     src/app/Input.hpp
     src/app/MaterialViewer.hpp
     src/app/Time.hpp
+    src/assets/AssetManager.hpp
     src/assets/AssetPaths.hpp
     src/assets/GltfLoader.hpp
     src/assets/ImageLoader.hpp
@@ -89,6 +95,7 @@ set(LUMEN_GROVE_CORE_HEADERS
     src/render/Camera.hpp
     src/render/DescriptorModel.hpp
     src/render/DrawPacket.hpp
+    src/render/Handle.hpp
     src/render/ImGuiLayer.hpp
     src/render/LightGizmos.hpp
     src/render/Lighting.hpp
@@ -97,6 +104,8 @@ set(LUMEN_GROVE_CORE_HEADERS
     src/render/RenderTargets.hpp
     src/render/Renderer.hpp
     src/render/RendererStats.hpp
+    src/render/RenderGraph.hpp
+    src/render/RenderState.hpp
     src/render/ShadowConfig.hpp
     src/render/TangentBuilder.hpp
     src/render/Texture.hpp
@@ -113,6 +122,8 @@ set(LUMEN_GROVE_CORE_HEADERS
     src/vk/Image.hpp
     src/vk/Memory.hpp
     src/vk/Pipeline.hpp
+    src/vk/PipelineCache.hpp
+    src/vk/ShaderInterface.hpp
     src/vk/ShaderModule.hpp
     src/vk/Swapchain.hpp
     src/vk/Sync.hpp
@@ -156,13 +167,20 @@ target_link_libraries(lumen_grove_core
         Vulkan::Vulkan)
 
 if(MSVC)
-    target_compile_options(lumen_grove_core PRIVATE /W4 /permissive-)
+    target_compile_options(lumen_grove_core PRIVATE /W4 /permissive- /EHsc)
 else()
     target_compile_options(lumen_grove_core PRIVATE -Wall -Wextra -Wpedantic)
 endif()
 
 add_executable(lumen_grove src/main.cpp)
 target_link_libraries(lumen_grove PRIVATE lumen_grove::core)
+
+add_executable(lumen_grove_shader_validator src/tools/validate_shaders.cpp)
+target_link_libraries(lumen_grove_shader_validator PRIVATE lumen_grove::core)
+if(MSVC)
+    target_compile_options(lumen_grove PRIVATE /EHsc)
+    target_compile_options(lumen_grove_shader_validator PRIVATE /EHsc)
+endif()
 
 set(LUMEN_GROVE_SHADERS
     ${CMAKE_SOURCE_DIR}/shaders/post/blur.frag
@@ -180,6 +198,7 @@ set(LUMEN_GROVE_SHADERS
     ${CMAKE_SOURCE_DIR}/shaders/raster/triangle.vert)
 
 set(LUMEN_GROVE_SHADER_INCLUDES
+    ${CMAKE_SOURCE_DIR}/shaders/common/bindings.glsl
     ${CMAKE_SOURCE_DIR}/shaders/common/lights.glsl
     ${CMAKE_SOURCE_DIR}/shaders/common/pbr.glsl)
 
@@ -224,6 +243,7 @@ add_executable(lumen_grove_tests
     tests/app/InputTests.cpp
     tests/app/MaterialViewerTests.cpp
     tests/app/TimeTests.cpp
+    tests/assets/AssetManagerTests.cpp
     tests/assets/GltfLoaderTests.cpp
     tests/assets/ImageLoaderTests.cpp
     tests/assets/ObjLoaderTests.cpp
@@ -233,6 +253,8 @@ add_executable(lumen_grove_tests
     tests/render/LightingTests.cpp
     tests/render/MaterialTests.cpp
     tests/render/MeshTests.cpp
+    tests/render/PipelineCacheTests.cpp
+    tests/render/RenderGraphTests.cpp
     tests/render/RenderTargetsTests.cpp
     tests/render/ShadowConfigTests.cpp
     tests/render/TangentBuilderTests.cpp
@@ -240,11 +262,15 @@ add_executable(lumen_grove_tests
     tests/scene/SceneTests.cpp
     tests/smoke/basic_renderer_smoke.cpp
     tests/smoke/windowed_renderer_smoke.cpp
-    tests/vk/DeletionQueueTests.cpp)
+    tests/vk/DeletionQueueTests.cpp
+    tests/vk/ShaderInterfaceTests.cpp)
 target_link_libraries(lumen_grove_tests
     PRIVATE
         Catch2::Catch2WithMain
         lumen_grove::core)
+if(MSVC)
+    target_compile_options(lumen_grove_tests PRIVATE /EHsc)
+endif()
 add_dependencies(lumen_grove_tests compile_shaders)
 
 include(CTest)
@@ -252,15 +278,18 @@ include(Catch)
 catch_discover_tests(lumen_grove_tests)
 
 add_test(NAME lumen_grove_smoke COMMAND lumen_grove --smoke)
+add_test(NAME shader_interface_manifest COMMAND lumen_grove_shader_validator)
 
 set(LUMEN_GROVE_FORMAT_FILES
     ${LUMEN_GROVE_CORE_SOURCES}
     ${LUMEN_GROVE_CORE_HEADERS}
     src/main.cpp
+    src/tools/validate_shaders.cpp
     tests/app/ApplicationTests.cpp
     tests/app/InputTests.cpp
     tests/app/MaterialViewerTests.cpp
     tests/app/TimeTests.cpp
+    tests/assets/AssetManagerTests.cpp
     tests/assets/GltfLoaderTests.cpp
     tests/assets/ImageLoaderTests.cpp
     tests/assets/ObjLoaderTests.cpp
@@ -270,6 +299,8 @@ set(LUMEN_GROVE_FORMAT_FILES
     tests/render/LightingTests.cpp
     tests/render/MaterialTests.cpp
     tests/render/MeshTests.cpp
+    tests/render/PipelineCacheTests.cpp
+    tests/render/RenderGraphTests.cpp
     tests/render/RenderTargetsTests.cpp
     tests/render/ShadowConfigTests.cpp
     tests/render/TangentBuilderTests.cpp
@@ -277,7 +308,8 @@ set(LUMEN_GROVE_FORMAT_FILES
     tests/scene/SceneTests.cpp
     tests/smoke/basic_renderer_smoke.cpp
     tests/smoke/windowed_renderer_smoke.cpp
-    tests/vk/DeletionQueueTests.cpp)
+    tests/vk/DeletionQueueTests.cpp
+    tests/vk/ShaderInterfaceTests.cpp)
 
 if(WIN32)
     list(APPEND LUMEN_GROVE_LLVM_HINTS

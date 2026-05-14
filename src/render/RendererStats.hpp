@@ -23,6 +23,8 @@ struct RendererStats {
     bool shadows_enabled{false};
     VkExtent2D bloom_extent{};
     bool bloom_enabled{false};
+    std::size_t asset_count{0};
+    std::size_t pipeline_count{0};
     std::size_t estimated_gpu_bytes{0};
 };
 

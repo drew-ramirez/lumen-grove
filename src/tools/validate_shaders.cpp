@@ -1,0 +1,91 @@
+#include "vk/ShaderInterface.hpp"
+
+#include <filesystem>
+#include <iostream>
+#include <span>
+#include <string>
+#include <vector>
+
+namespace {
+
+struct ShaderValidationCase {
+    lg::vk::ShaderInterfaceSpec spec{};
+    std::vector<std::filesystem::path> sources{};
+};
+
+[[nodiscard]] std::filesystem::path shader_dir()
+{
+    return std::filesystem::path{LG_SOURCE_DIR} / "shaders";
+}
+
+[[nodiscard]] std::filesystem::path shader_path(const char* relative_path)
+{
+    return shader_dir() / relative_path;
+}
+
+[[nodiscard]] std::vector<ShaderValidationCase> validation_cases()
+{
+    return {
+        ShaderValidationCase{
+            .spec = lg::vk::make_triangle_shader_spec(),
+            .sources = {shader_path("raster/triangle.vert"),
+                        shader_path("raster/triangle.frag")},
+        },
+        ShaderValidationCase{
+            .spec = lg::vk::make_basic_mesh_shader_spec(),
+            .sources = {shader_path("raster/mesh.vert"),
+                        shader_path("raster/mesh.frag")},
+        },
+        ShaderValidationCase{
+            .spec = lg::vk::make_textured_mesh_shader_spec(),
+            .sources = {shader_path("raster/textured.vert"),
+                        shader_path("raster/textured.frag")},
+        },
+        ShaderValidationCase{
+            .spec = lg::vk::make_shadow_shader_spec(),
+            .sources = {shader_path("raster/shadow_depth.vert")},
+        },
+        ShaderValidationCase{
+            .spec = lg::vk::make_skybox_shader_spec(),
+            .sources = {shader_path("raster/skybox.vert"),
+                        shader_path("raster/skybox.frag")},
+        },
+        ShaderValidationCase{
+            .spec = lg::vk::make_tone_map_shader_spec(),
+            .sources = {shader_path("post/fullscreen.vert"),
+                        shader_path("post/tonemap.frag")},
+        },
+        ShaderValidationCase{
+            .spec = lg::vk::make_bloom_extract_shader_spec(),
+            .sources = {shader_path("post/fullscreen.vert"),
+                        shader_path("post/bright_extract.frag")},
+        },
+        ShaderValidationCase{
+            .spec = lg::vk::make_bloom_blur_shader_spec(),
+            .sources = {shader_path("post/fullscreen.vert"),
+                        shader_path("post/blur.frag")},
+        },
+    };
+}
+
+} // namespace
+
+int main()
+{
+    bool ok = true;
+    for (const auto& test_case : validation_cases()) {
+        const auto diagnostics = lg::vk::validate_shader_sources(
+            test_case.spec, test_case.sources, shader_dir());
+        for (const auto& diagnostic : diagnostics) {
+            ok = false;
+            std::cerr << diagnostic << '\n';
+        }
+    }
+
+    if (!ok) {
+        return 1;
+    }
+
+    std::cout << "Shader interfaces validated\n";
+    return 0;
+}

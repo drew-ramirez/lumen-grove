@@ -2,6 +2,7 @@
 
 #include "app/MaterialViewer.hpp"
 #include "core/Logger.hpp"
+#include "render/RenderGraph.hpp"
 #include "tools/GpuProfiler.hpp"
 #include "vk/Commands.hpp"
 #include "vk/DebugUtils.hpp"
@@ -80,20 +81,38 @@ Renderer::Renderer(Window& window,
     : window_{window}, context_{window, enable_validation}, device_{context_},
       allocator_{context_, device_},
       swapchain_{device_, context_, window.framebuffer_extent()},
+      asset_manager_{device_, allocator_},
       depth_format_{select_depth_format(device_.physical_device())},
-      triangle_pass_{device_, swapchain_.format(), depth_format_},
-      mesh_pass_{
-          device_, allocator_, render::hdr_scene_color_format, depth_format_},
+      triangle_pass_{
+          device_, pipeline_cache_, swapchain_.format(), depth_format_},
       shadow_pass_{device_, allocator_, depth_format_, shadow_resolution},
       skybox_pass_{device_, allocator_, render::hdr_scene_color_format},
       tone_map_pass_{device_, swapchain_.format()},
       bloom_pass_{device_,
                   allocator_,
                   swapchain_.extent(),
-                  render::hdr_scene_color_format},
-      scene_{create_material_viewer_scene()}
+                  render::hdr_scene_color_format}
 {
     try {
+        material_viewer_assets_ = asset_manager_.load_material_viewer_assets();
+        mesh_pass_.initialize(device_,
+                              allocator_,
+                              pipeline_cache_,
+                              asset_manager_,
+                              material_viewer_assets_,
+                              render::hdr_scene_color_format,
+                              depth_format_);
+        (void)asset_manager_.register_pipeline("Triangle Pipeline");
+        (void)asset_manager_.register_pipeline("Directional Shadow Pipeline");
+        (void)asset_manager_.register_pipeline("Skybox Pipeline");
+        (void)asset_manager_.register_pipeline("Mesh Opaque Pipeline");
+        (void)asset_manager_.register_pipeline("Bloom Extract Pipeline");
+        (void)asset_manager_.register_pipeline("Bloom Blur Pipeline");
+        (void)asset_manager_.register_pipeline("Tone Map Pipeline");
+        scene_handle_ = asset_manager_.add_scene(
+            "Material Viewer Scene",
+            create_material_viewer_scene(material_viewer_assets_.meshes),
+            material_viewer_preset_path());
         const auto presets = material_viewer_presets();
         if (!presets.empty()) {
             mesh_pass_.material_data() = presets.front().material;
@@ -195,15 +214,18 @@ bool Renderer::draw_frame(double delta_seconds, double elapsed_seconds)
              "Failed to reset command pool.");
 
     update_stats(delta_seconds);
+    auto& scene = active_scene();
+    const auto asset_snapshot = asset_manager_.debug_snapshot();
     imgui_layer_->begin_frame();
     imgui_layer_->build_debug_panel(stats_,
-                                    scene_.directional_lights(),
-                                    scene_.point_lights(),
+                                    scene.directional_lights(),
+                                    scene.point_lights(),
                                     mesh_pass_.material_data(),
                                     tone_map_settings_,
                                     bloom_settings_,
                                     environment_settings_,
-                                    shadow_settings_);
+                                    shadow_settings_,
+                                    asset_snapshot);
     const auto camera_data = update_camera_buffer(frame, delta_seconds);
     update_lighting_buffer(frame);
     const auto shadow_data = update_shadow_buffer(frame);
@@ -217,8 +239,8 @@ bool Renderer::draw_frame(double delta_seconds, double elapsed_seconds)
     mesh_pass_.upload_material_data();
     imgui_layer_->build_light_gizmos(camera_data,
                                      swapchain_.extent(),
-                                     scene_.directional_lights(),
-                                     scene_.point_lights());
+                                     scene.directional_lights(),
+                                     scene.point_lights());
     record_command_buffer(
         frame.command_buffer, image_index, frame, shadow_data, elapsed_seconds);
 
@@ -487,6 +509,7 @@ void Renderer::recreate_swapchain()
 void Renderer::update_stats(double delta_seconds)
 {
     const auto extent = swapchain_.extent();
+    const auto& scene = active_scene();
     stats_ = render::RendererStats{
         .frame_time_ms = delta_seconds * 1000.0,
         .fps = delta_seconds > 0.0 ? 1.0 / delta_seconds : 0.0,
@@ -494,17 +517,19 @@ void Renderer::update_stats(double delta_seconds)
         .hdr_color_format = render::hdr_scene_color_format,
         .swapchain_extent = extent,
         .swapchain_image_count = swapchain_.image_count(),
-        .draw_count = static_cast<std::uint32_t>(scene_.renderable_count()),
-        .instance_count = static_cast<std::uint32_t>(scene_.renderable_count()),
+        .draw_count = static_cast<std::uint32_t>(scene.renderable_count()),
+        .instance_count = static_cast<std::uint32_t>(scene.renderable_count()),
         .directional_light_count =
-            static_cast<std::uint32_t>(scene_.directional_light_count()),
+            static_cast<std::uint32_t>(scene.directional_light_count()),
         .point_light_count =
-            static_cast<std::uint32_t>(scene_.point_light_count()),
+            static_cast<std::uint32_t>(scene.point_light_count()),
         .texture_mip_levels = mesh_pass_.texture_mip_levels(),
         .shadow_resolution = shadow_pass_.resolution(),
         .shadows_enabled = shadow_settings_.enabled,
         .bloom_extent = bloom_pass_.extent(),
         .bloom_enabled = bloom_settings_.enabled,
+        .asset_count = asset_manager_.live_asset_count(),
+        .pipeline_count = pipeline_cache_.size(),
         .estimated_gpu_bytes = tools::estimate_tiny_renderer_gpu_bytes(
             extent,
             swapchain_.image_count(),
@@ -514,6 +539,24 @@ void Renderer::update_stats(double delta_seconds)
                 mesh_pass_.gltf_mesh().index_count(),
             mesh_pass_.texture_mip_levels()),
     };
+}
+
+scene::Scene& Renderer::active_scene()
+{
+    auto* scene = asset_manager_.scene(scene_handle_);
+    if (scene == nullptr) {
+        throw std::runtime_error("Renderer active scene handle is invalid.");
+    }
+    return *scene;
+}
+
+const scene::Scene& Renderer::active_scene() const
+{
+    const auto* scene = asset_manager_.scene(scene_handle_);
+    if (scene == nullptr) {
+        throw std::runtime_error("Renderer active scene handle is invalid.");
+    }
+    return *scene;
 }
 
 CameraGpuData Renderer::update_camera_buffer(vk::FrameContext& frame,
@@ -551,14 +594,14 @@ CameraGpuData Renderer::update_camera_buffer(vk::FrameContext& frame,
 
 void Renderer::update_lighting_buffer(vk::FrameContext& frame)
 {
-    const auto lighting_data = scene_.lighting_gpu_data();
+    const auto lighting_data = active_scene().lighting_gpu_data();
     frame.lighting_buffer.write(lighting_bytes(lighting_data));
 }
 
 render::ShadowGpuData Renderer::update_shadow_buffer(vk::FrameContext& frame)
 {
-    const auto shadow_data =
-        render::shadow_gpu_data(scene_.directional_lights(), shadow_settings_);
+    const auto shadow_data = render::shadow_gpu_data(
+        active_scene().directional_lights(), shadow_settings_);
     frame.shadow_buffer.write(std::as_bytes(std::span{&shadow_data, 1}));
     return shadow_data;
 }
@@ -581,56 +624,103 @@ void Renderer::record_command_buffer(VkCommandBuffer command_buffer,
     const auto image = swapchain_.image(image_index);
     const auto image_view = swapchain_.image_view(image_index);
     const auto extent = swapchain_.extent();
-    const auto draws = scene_.build_draw_packets(
-        scene::MeshRegistry{
-            .cube = mesh_pass_.cube_mesh(),
-            .sphere = mesh_pass_.sphere_mesh(),
-            .obj_model = mesh_pass_.obj_mesh(),
-            .gltf_model = mesh_pass_.gltf_mesh(),
+    const auto draws = active_scene().build_draw_packets(
+        [this](render::MeshHandle handle) {
+            return asset_manager_.mesh(handle);
         },
         elapsed_seconds);
+    render::RenderGraph graph{};
+    const auto shadow_depth = graph.add_image("shadow_depth",
+                                              shadow_pass_.depth_image(),
+                                              VK_IMAGE_ASPECT_DEPTH_BIT,
+                                              VK_IMAGE_LAYOUT_UNDEFINED);
+    const auto hdr_color = graph.add_image("hdr_color",
+                                           hdr_color_image_.handle(),
+                                           VK_IMAGE_ASPECT_COLOR_BIT,
+                                           VK_IMAGE_LAYOUT_UNDEFINED);
+    const auto scene_depth = graph.add_image("scene_depth",
+                                             depth_image_.handle(),
+                                             VK_IMAGE_ASPECT_DEPTH_BIT,
+                                             VK_IMAGE_LAYOUT_UNDEFINED);
+    const auto bloom_extract = graph.add_image("bloom_extract",
+                                               bloom_pass_.extract_image(),
+                                               VK_IMAGE_ASPECT_COLOR_BIT,
+                                               VK_IMAGE_LAYOUT_UNDEFINED);
+    const auto bloom_blur = graph.add_image("bloom_blur",
+                                            bloom_pass_.blur_image(),
+                                            VK_IMAGE_ASPECT_COLOR_BIT,
+                                            VK_IMAGE_LAYOUT_UNDEFINED);
+    const auto swapchain_image = graph.add_image("swapchain",
+                                                 image,
+                                                 VK_IMAGE_ASPECT_COLOR_BIT,
+                                                 VK_IMAGE_LAYOUT_UNDEFINED);
+    const auto shadow_pass = graph.add_pass("Directional Shadow Pass");
+    graph.use_image(
+        shadow_pass, shadow_depth, render::AccessKind::depth_attachment_write);
+    const auto clear_pass = graph.add_pass("HDR/Depth Clear Pass");
+    graph.use_image(
+        clear_pass, hdr_color, render::AccessKind::color_attachment_write);
+    graph.use_image(
+        clear_pass, scene_depth, render::AccessKind::depth_attachment_write);
+    const auto skybox_pass = graph.add_pass("Skybox Pass");
+    graph.use_image(
+        skybox_pass, hdr_color, render::AccessKind::color_attachment_write);
+    const auto mesh_pass = graph.add_pass("Mesh Pass");
+    graph.use_image(mesh_pass, shadow_depth, render::AccessKind::sampled_read);
+    graph.use_image(
+        mesh_pass, hdr_color, render::AccessKind::color_attachment_write);
+    graph.use_image(
+        mesh_pass, scene_depth, render::AccessKind::depth_attachment_write);
+    const auto bloom_extract_pass = graph.add_pass("Bloom Extract Pass");
+    graph.use_image(
+        bloom_extract_pass, hdr_color, render::AccessKind::sampled_read);
+    graph.use_image(bloom_extract_pass,
+                    bloom_extract,
+                    render::AccessKind::color_attachment_write);
+    const auto bloom_blur_x_pass = graph.add_pass("Bloom Blur X Pass");
+    graph.use_image(
+        bloom_blur_x_pass, bloom_extract, render::AccessKind::sampled_read);
+    graph.use_image(bloom_blur_x_pass,
+                    bloom_blur,
+                    render::AccessKind::color_attachment_write);
+    const auto bloom_blur_y_pass = graph.add_pass("Bloom Blur Y Pass");
+    graph.use_image(
+        bloom_blur_y_pass, bloom_blur, render::AccessKind::sampled_read);
+    graph.use_image(bloom_blur_y_pass,
+                    bloom_extract,
+                    render::AccessKind::color_attachment_write);
+    const auto tone_map_pass = graph.add_pass("Tone Map Pass");
+    graph.use_image(tone_map_pass, hdr_color, render::AccessKind::sampled_read);
+    graph.use_image(
+        tone_map_pass, bloom_extract, render::AccessKind::sampled_read);
+    graph.use_image(tone_map_pass,
+                    swapchain_image,
+                    render::AccessKind::color_attachment_write);
+    const auto imgui_pass = graph.add_pass("Dear ImGui Overlay");
+    graph.use_image(imgui_pass,
+                    swapchain_image,
+                    render::AccessKind::color_attachment_write);
+    const auto present_pass = graph.add_pass("Present");
+    graph.use_image(present_pass, swapchain_image, render::AccessKind::present);
+    const auto compiled_graph = graph.compile();
 
     {
         const vk::ScopedCommandLabel frame_label{
             command_buffer, "Frame", 0.1F, 0.4F, 0.9F};
 
         {
+            compiled_graph.emit_barriers_for_pass(command_buffer,
+                                                  "Directional Shadow Pass");
             const vk::ScopedCommandLabel shadow_label{
                 command_buffer, "Directional Shadow Pass", 0.6F, 0.5F, 0.1F};
             shadow_pass_.record(command_buffer, draws, shadow_data);
         }
 
-        vk::transition_color_image(
-            command_buffer,
-            hdr_color_image_.handle(),
-            VK_IMAGE_LAYOUT_UNDEFINED,
-            VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-            VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
-            VK_ACCESS_2_NONE,
-            VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
-            VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
-
-        // Depth is cleared every frame, so transitioning from UNDEFINED is
-        // valid and intentionally discards the previous frame's contents.
-        vk::transition_image_layout(
-            command_buffer,
-            depth_image_.handle(),
-            VK_IMAGE_ASPECT_DEPTH_BIT,
-            VK_IMAGE_LAYOUT_UNDEFINED,
-            VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL,
-            VK_PIPELINE_STAGE_2_NONE,
-            VK_ACCESS_2_NONE,
-            VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT |
-                VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT,
-            VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT);
-
         {
             const vk::ScopedCommandLabel clear_label{
-                command_buffer,
-                "Clear + Skybox + Mesh Pass",
-                0.2F,
-                0.8F,
-                0.3F};
+                command_buffer, "HDR/Depth Clear Pass", 0.2F, 0.8F, 0.3F};
+            compiled_graph.emit_barriers_for_pass(command_buffer,
+                                                  "HDR/Depth Clear Pass");
             const auto clear_color =
                 imgui_layer_->use_debug_clear_color()
                     ? imgui_layer_->debug_clear_color()
@@ -641,13 +731,28 @@ void Renderer::record_command_buffer(VkCommandBuffer command_buffer,
                               extent,
                               clear_color);
             clear_pass_.end(command_buffer);
+        }
 
+        {
+            compiled_graph.emit_barriers_for_pass(command_buffer,
+                                                  "Skybox Pass");
+            const vk::ScopedCommandLabel skybox_label{
+                command_buffer, "Skybox Pass", 0.15F, 0.3F, 0.95F};
             skybox_pass_.record(command_buffer,
                                 hdr_color_image_.view(),
                                 extent,
                                 frame,
                                 environment_settings_.skybox_enabled);
+        }
 
+        {
+            compiled_graph.emit_barriers_for_pass(command_buffer, "Mesh Pass");
+            const vk::ScopedCommandLabel mesh_label{
+                command_buffer, "Mesh Pass", 0.2F, 0.8F, 0.3F};
+            const auto clear_color =
+                imgui_layer_->use_debug_clear_color()
+                    ? imgui_layer_->debug_clear_color()
+                    : passes::animated_clear_color(elapsed_seconds);
             clear_pass_.begin(command_buffer,
                               hdr_color_image_.view(),
                               depth_image_.view(),
@@ -659,33 +764,33 @@ void Renderer::record_command_buffer(VkCommandBuffer command_buffer,
             clear_pass_.end(command_buffer);
         }
 
-        vk::transition_color_image(
-            command_buffer,
-            hdr_color_image_.handle(),
-            VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-            VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-            VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
-            VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
-            VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
-            VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
-
         {
+            compiled_graph.emit_barriers_for_pass(command_buffer,
+                                                  "Bloom Extract Pass");
             const vk::ScopedCommandLabel bloom_label{
-                command_buffer, "Bloom Pass", 0.95F, 0.45F, 0.1F};
-            bloom_pass_.record(command_buffer, bloom_settings_);
+                command_buffer, "Bloom Extract Pass", 0.95F, 0.45F, 0.1F};
+            bloom_pass_.record_extract(command_buffer, bloom_settings_);
         }
 
-        vk::transition_color_image(
-            command_buffer,
-            image,
-            VK_IMAGE_LAYOUT_UNDEFINED,
-            VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-            VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
-            VK_ACCESS_2_NONE,
-            VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
-            VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
+        {
+            compiled_graph.emit_barriers_for_pass(command_buffer,
+                                                  "Bloom Blur X Pass");
+            const vk::ScopedCommandLabel bloom_label{
+                command_buffer, "Bloom Blur X Pass", 0.95F, 0.6F, 0.1F};
+            bloom_pass_.record_horizontal_blur(command_buffer, bloom_settings_);
+        }
 
         {
+            compiled_graph.emit_barriers_for_pass(command_buffer,
+                                                  "Bloom Blur Y Pass");
+            const vk::ScopedCommandLabel bloom_label{
+                command_buffer, "Bloom Blur Y Pass", 0.95F, 0.7F, 0.1F};
+            bloom_pass_.record_vertical_blur(command_buffer, bloom_settings_);
+        }
+
+        {
+            compiled_graph.emit_barriers_for_pass(command_buffer,
+                                                  "Tone Map Pass");
             const vk::ScopedCommandLabel tone_map_label{
                 command_buffer, "Tone Map Pass", 0.7F, 0.2F, 0.9F};
             const auto bloom_settings =
@@ -697,18 +802,15 @@ void Renderer::record_command_buffer(VkCommandBuffer command_buffer,
                                   extent,
                                   tone_map_settings_,
                                   bloom_intensity);
+        }
+
+        {
+            compiled_graph.emit_barriers_for_pass(command_buffer,
+                                                  "Dear ImGui Overlay");
             imgui_layer_->render(command_buffer, image_index);
         }
 
-        vk::transition_color_image(
-            command_buffer,
-            image,
-            VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-            VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
-            VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
-            VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
-            VK_PIPELINE_STAGE_2_NONE,
-            VK_ACCESS_2_NONE);
+        compiled_graph.emit_barriers_for_pass(command_buffer, "Present");
     }
 
     check_vk(vkEndCommandBuffer(command_buffer),

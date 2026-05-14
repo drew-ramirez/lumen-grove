@@ -1,5 +1,7 @@
 #pragma once
 
+#include "render/Handle.hpp"
+
 #include <cstdint>
 
 #include <glm/mat4x4.hpp>
@@ -9,6 +11,7 @@ namespace lg::render {
 class Mesh;
 
 struct DrawPacket {
+    MeshHandle mesh_handle{};
     const Mesh* mesh{nullptr};
     glm::mat4 model{1.0F};
     std::uint32_t sort_key{0};

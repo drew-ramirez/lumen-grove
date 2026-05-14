@@ -1,5 +1,6 @@
 #include "render/ImGuiLayer.hpp"
 
+#include "assets/AssetManager.hpp"
 #include "core/Logger.hpp"
 #include "render/LightGizmos.hpp"
 #include "vk/DebugUtils.hpp"
@@ -261,7 +262,8 @@ void ImGuiLayer::build_debug_panel(
     ToneMapSettings& tone_map_settings,
     BloomSettings& bloom_settings,
     EnvironmentSettings& environment_settings,
-    ShadowSettings& shadow_settings)
+    ShadowSettings& shadow_settings,
+    const assets::AssetDebugSnapshot& asset_snapshot)
 {
     if (!initialized_ || !show_stats_) {
         return;
@@ -288,6 +290,8 @@ void ImGuiLayer::build_debug_panel(
                 stats.bloom_extent.width,
                 stats.bloom_extent.height,
                 stats.bloom_enabled ? "" : " disabled");
+    ImGui::Text(
+        "Assets %zu, pipelines %zu", stats.asset_count, stats.pipeline_count);
     ImGui::Text("GPU estimate %.2f MiB",
                 static_cast<double>(stats.estimated_gpu_bytes) /
                     (1024.0 * 1024.0));
@@ -385,6 +389,31 @@ void ImGuiLayer::build_debug_panel(
             const auto texture_id = static_cast<ImTextureID>(
                 reinterpret_cast<std::uintptr_t>(shadow_debug_descriptor_));
             ImGui::Image(texture_id, ImVec2{192.0F, 192.0F});
+        }
+    }
+
+    if (ImGui::CollapsingHeader("Assets")) {
+        if (ImGui::BeginTable("asset_snapshot", 4)) {
+            ImGui::TableSetupColumn("Type");
+            ImGui::TableSetupColumn("Name");
+            ImGui::TableSetupColumn("Gen");
+            ImGui::TableSetupColumn("Path");
+            ImGui::TableHeadersRow();
+            for (const auto& record : asset_snapshot.records) {
+                ImGui::TableNextRow();
+                ImGui::TableNextColumn();
+                ImGui::TextUnformatted(
+                    std::string{assets::asset_kind_name(record.kind)}.c_str());
+                ImGui::TableNextColumn();
+                ImGui::TextUnformatted(record.name.c_str());
+                ImGui::TableNextColumn();
+                ImGui::Text(
+                    "%u%s", record.generation, record.alive ? "" : " stale");
+                ImGui::TableNextColumn();
+                const auto path = record.source_path.generic_string();
+                ImGui::TextUnformatted(path.empty() ? "-" : path.c_str());
+            }
+            ImGui::EndTable();
         }
     }
     ImGui::End();

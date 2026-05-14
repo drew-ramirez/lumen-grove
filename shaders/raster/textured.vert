@@ -1,19 +1,21 @@
 #version 450
 
+#include "common/bindings.glsl"
+
 layout(location = 0) in vec3 inPosition;
 layout(location = 1) in vec3 inColor;
 layout(location = 2) in vec3 inNormal;
 layout(location = 3) in vec2 inUv;
 layout(location = 4) in vec4 inTangent;
 
-layout(set = 0, binding = 0) uniform CameraBlock {
+layout(set = LG_SET_GLOBAL, binding = LG_BINDING_CAMERA) uniform CameraBlock {
     mat4 view;
     mat4 projection;
     mat4 viewProjection;
     vec4 cameraPosition;
 } cameraData;
 
-layout(set = 0, binding = 2) uniform ShadowBlock {
+layout(set = LG_SET_GLOBAL, binding = LG_BINDING_SHADOW_DATA) uniform ShadowBlock {
     mat4 lightViewProjection;
     vec4 parameters;
 } shadowData;

@@ -25,6 +25,11 @@ std::filesystem::path shader_path(const char* relative_path)
     return std::filesystem::path{LG_SHADER_DIR} / relative_path;
 }
 
+std::filesystem::path shader_source_path(const char* relative_path)
+{
+    return std::filesystem::path{LG_SOURCE_DIR} / "shaders" / relative_path;
+}
+
 void check_vk(VkResult result, const char* message)
 {
     if (result != VK_SUCCESS) {
@@ -144,75 +149,9 @@ void BloomPass::set_scene_input(VkImageView scene_view,
 void BloomPass::record(VkCommandBuffer command_buffer,
                        render::BloomSettings settings) const
 {
-    const auto clamped = render::clamp_bloom_settings(settings);
-
-    vk::transition_color_image(command_buffer,
-                               extract_image_.handle(),
-                               VK_IMAGE_LAYOUT_UNDEFINED,
-                               VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-                               VK_PIPELINE_STAGE_2_NONE,
-                               VK_ACCESS_2_NONE,
-                               VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
-                               VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
-    record_extract(command_buffer, clamped);
-
-    vk::transition_color_image(command_buffer,
-                               extract_image_.handle(),
-                               VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-                               VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-                               VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
-                               VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
-                               VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
-                               VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
-
-    vk::transition_color_image(command_buffer,
-                               blur_image_.handle(),
-                               VK_IMAGE_LAYOUT_UNDEFINED,
-                               VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-                               VK_PIPELINE_STAGE_2_NONE,
-                               VK_ACCESS_2_NONE,
-                               VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
-                               VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
-    record_blur(command_buffer,
-                blur_image_.view(),
-                blur_x_descriptor_set_,
-                extent_,
-                1.0F / static_cast<float>(extent_.width),
-                0.0F,
-                clamped.radius);
-
-    vk::transition_color_image(command_buffer,
-                               blur_image_.handle(),
-                               VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-                               VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-                               VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
-                               VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
-                               VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
-                               VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
-    vk::transition_color_image(command_buffer,
-                               extract_image_.handle(),
-                               VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-                               VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-                               VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
-                               VK_ACCESS_2_SHADER_SAMPLED_READ_BIT,
-                               VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
-                               VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
-    record_blur(command_buffer,
-                extract_image_.view(),
-                blur_y_descriptor_set_,
-                extent_,
-                0.0F,
-                1.0F / static_cast<float>(extent_.height),
-                clamped.radius);
-
-    vk::transition_color_image(command_buffer,
-                               extract_image_.handle(),
-                               VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-                               VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-                               VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
-                               VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
-                               VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
-                               VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+    record_extract(command_buffer, settings);
+    record_horizontal_blur(command_buffer, settings);
+    record_vertical_blur(command_buffer, settings);
 }
 
 void BloomPass::create_sampler()
@@ -276,6 +215,16 @@ void BloomPass::create_pipelines(VkFormat color_format)
         .offset = 0,
         .size = sizeof(BloomPushConstants),
     };
+    const std::array extract_sources{
+        shader_source_path("post/fullscreen.vert"),
+        shader_source_path("post/bright_extract.frag"),
+    };
+    const std::array blur_sources{
+        shader_source_path("post/fullscreen.vert"),
+        shader_source_path("post/blur.frag"),
+    };
+    const auto extract_spec = vk::make_bloom_extract_shader_spec();
+    const auto blur_spec = vk::make_bloom_blur_shader_spec();
     const vk::GraphicsPipelineCreateInfo base_info{
         .color_format = color_format,
         .depth_format = VK_FORMAT_UNDEFINED,
@@ -285,6 +234,9 @@ void BloomPass::create_pipelines(VkFormat color_format)
         .vertex_attributes = {},
         .descriptor_set_layouts = descriptor_layouts,
         .push_constant_ranges = std::span{&push_constants, 1},
+        .shader_interface = &extract_spec,
+        .shader_sources = extract_sources,
+        .shader_include_root = std::filesystem::path{LG_SOURCE_DIR} / "shaders",
         .debug_name = "Bloom Extract",
         .depth_test_enabled = false,
     };
@@ -292,6 +244,8 @@ void BloomPass::create_pipelines(VkFormat color_format)
 
     auto blur_info = base_info;
     blur_info.fragment_shader = blur_shader_.handle();
+    blur_info.shader_interface = &blur_spec;
+    blur_info.shader_sources = blur_sources;
     blur_info.debug_name = "Bloom Blur";
     blur_pipeline_ = vk::GraphicsPipeline{device_, blur_info};
 }
@@ -345,9 +299,10 @@ void BloomPass::update_internal_descriptors()
 void BloomPass::record_extract(VkCommandBuffer command_buffer,
                                render::BloomSettings settings) const
 {
+    const auto clamped = render::clamp_bloom_settings(settings);
     const BloomPushConstants push_constants{
-        .x = settings.threshold,
-        .y = settings.enabled ? 1.0F : 0.0F,
+        .x = clamped.threshold,
+        .y = clamped.enabled ? 1.0F : 0.0F,
         .z = 0.0F,
         .w = 0.0F,
     };
@@ -359,6 +314,32 @@ void BloomPass::record_extract(VkCommandBuffer command_buffer,
                 push_constants.y,
                 push_constants.z,
                 true);
+}
+
+void BloomPass::record_horizontal_blur(VkCommandBuffer command_buffer,
+                                       render::BloomSettings settings) const
+{
+    const auto clamped = render::clamp_bloom_settings(settings);
+    record_blur(command_buffer,
+                blur_image_.view(),
+                blur_x_descriptor_set_,
+                extent_,
+                1.0F / static_cast<float>(extent_.width),
+                0.0F,
+                clamped.radius);
+}
+
+void BloomPass::record_vertical_blur(VkCommandBuffer command_buffer,
+                                     render::BloomSettings settings) const
+{
+    const auto clamped = render::clamp_bloom_settings(settings);
+    record_blur(command_buffer,
+                extract_image_.view(),
+                blur_y_descriptor_set_,
+                extent_,
+                0.0F,
+                1.0F / static_cast<float>(extent_.height),
+                clamped.radius);
 }
 
 void BloomPass::record_blur(VkCommandBuffer command_buffer,

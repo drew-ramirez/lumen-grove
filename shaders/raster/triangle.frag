@@ -1,5 +1,7 @@
 #version 450
 
+#include "common/bindings.glsl"
+
 layout(location = 0) in vec3 inColor;
 layout(location = 0) out vec4 outColor;
 

@@ -1,10 +1,12 @@
 #pragma once
 
+#include "assets/AssetManager.hpp"
 #include "render/Materials.hpp"
 #include "render/Mesh.hpp"
 #include "render/Texture.hpp"
 #include "vk/Descriptor.hpp"
 #include "vk/Pipeline.hpp"
+#include "vk/PipelineCache.hpp"
 #include "vk/ShaderModule.hpp"
 
 #include <volk.h>
@@ -28,10 +30,13 @@ namespace lg::passes {
 class MeshPass {
   public:
     MeshPass() = default;
-    MeshPass(const vk::Device& device,
-             const vk::Allocator& allocator,
-             VkFormat color_format,
-             VkFormat depth_format);
+    void initialize(const vk::Device& device,
+                    const vk::Allocator& allocator,
+                    vk::PipelineCache& pipeline_cache,
+                    assets::AssetManager& assets,
+                    const assets::MaterialViewerAssets& asset_handles,
+                    VkFormat color_format,
+                    VkFormat depth_format);
 
     MeshPass(const MeshPass&) = delete;
     MeshPass& operator=(const MeshPass&) = delete;
@@ -52,55 +57,29 @@ class MeshPass {
                 const vk::FrameContext& frame,
                 std::span<const render::DrawPacket> draws) const;
 
-    [[nodiscard]] const render::Mesh& cube_mesh() const noexcept
-    {
-        return cube_mesh_;
-    }
-    [[nodiscard]] const render::Mesh& sphere_mesh() const noexcept
-    {
-        return sphere_mesh_;
-    }
-    [[nodiscard]] const render::Mesh& obj_mesh() const noexcept
-    {
-        return obj_mesh_;
-    }
-    [[nodiscard]] const render::Mesh& gltf_mesh() const noexcept
-    {
-        return gltf_mesh_;
-    }
-    [[nodiscard]] std::uint32_t texture_mip_levels() const noexcept
-    {
-        return base_color_texture_.mip_levels();
-    }
-    [[nodiscard]] VkFormat normal_texture_format() const noexcept
-    {
-        return normal_texture_.format();
-    }
-    [[nodiscard]] render::MaterialGpuData& material_data() noexcept
-    {
-        return material_data_;
-    }
+    [[nodiscard]] const render::Mesh& cube_mesh() const noexcept;
+    [[nodiscard]] const render::Mesh& sphere_mesh() const noexcept;
+    [[nodiscard]] const render::Mesh& obj_mesh() const noexcept;
+    [[nodiscard]] const render::Mesh& gltf_mesh() const noexcept;
+    [[nodiscard]] std::uint32_t texture_mip_levels() const noexcept;
+    [[nodiscard]] VkFormat normal_texture_format() const noexcept;
+    [[nodiscard]] render::MaterialGpuData& material_data() noexcept;
 
   private:
     void create_layouts();
     void create_pipeline(VkFormat color_format, VkFormat depth_format);
 
     const vk::Device* device_{nullptr};
+    vk::PipelineCache* pipeline_cache_{nullptr};
+    assets::AssetManager* assets_{nullptr};
+    assets::MaterialViewerAssets asset_handles_{};
     vk::ShaderModule vertex_shader_{};
     vk::ShaderModule fragment_shader_{};
-    render::Mesh cube_mesh_{};
-    render::Mesh sphere_mesh_{};
-    render::Mesh obj_mesh_{};
-    render::Mesh gltf_mesh_{};
-    render::Texture base_color_texture_{};
-    render::Texture normal_texture_{};
-    render::Texture brdf_lut_texture_{};
-    render::MaterialGpuData material_data_{};
     vk::Buffer material_buffer_{};
     vk::DescriptorSetLayout global_layout_{};
     vk::DescriptorSetLayout material_layout_{};
     vk::DescriptorSetLayout object_layout_{};
-    vk::GraphicsPipeline pipeline_{};
+    vk::PipelineView pipeline_{};
     vk::DescriptorPool descriptor_pool_{};
     VkDescriptorSet material_descriptor_set_{VK_NULL_HANDLE};
 };

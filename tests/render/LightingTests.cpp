@@ -23,7 +23,8 @@ TEST_CASE("Light component defaults are renderer friendly",
 
 TEST_CASE("Demo scene owns default lights", "[scene][lighting]")
 {
-    const auto scene = lg::scene::create_demo_scene();
+    const auto scene =
+        lg::scene::create_demo_scene(lg::scene::SceneMeshHandles{});
     const auto gpu_data = scene.lighting_gpu_data();
 
     REQUIRE(scene.directional_light_count() == 1);
