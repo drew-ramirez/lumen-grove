@@ -33,6 +33,12 @@ class BloomPass {
     void set_scene_input(VkImageView scene_view, VkImageLayout scene_layout);
     void record(VkCommandBuffer command_buffer,
                 render::BloomSettings settings) const;
+    void record_extract(VkCommandBuffer command_buffer,
+                        render::BloomSettings settings) const;
+    void record_horizontal_blur(VkCommandBuffer command_buffer,
+                                render::BloomSettings settings) const;
+    void record_vertical_blur(VkCommandBuffer command_buffer,
+                              render::BloomSettings settings) const;
 
     [[nodiscard]] VkImageView bloom_view() const noexcept
     {
@@ -50,6 +56,14 @@ class BloomPass {
     {
         return extent_;
     }
+    [[nodiscard]] VkImage extract_image() const noexcept
+    {
+        return extract_image_.handle();
+    }
+    [[nodiscard]] VkImage blur_image() const noexcept
+    {
+        return blur_image_.handle();
+    }
 
   private:
     void create_sampler();
@@ -58,8 +72,6 @@ class BloomPass {
     void create_pipelines(VkFormat color_format);
     void create_resources(VkExtent2D source_extent, VkFormat color_format);
     void update_internal_descriptors();
-    void record_extract(VkCommandBuffer command_buffer,
-                        render::BloomSettings settings) const;
     void record_blur(VkCommandBuffer command_buffer,
                      VkImageView target_view,
                      VkDescriptorSet source_set,

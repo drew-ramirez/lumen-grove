@@ -36,6 +36,10 @@ class ShadowPass {
     {
         return depth_image_.view();
     }
+    [[nodiscard]] VkImage depth_image() const noexcept
+    {
+        return depth_image_.handle();
+    }
     [[nodiscard]] VkSampler sampler() const noexcept
     {
         return sampler_;

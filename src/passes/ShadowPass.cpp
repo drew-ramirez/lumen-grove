@@ -76,17 +76,6 @@ void ShadowPass::record(VkCommandBuffer command_buffer,
                         std::span<const render::DrawPacket> draws,
                         const render::ShadowGpuData& shadow_data) const
 {
-    vk::transition_image_layout(command_buffer,
-                                depth_image_.handle(),
-                                VK_IMAGE_ASPECT_DEPTH_BIT,
-                                VK_IMAGE_LAYOUT_UNDEFINED,
-                                VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL,
-                                VK_PIPELINE_STAGE_2_NONE,
-                                VK_ACCESS_2_NONE,
-                                VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT |
-                                    VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT,
-                                VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT);
-
     const VkRenderingAttachmentInfo depth_attachment{
         .sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
         .pNext = nullptr,
@@ -154,17 +143,6 @@ void ShadowPass::record(VkCommandBuffer command_buffer,
         vkCmdDrawIndexed(command_buffer, draw.mesh->index_count(), 1, 0, 0, 0);
     }
     vkCmdEndRendering(command_buffer);
-
-    vk::transition_image_layout(command_buffer,
-                                depth_image_.handle(),
-                                VK_IMAGE_ASPECT_DEPTH_BIT,
-                                VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL,
-                                descriptor_layout(),
-                                VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT |
-                                    VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT,
-                                VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
-                                VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
-                                VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
 }
 
 ShadowPass::ShadowPass(const vk::Device& device,
