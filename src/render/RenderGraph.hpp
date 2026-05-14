@@ -1,0 +1,83 @@
+#pragma once
+
+#include <volk.h>
+
+#include <cstdint>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace lg::render {
+
+enum class AccessKind {
+    color_attachment_write,
+    depth_attachment_write,
+    sampled_read,
+    present,
+};
+
+struct RenderGraphResource {
+    std::string name{};
+    VkImage image{VK_NULL_HANDLE};
+    VkImageAspectFlags aspect{VK_IMAGE_ASPECT_COLOR_BIT};
+    VkImageLayout initial_layout{VK_IMAGE_LAYOUT_UNDEFINED};
+};
+
+struct RenderGraphUse {
+    std::uint32_t resource{0};
+    AccessKind access{AccessKind::sampled_read};
+};
+
+struct RenderGraphPass {
+    std::string name{};
+    std::vector<RenderGraphUse> uses{};
+};
+
+struct CompiledImageBarrier {
+    std::string resource_name{};
+    std::string producer_pass{};
+    std::string consumer_pass{};
+    VkImage image{VK_NULL_HANDLE};
+    VkImageAspectFlags aspect{VK_IMAGE_ASPECT_COLOR_BIT};
+    VkImageLayout old_layout{VK_IMAGE_LAYOUT_UNDEFINED};
+    VkImageLayout new_layout{VK_IMAGE_LAYOUT_UNDEFINED};
+    VkPipelineStageFlags2 src_stage{VK_PIPELINE_STAGE_2_NONE};
+    VkAccessFlags2 src_access{VK_ACCESS_2_NONE};
+    VkPipelineStageFlags2 dst_stage{VK_PIPELINE_STAGE_2_NONE};
+    VkAccessFlags2 dst_access{VK_ACCESS_2_NONE};
+};
+
+struct CompiledRenderGraph {
+    std::vector<RenderGraphPass> passes{};
+    std::vector<CompiledImageBarrier> barriers{};
+
+    [[nodiscard]] std::span<const CompiledImageBarrier>
+    barriers_for_pass(std::string_view pass_name) const;
+    void emit_barriers_for_pass(VkCommandBuffer command_buffer,
+                                std::string_view pass_name) const;
+    [[nodiscard]] std::string debug_dump() const;
+};
+
+class RenderGraph {
+  public:
+    [[nodiscard]] std::uint32_t add_image(std::string_view name,
+                                          VkImage image,
+                                          VkImageAspectFlags aspect,
+                                          VkImageLayout initial_layout);
+    [[nodiscard]] std::uint32_t add_pass(std::string_view name);
+    void
+    use_image(std::uint32_t pass, std::uint32_t resource, AccessKind access);
+    [[nodiscard]] CompiledRenderGraph compile() const;
+
+  private:
+    std::vector<RenderGraphResource> resources_{};
+    std::vector<RenderGraphPass> passes_{};
+};
+
+[[nodiscard]] VkImageLayout access_layout(AccessKind access,
+                                          VkImageAspectFlags aspect) noexcept;
+[[nodiscard]] VkPipelineStageFlags2 access_stage(AccessKind access) noexcept;
+[[nodiscard]] VkAccessFlags2 access_mask(AccessKind access) noexcept;
+
+} // namespace lg::render
