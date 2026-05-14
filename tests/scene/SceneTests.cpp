@@ -2,9 +2,11 @@
 
 #include "render/Mesh.hpp"
 
+#include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
 #include <cstddef>
+#include <stdexcept>
 
 namespace {
 
@@ -77,4 +79,45 @@ TEST_CASE("Removing a scene object removes one draw packet", "[scene]")
         0.0);
     REQUIRE(scene.renderable_count() == original_count - 1U);
     REQUIRE(draws.size() == original_count - 1U);
+}
+
+TEST_CASE("Scene draw packets apply parent transforms", "[scene]")
+{
+    const TestMeshes meshes{};
+    lg::scene::Scene scene{};
+    const auto parent = scene.add(lg::scene::Renderable{
+        .name = "parent",
+        .mesh = meshes.handles.cube,
+        .position = {2.0F, 0.0F, 0.0F},
+        .sort_key = 0,
+    });
+    const auto child = scene.add(lg::scene::Renderable{
+        .name = "child",
+        .mesh = meshes.handles.sphere,
+        .position = {0.0F, 3.0F, 0.0F},
+        .sort_key = 1,
+    });
+    scene.set_parent(child, parent);
+
+    const auto draws = scene.build_draw_packets(
+        [&meshes](lg::render::MeshHandle handle) {
+            return meshes.resolve(handle);
+        },
+        0.0);
+
+    REQUIRE(draws.size() == 2);
+    REQUIRE(draws[1].model[3].x == Catch::Approx(2.0F).margin(0.0001F));
+    REQUIRE(draws[1].model[3].y == Catch::Approx(3.0F).margin(0.0001F));
+    REQUIRE(draws[1].model[3].z == Catch::Approx(0.0F).margin(0.0001F));
+}
+
+TEST_CASE("Scene rejects cyclic parent transforms", "[scene]")
+{
+    lg::scene::Scene scene{};
+    const auto parent = scene.add(lg::scene::Renderable{.name = "parent"});
+    const auto child = scene.add(lg::scene::Renderable{.name = "child"});
+
+    scene.set_parent(child, parent);
+
+    REQUIRE_THROWS_AS(scene.set_parent(parent, child), std::runtime_error);
 }

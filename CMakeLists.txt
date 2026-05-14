@@ -55,6 +55,7 @@ set(LUMEN_GROVE_CORE_SOURCES
     src/render/TangentBuilder.cpp
     src/render/Texture.cpp
     src/scene/Scene.cpp
+    src/scene/Transform.cpp
     src/tools/GpuProfiler.cpp
     src/vk/Buffer.cpp
     src/vk/Commands.cpp
@@ -111,6 +112,7 @@ set(LUMEN_GROVE_CORE_HEADERS
     src/render/Texture.hpp
     src/scene/Scene.hpp
     src/scene/Components.hpp
+    src/scene/Transform.hpp
     src/tools/GpuProfiler.hpp
     src/vk/Buffer.hpp
     src/vk/Commands.hpp

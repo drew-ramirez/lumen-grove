@@ -1,39 +1,35 @@
 #include "scene/Scene.hpp"
 
 #include "render/Mesh.hpp"
+#include "scene/Transform.hpp"
 
 #include <algorithm>
-#include <cmath>
+#include <cstdint>
 #include <numbers>
+#include <stdexcept>
 #include <utility>
-
-#include <glm/ext/matrix_transform.hpp>
-#include <glm/geometric.hpp>
 
 namespace lg::scene {
 namespace {
 
-[[nodiscard]] glm::mat4 model_matrix(const Renderable& renderable,
-                                     double elapsed_seconds)
+[[nodiscard]] Transform transform_for(const Renderable& renderable,
+                                      double elapsed_seconds)
 {
-    const auto translation =
-        glm::translate(glm::mat4{1.0F}, renderable.position);
-    const auto axis = glm::length(renderable.rotation_axis) > 0.0001F
-                          ? glm::normalize(renderable.rotation_axis)
-                          : glm::vec3{0.0F, 1.0F, 0.0F};
-    const auto rotation = glm::rotate(glm::mat4{1.0F},
-                                      static_cast<float>(elapsed_seconds) *
-                                          renderable.rotation_speed,
-                                      axis);
-    const auto scale = glm::scale(glm::mat4{1.0F}, renderable.scale);
-    return translation * rotation * scale;
+    return Transform{
+        .translation = renderable.position,
+        .scale = renderable.scale,
+        .rotation_axis = renderable.rotation_axis,
+        .rotation_radians =
+            static_cast<float>(elapsed_seconds) * renderable.rotation_speed,
+    };
 }
 
 } // namespace
 
-void Scene::add(Renderable renderable)
+std::uint32_t Scene::add(Renderable renderable)
 {
     renderables_.push_back(std::move(renderable));
+    return static_cast<std::uint32_t>(renderables_.size() - 1U);
 }
 
 bool Scene::remove(std::string_view name)
@@ -48,6 +44,30 @@ bool Scene::remove(std::string_view name)
 std::size_t Scene::renderable_count() const noexcept
 {
     return renderables_.size();
+}
+
+std::span<const Renderable> Scene::renderables() const noexcept
+{
+    return renderables_;
+}
+
+void Scene::set_parent(std::uint32_t child, std::uint32_t parent)
+{
+    if (child >= renderables_.size() || parent >= renderables_.size()) {
+        throw std::runtime_error("Scene parent relationship uses an invalid "
+                                 "renderable index.");
+    }
+    if (child == parent) {
+        throw std::runtime_error("Scene object cannot parent itself.");
+    }
+    for (auto cursor = renderables_[parent].parent; cursor;
+         cursor = renderables_[*cursor].parent) {
+        if (*cursor == child) {
+            throw std::runtime_error(
+                "Scene parent relationship would create a cycle.");
+        }
+    }
+    renderables_[child].parent = parent;
 }
 
 void Scene::add_directional_light(DirectionalLight light)
@@ -112,11 +132,40 @@ Scene::build_draw_packets(const MeshResolver& resolve_mesh,
             return left->sort_key < right->sort_key;
         });
 
+    std::vector<glm::mat4> local_matrices{};
+    local_matrices.reserve(renderables_.size());
+    for (const auto& renderable : renderables_) {
+        local_matrices.push_back(
+            local_matrix(transform_for(renderable, elapsed_seconds)));
+    }
+
+    std::vector<glm::mat4> world_matrices(renderables_.size(), glm::mat4{1.0F});
+    std::vector<bool> resolved(renderables_.size(), false);
+    const auto resolve_world = [&](auto&& self,
+                                   std::uint32_t index) -> const glm::mat4& {
+        if (resolved[index]) {
+            return world_matrices[index];
+        }
+        const auto& renderable = renderables_[index];
+        if (renderable.parent &&
+            *renderable.parent <
+                static_cast<std::uint32_t>(renderables_.size())) {
+            world_matrices[index] =
+                self(self, *renderable.parent) * local_matrices[index];
+        } else {
+            world_matrices[index] = local_matrices[index];
+        }
+        resolved[index] = true;
+        return world_matrices[index];
+    };
+
     for (const auto* renderable : sorted) {
+        const auto index = static_cast<std::uint32_t>(
+            static_cast<std::size_t>(renderable - renderables_.data()));
         packets.push_back(render::DrawPacket{
             .mesh_handle = renderable->mesh,
             .mesh = resolve_mesh(renderable->mesh),
-            .model = model_matrix(*renderable, elapsed_seconds),
+            .model = resolve_world(resolve_world, index),
             .sort_key = renderable->sort_key,
         });
     }

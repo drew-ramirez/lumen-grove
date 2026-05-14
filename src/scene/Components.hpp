@@ -5,6 +5,7 @@
 #include "render/Lighting.hpp"
 
 #include <cstdint>
+#include <optional>
 #include <string>
 
 #include <glm/vec3.hpp>
@@ -30,6 +31,7 @@ struct Renderable {
     glm::vec3 rotation_axis{0.0F, 1.0F, 0.0F};
     float rotation_speed{0.0F};
     std::uint32_t sort_key{0};
+    std::optional<std::uint32_t> parent{};
 };
 
 using DirectionalLight = render::DirectionalLight;

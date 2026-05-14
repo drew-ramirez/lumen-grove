@@ -3,6 +3,7 @@
 #include "scene/Components.hpp"
 
 #include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <span>
 #include <string_view>
@@ -14,9 +15,11 @@ class Scene {
   public:
     using MeshResolver = std::function<const render::Mesh*(render::MeshHandle)>;
 
-    void add(Renderable renderable);
+    std::uint32_t add(Renderable renderable);
     [[nodiscard]] bool remove(std::string_view name);
     [[nodiscard]] std::size_t renderable_count() const noexcept;
+    [[nodiscard]] std::span<const Renderable> renderables() const noexcept;
+    void set_parent(std::uint32_t child, std::uint32_t parent);
     void add_directional_light(DirectionalLight light);
     void add_point_light(PointLight light);
     [[nodiscard]] std::size_t directional_light_count() const noexcept;
