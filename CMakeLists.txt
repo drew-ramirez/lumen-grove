@@ -167,7 +167,7 @@ target_link_libraries(lumen_grove_core
         Vulkan::Vulkan)
 
 if(MSVC)
-    target_compile_options(lumen_grove_core PRIVATE /W4 /permissive-)
+    target_compile_options(lumen_grove_core PRIVATE /W4 /permissive- /EHsc)
 else()
     target_compile_options(lumen_grove_core PRIVATE -Wall -Wextra -Wpedantic)
 endif()
@@ -177,6 +177,10 @@ target_link_libraries(lumen_grove PRIVATE lumen_grove::core)
 
 add_executable(lumen_grove_shader_validator src/tools/validate_shaders.cpp)
 target_link_libraries(lumen_grove_shader_validator PRIVATE lumen_grove::core)
+if(MSVC)
+    target_compile_options(lumen_grove PRIVATE /EHsc)
+    target_compile_options(lumen_grove_shader_validator PRIVATE /EHsc)
+endif()
 
 set(LUMEN_GROVE_SHADERS
     ${CMAKE_SOURCE_DIR}/shaders/post/blur.frag
@@ -264,6 +268,9 @@ target_link_libraries(lumen_grove_tests
     PRIVATE
         Catch2::Catch2WithMain
         lumen_grove::core)
+if(MSVC)
+    target_compile_options(lumen_grove_tests PRIVATE /EHsc)
+endif()
 add_dependencies(lumen_grove_tests compile_shaders)
 
 include(CTest)
