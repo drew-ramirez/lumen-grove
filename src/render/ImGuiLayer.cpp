@@ -277,8 +277,15 @@ void ImGuiLayer::build_debug_panel(
                 stats.swapchain_image_count);
     ImGui::Text("Format %d", static_cast<int>(stats.swapchain_format));
     ImGui::Text("HDR format %d", static_cast<int>(stats.hdr_color_format));
-    ImGui::Text(
-        "Draws %u, instances %u", stats.draw_count, stats.instance_count);
+    ImGui::Text("Draws %u submitted / %u logical",
+                stats.submitted_draw_count,
+                stats.draw_count);
+    ImGui::Text("Instances %u visible / %u total",
+                stats.visible_instance_count,
+                stats.instance_count);
+    ImGui::Text("GPU frame %.2f ms, timed passes %u",
+                stats.gpu_frame_time_ms,
+                stats.gpu_timed_pass_count);
     ImGui::Text("Lights %u directional, %u point",
                 stats.directional_light_count,
                 stats.point_light_count);

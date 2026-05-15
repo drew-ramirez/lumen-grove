@@ -518,7 +518,13 @@ void Renderer::update_stats(double delta_seconds)
         .swapchain_extent = extent,
         .swapchain_image_count = swapchain_.image_count(),
         .draw_count = static_cast<std::uint32_t>(scene.renderable_count()),
+        .submitted_draw_count =
+            static_cast<std::uint32_t>(scene.renderable_count()),
         .instance_count = static_cast<std::uint32_t>(scene.renderable_count()),
+        .visible_instance_count =
+            static_cast<std::uint32_t>(scene.renderable_count()),
+        .gpu_frame_time_ms = 0.0,
+        .gpu_timed_pass_count = 0,
         .directional_light_count =
             static_cast<std::uint32_t>(scene.directional_light_count()),
         .point_light_count =

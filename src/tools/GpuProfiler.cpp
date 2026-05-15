@@ -1,6 +1,7 @@
 #include "tools/GpuProfiler.hpp"
 
 #include <algorithm>
+#include <numeric>
 
 namespace lg::tools {
 
@@ -27,6 +28,29 @@ std::size_t estimate_tiny_renderer_gpu_bytes(VkExtent2D swapchain_extent,
         std::max<std::size_t>(static_cast<std::size_t>(texture_mip_levels), 1);
 
     return swapchain_bytes + depth_image_bytes + mesh_bytes + texture_bytes;
+}
+
+double
+sum_gpu_pass_time_ms(std::span<const GpuPassTiming> pass_timings) noexcept
+{
+    return std::accumulate(pass_timings.begin(),
+                           pass_timings.end(),
+                           0.0,
+                           [](double total, const GpuPassTiming& timing) {
+                               return total + std::max(timing.gpu_time_ms, 0.0);
+                           });
+}
+
+GpuFrameProfile
+make_gpu_frame_profile(double cpu_frame_time_ms,
+                       std::span<const GpuPassTiming> pass_timings)
+{
+    return GpuFrameProfile{
+        .cpu_frame_time_ms = cpu_frame_time_ms,
+        .gpu_frame_time_ms = sum_gpu_pass_time_ms(pass_timings),
+        .passes = std::vector<GpuPassTiming>{pass_timings.begin(),
+                                             pass_timings.end()},
+    };
 }
 
 } // namespace lg::tools

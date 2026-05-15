@@ -15,7 +15,11 @@ struct RendererStats {
     VkExtent2D swapchain_extent{};
     std::size_t swapchain_image_count{0};
     std::uint32_t draw_count{0};
+    std::uint32_t submitted_draw_count{0};
     std::uint32_t instance_count{0};
+    std::uint32_t visible_instance_count{0};
+    double gpu_frame_time_ms{0.0};
+    std::uint32_t gpu_timed_pass_count{0};
     std::uint32_t directional_light_count{0};
     std::uint32_t point_light_count{0};
     std::uint32_t texture_mip_levels{0};

@@ -1,10 +1,15 @@
 #include "scene/Scene.hpp"
 
 #include "render/Mesh.hpp"
+#include "scene/SceneSerializer.hpp"
 
+#include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
 #include <cstddef>
+#include <filesystem>
+#include <stdexcept>
+#include <string_view>
 
 namespace {
 
@@ -77,4 +82,118 @@ TEST_CASE("Removing a scene object removes one draw packet", "[scene]")
         0.0);
     REQUIRE(scene.renderable_count() == original_count - 1U);
     REQUIRE(draws.size() == original_count - 1U);
+}
+
+TEST_CASE("Scene draw packets apply parent transforms", "[scene]")
+{
+    const TestMeshes meshes{};
+    lg::scene::Scene scene{};
+    const auto parent = scene.add(lg::scene::Renderable{
+        .name = "parent",
+        .mesh = meshes.handles.cube,
+        .position = {2.0F, 0.0F, 0.0F},
+        .sort_key = 0,
+    });
+    const auto child = scene.add(lg::scene::Renderable{
+        .name = "child",
+        .mesh = meshes.handles.sphere,
+        .position = {0.0F, 3.0F, 0.0F},
+        .sort_key = 1,
+    });
+    scene.set_parent(child, parent);
+
+    const auto draws = scene.build_draw_packets(
+        [&meshes](lg::render::MeshHandle handle) {
+            return meshes.resolve(handle);
+        },
+        0.0);
+
+    REQUIRE(draws.size() == 2);
+    REQUIRE(draws[1].model[3].x == Catch::Approx(2.0F).margin(0.0001F));
+    REQUIRE(draws[1].model[3].y == Catch::Approx(3.0F).margin(0.0001F));
+    REQUIRE(draws[1].model[3].z == Catch::Approx(0.0F).margin(0.0001F));
+}
+
+TEST_CASE("Scene rejects cyclic parent transforms", "[scene]")
+{
+    lg::scene::Scene scene{};
+    const auto parent = scene.add(lg::scene::Renderable{.name = "parent"});
+    const auto child = scene.add(lg::scene::Renderable{.name = "child"});
+
+    scene.set_parent(child, parent);
+
+    REQUIRE_THROWS_AS(scene.set_parent(parent, child), std::runtime_error);
+}
+
+TEST_CASE("Scene JSON loads mesh references and parent names", "[scene]")
+{
+    const TestMeshes meshes{};
+    const auto scene = lg::scene::load_scene_json(
+        R"({
+          "objects": [
+            { "name": "root", "mesh": "cube", "translation": [1, 0, 0] },
+            { "name": "child", "mesh": "sphere", "parent": "root",
+              "translation": [0, 2, 0], "scale": [0.5, 0.5, 0.5] }
+          ]
+        })",
+        meshes.handles);
+
+    const auto draws = scene.build_draw_packets(
+        [&meshes](lg::render::MeshHandle handle) {
+            return meshes.resolve(handle);
+        },
+        0.0);
+
+    REQUIRE(scene.renderable_count() == 2);
+    REQUIRE(scene.renderables()[1].parent == 0U);
+    REQUIRE(draws[1].mesh == &meshes.sphere);
+    REQUIRE(draws[1].model[3].x == Catch::Approx(1.0F).margin(0.0001F));
+    REQUIRE(draws[1].model[3].y == Catch::Approx(2.0F).margin(0.0001F));
+}
+
+TEST_CASE("Scene JSON round-trips renderable layout", "[scene]")
+{
+    const TestMeshes meshes{};
+    lg::scene::Scene scene{};
+    const auto parent = scene.add(lg::scene::Renderable{
+        .name = "root",
+        .mesh = meshes.handles.cube,
+        .position = {1.0F, 2.0F, 3.0F},
+    });
+    const auto child = scene.add(lg::scene::Renderable{
+        .name = "child",
+        .mesh = meshes.handles.gltf_model,
+        .position = {0.0F, 0.5F, 0.0F},
+    });
+    scene.set_parent(child, parent);
+
+    const auto saved = lg::scene::save_scene_json(scene, meshes.handles);
+    const auto loaded = lg::scene::load_scene_json(saved, meshes.handles);
+
+    REQUIRE(loaded.renderable_count() == 2);
+    REQUIRE(loaded.renderables()[0].name == "root");
+    REQUIRE(loaded.renderables()[1].mesh == meshes.handles.gltf_model);
+    REQUIRE(loaded.renderables()[1].parent == 0U);
+}
+
+TEST_CASE("Scene JSON reports bad mesh references", "[scene]")
+{
+    const TestMeshes meshes{};
+
+    try {
+        (void)lg::scene::load_scene_json(
+            R"({ "objects": [{ "name": "bad", "mesh": "missing" }] })",
+            meshes.handles);
+        FAIL("Expected bad scene mesh reference to throw.");
+    } catch (const std::runtime_error& error) {
+        const std::string_view message{error.what()};
+        REQUIRE(message.find("unknown mesh 'missing'") !=
+                std::string_view::npos);
+    }
+}
+
+TEST_CASE("Scene JSON fixture is present", "[scene]")
+{
+    REQUIRE(std::filesystem::is_regular_file(
+        std::filesystem::path{LG_SOURCE_DIR} / "data/scenes/test_scene.json"));
 }

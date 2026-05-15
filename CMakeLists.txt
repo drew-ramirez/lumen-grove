@@ -34,6 +34,7 @@ set(LUMEN_GROVE_CORE_SOURCES
     src/assets/GltfLoader.cpp
     src/assets/ImageLoader.cpp
     src/assets/ObjLoader.cpp
+    src/compute/GpuCulling.cpp
     src/core/Logger.cpp
     src/passes/BloomPass.cpp
     src/passes/ClearPass.cpp
@@ -43,7 +44,11 @@ set(LUMEN_GROVE_CORE_SOURCES
     src/passes/ToneMapPass.cpp
     src/passes/TrianglePass.cpp
     src/platform/Window.cpp
+    src/render/Batcher.cpp
+    src/render/Bounds.cpp
     src/render/Camera.cpp
+    src/render/Culling.cpp
+    src/render/GpuScene.cpp
     src/render/ImGuiLayer.cpp
     src/render/LightGizmos.cpp
     src/render/Lighting.cpp
@@ -55,11 +60,14 @@ set(LUMEN_GROVE_CORE_SOURCES
     src/render/TangentBuilder.cpp
     src/render/Texture.cpp
     src/scene/Scene.cpp
+    src/scene/SceneSerializer.cpp
+    src/scene/Transform.cpp
     src/tools/GpuProfiler.cpp
     src/vk/Buffer.cpp
     src/vk/Commands.cpp
     src/vk/DebugUtils.cpp
     src/vk/Descriptor.cpp
+    src/vk/DescriptorIndexing.cpp
     src/vk/Device.cpp
     src/vk/Image.cpp
     src/vk/Memory.cpp
@@ -82,6 +90,7 @@ set(LUMEN_GROVE_CORE_HEADERS
     src/assets/GltfLoader.hpp
     src/assets/ImageLoader.hpp
     src/assets/ObjLoader.hpp
+    src/compute/GpuCulling.hpp
     src/core/Logger.hpp
     src/core/Math.hpp
     src/passes/BloomPass.hpp
@@ -92,9 +101,13 @@ set(LUMEN_GROVE_CORE_HEADERS
     src/passes/ToneMapPass.hpp
     src/passes/TrianglePass.hpp
     src/platform/Window.hpp
+    src/render/Batcher.hpp
+    src/render/Bounds.hpp
     src/render/Camera.hpp
+    src/render/Culling.hpp
     src/render/DescriptorModel.hpp
     src/render/DrawPacket.hpp
+    src/render/GpuScene.hpp
     src/render/Handle.hpp
     src/render/ImGuiLayer.hpp
     src/render/LightGizmos.hpp
@@ -111,12 +124,15 @@ set(LUMEN_GROVE_CORE_HEADERS
     src/render/Texture.hpp
     src/scene/Scene.hpp
     src/scene/Components.hpp
+    src/scene/SceneSerializer.hpp
+    src/scene/Transform.hpp
     src/tools/GpuProfiler.hpp
     src/vk/Buffer.hpp
     src/vk/Commands.hpp
     src/vk/DebugUtils.hpp
     src/vk/DeletionQueue.hpp
     src/vk/Descriptor.hpp
+    src/vk/DescriptorIndexing.hpp
     src/vk/Device.hpp
     src/vk/FrameContext.hpp
     src/vk/Image.hpp
@@ -199,6 +215,7 @@ set(LUMEN_GROVE_SHADERS
 
 set(LUMEN_GROVE_SHADER_INCLUDES
     ${CMAKE_SOURCE_DIR}/shaders/common/bindings.glsl
+    ${CMAKE_SOURCE_DIR}/shaders/common/gpu_scene.glsl
     ${CMAKE_SOURCE_DIR}/shaders/common/lights.glsl
     ${CMAKE_SOURCE_DIR}/shaders/common/pbr.glsl)
 
@@ -248,7 +265,12 @@ add_executable(lumen_grove_tests
     tests/assets/ImageLoaderTests.cpp
     tests/assets/ObjLoaderTests.cpp
     tests/math/CameraTests.cpp
+    tests/render/BatcherTests.cpp
+    tests/render/CullingTests.cpp
+    tests/render/GpuDrivenFeatureTests.cpp
+    tests/render/GpuProfilerTests.cpp
     tests/render/DescriptorModelTests.cpp
+    tests/render/GpuSceneTests.cpp
     tests/render/LightGizmoTests.cpp
     tests/render/LightingTests.cpp
     tests/render/MaterialTests.cpp
@@ -261,6 +283,7 @@ add_executable(lumen_grove_tests
     tests/render/TextureTests.cpp
     tests/scene/SceneTests.cpp
     tests/smoke/basic_renderer_smoke.cpp
+    tests/smoke/renderer_arch_smoke.cpp
     tests/smoke/windowed_renderer_smoke.cpp
     tests/vk/DeletionQueueTests.cpp
     tests/vk/ShaderInterfaceTests.cpp)
@@ -294,7 +317,12 @@ set(LUMEN_GROVE_FORMAT_FILES
     tests/assets/ImageLoaderTests.cpp
     tests/assets/ObjLoaderTests.cpp
     tests/math/CameraTests.cpp
+    tests/render/BatcherTests.cpp
+    tests/render/CullingTests.cpp
+    tests/render/GpuDrivenFeatureTests.cpp
+    tests/render/GpuProfilerTests.cpp
     tests/render/DescriptorModelTests.cpp
+    tests/render/GpuSceneTests.cpp
     tests/render/LightGizmoTests.cpp
     tests/render/LightingTests.cpp
     tests/render/MaterialTests.cpp
@@ -307,6 +335,7 @@ set(LUMEN_GROVE_FORMAT_FILES
     tests/render/TextureTests.cpp
     tests/scene/SceneTests.cpp
     tests/smoke/basic_renderer_smoke.cpp
+    tests/smoke/renderer_arch_smoke.cpp
     tests/smoke/windowed_renderer_smoke.cpp
     tests/vk/DeletionQueueTests.cpp
     tests/vk/ShaderInterfaceTests.cpp)
