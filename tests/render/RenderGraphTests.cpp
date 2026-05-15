@@ -2,11 +2,18 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <string>
+
 namespace {
 
 [[nodiscard]] VkImage fake_image(std::uint64_t value)
 {
     return reinterpret_cast<VkImage>(value);
+}
+
+[[nodiscard]] VkBuffer fake_buffer(std::uint64_t value)
+{
+    return reinterpret_cast<VkBuffer>(value);
 }
 
 } // namespace
@@ -109,4 +116,32 @@ TEST_CASE("Render graph compiles swapchain write to present barrier",
     REQUIRE(compiled.barriers[1].old_layout ==
             VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
     REQUIRE(compiled.barriers[1].new_layout == VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
+}
+
+TEST_CASE(
+    "Render graph compiles compute write to fragment storage read barrier",
+    "[render][graph]")
+{
+    lg::render::RenderGraph graph{};
+    const auto tile_headers =
+        graph.add_buffer("forward_plus_tile_headers", fake_buffer(6), 4096);
+    const auto cull = graph.add_pass("Forward+ Light Cull");
+    graph.use_buffer(
+        cull, tile_headers, lg::render::AccessKind::storage_buffer_write);
+    const auto shade = graph.add_pass("Forward+ Shade");
+    graph.use_buffer(
+        shade, tile_headers, lg::render::AccessKind::storage_buffer_read);
+
+    const auto compiled = graph.compile();
+
+    REQUIRE(compiled.buffer_barriers.size() == 1);
+    REQUIRE(compiled.buffer_barriers[0].producer_pass == "Forward+ Light Cull");
+    REQUIRE(compiled.buffer_barriers[0].consumer_pass == "Forward+ Shade");
+    REQUIRE(compiled.buffer_barriers[0].src_stage ==
+            VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT);
+    REQUIRE(compiled.buffer_barriers[0].dst_stage ==
+            VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT);
+    REQUIRE(compiled.debug_dump().find("buffer barrier "
+                                       "forward_plus_tile_headers") !=
+            std::string::npos);
 }
