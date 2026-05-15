@@ -268,6 +268,7 @@ add_executable(lumen_grove_tests
     tests/render/BatcherTests.cpp
     tests/render/CullingTests.cpp
     tests/render/GpuDrivenFeatureTests.cpp
+    tests/render/GpuProfilerTests.cpp
     tests/render/DescriptorModelTests.cpp
     tests/render/GpuSceneTests.cpp
     tests/render/LightGizmoTests.cpp
@@ -282,6 +283,7 @@ add_executable(lumen_grove_tests
     tests/render/TextureTests.cpp
     tests/scene/SceneTests.cpp
     tests/smoke/basic_renderer_smoke.cpp
+    tests/smoke/renderer_arch_smoke.cpp
     tests/smoke/windowed_renderer_smoke.cpp
     tests/vk/DeletionQueueTests.cpp
     tests/vk/ShaderInterfaceTests.cpp)
@@ -318,6 +320,7 @@ set(LUMEN_GROVE_FORMAT_FILES
     tests/render/BatcherTests.cpp
     tests/render/CullingTests.cpp
     tests/render/GpuDrivenFeatureTests.cpp
+    tests/render/GpuProfilerTests.cpp
     tests/render/DescriptorModelTests.cpp
     tests/render/GpuSceneTests.cpp
     tests/render/LightGizmoTests.cpp
@@ -332,6 +335,7 @@ set(LUMEN_GROVE_FORMAT_FILES
     tests/render/TextureTests.cpp
     tests/scene/SceneTests.cpp
     tests/smoke/basic_renderer_smoke.cpp
+    tests/smoke/renderer_arch_smoke.cpp
     tests/smoke/windowed_renderer_smoke.cpp
     tests/vk/DeletionQueueTests.cpp
     tests/vk/ShaderInterfaceTests.cpp)
