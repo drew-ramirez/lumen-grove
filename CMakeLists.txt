@@ -114,6 +114,7 @@ set(LUMEN_GROVE_CORE_HEADERS
     src/render/Lighting.hpp
     src/render/Materials.hpp
     src/render/Mesh.hpp
+    src/render/RenderFeatures.hpp
     src/render/RenderTargets.hpp
     src/render/Renderer.hpp
     src/render/RendererStats.hpp
@@ -277,6 +278,7 @@ add_executable(lumen_grove_tests
     tests/render/MeshTests.cpp
     tests/render/PipelineCacheTests.cpp
     tests/render/RenderGraphTests.cpp
+    tests/render/RenderFeatureSettingsTests.cpp
     tests/render/RenderTargetsTests.cpp
     tests/render/ShadowConfigTests.cpp
     tests/render/TangentBuilderTests.cpp
@@ -329,6 +331,7 @@ set(LUMEN_GROVE_FORMAT_FILES
     tests/render/MeshTests.cpp
     tests/render/PipelineCacheTests.cpp
     tests/render/RenderGraphTests.cpp
+    tests/render/RenderFeatureSettingsTests.cpp
     tests/render/RenderTargetsTests.cpp
     tests/render/ShadowConfigTests.cpp
     tests/render/TangentBuilderTests.cpp

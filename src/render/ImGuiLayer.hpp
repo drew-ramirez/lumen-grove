@@ -3,6 +3,7 @@
 #include "render/Camera.hpp"
 #include "render/Lighting.hpp"
 #include "render/Materials.hpp"
+#include "render/RenderFeatures.hpp"
 #include "render/RenderTargets.hpp"
 #include "render/RendererStats.hpp"
 #include "render/ShadowConfig.hpp"
@@ -62,6 +63,7 @@ class ImGuiLayer {
                            BloomSettings& bloom_settings,
                            EnvironmentSettings& environment_settings,
                            ShadowSettings& shadow_settings,
+                           AdvancedRasterSettings& advanced_raster_settings,
                            const assets::AssetDebugSnapshot& asset_snapshot);
     void
     build_light_gizmos(const CameraGpuData& camera_data,

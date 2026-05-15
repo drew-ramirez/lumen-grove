@@ -263,6 +263,7 @@ void ImGuiLayer::build_debug_panel(
     BloomSettings& bloom_settings,
     EnvironmentSettings& environment_settings,
     ShadowSettings& shadow_settings,
+    AdvancedRasterSettings& advanced_raster_settings,
     const assets::AssetDebugSnapshot& asset_snapshot)
 {
     if (!initialized_ || !show_stats_) {
@@ -397,6 +398,160 @@ void ImGuiLayer::build_debug_panel(
                 reinterpret_cast<std::uintptr_t>(shadow_debug_descriptor_));
             ImGui::Image(texture_id, ImVec2{192.0F, 192.0F});
         }
+    }
+
+    if (ImGui::CollapsingHeader("Advanced Raster")) {
+        ImGui::Checkbox("Experimental paths",
+                        &advanced_raster_settings.allow_experimental_features);
+
+        ImGui::SeparatorText("Depth");
+        ImGui::Checkbox("Depth prepass",
+                        &advanced_raster_settings.depth_prepass.enabled);
+        ImGui::BeginDisabled(!advanced_raster_settings.depth_prepass.enabled);
+        ImGui::Checkbox("Reuse prepass depth",
+                        &advanced_raster_settings.depth_prepass.reuse_depth);
+        ImGui::Checkbox("Depth debug",
+                        &advanced_raster_settings.depth_prepass.debug_depth);
+        ImGui::EndDisabled();
+
+        ImGui::SeparatorText("Lighting");
+        const char* lighting_paths[] = {
+            "Forward", "Deferred", "Forward+", "Clustered"};
+        int lighting_path =
+            static_cast<int>(advanced_raster_settings.lighting_path);
+        ImGui::BeginDisabled(
+            !advanced_raster_settings.allow_experimental_features);
+        if (ImGui::Combo("Path",
+                         &lighting_path,
+                         lighting_paths,
+                         raster_lighting_path_count)) {
+            advanced_raster_settings.lighting_path =
+                static_cast<RasterLightingPath>(lighting_path);
+        }
+
+        ImGui::SeparatorText("Occlusion");
+        ImGui::Checkbox("SSAO", &advanced_raster_settings.ssao.enabled);
+        ImGui::SliderFloat("SSAO radius",
+                           &advanced_raster_settings.ssao.radius,
+                           min_ssao_radius,
+                           max_ssao_radius);
+        ImGui::SliderFloat("SSAO bias",
+                           &advanced_raster_settings.ssao.bias,
+                           min_ssao_bias,
+                           max_ssao_bias,
+                           "%.4f");
+        ImGui::SliderFloat("SSAO intensity",
+                           &advanced_raster_settings.ssao.intensity,
+                           min_ssao_intensity,
+                           max_ssao_intensity);
+
+        ImGui::SeparatorText("Advanced");
+        ImGui::Checkbox("Cascaded shadows",
+                        &advanced_raster_settings.cascaded_shadow_maps.enabled);
+        int cascade_count = static_cast<int>(
+            advanced_raster_settings.cascaded_shadow_maps.cascade_count);
+        ImGui::SliderInt("Cascade count", &cascade_count, 1, 4);
+        advanced_raster_settings.cascaded_shadow_maps.cascade_count =
+            static_cast<std::uint32_t>(cascade_count);
+        ImGui::SliderFloat(
+            "Cascade split",
+            &advanced_raster_settings.cascaded_shadow_maps.split_lambda,
+            0.0F,
+            1.0F);
+        ImGui::Checkbox(
+            "SSR", &advanced_raster_settings.screen_space_reflections.enabled);
+        int ssr_steps = static_cast<int>(
+            advanced_raster_settings.screen_space_reflections.max_steps);
+        ImGui::SliderInt("SSR steps", &ssr_steps, 1, 256);
+        advanced_raster_settings.screen_space_reflections.max_steps =
+            static_cast<std::uint32_t>(ssr_steps);
+        ImGui::SliderFloat(
+            "SSR thickness",
+            &advanced_raster_settings.screen_space_reflections.thickness,
+            0.001F,
+            1.0F,
+            "%.3f");
+
+        ImGui::SeparatorText("Fog");
+        ImGui::Checkbox("Volumetric fog",
+                        &advanced_raster_settings.volumetric_fog.enabled);
+        ImGui::SliderFloat("Fog density",
+                           &advanced_raster_settings.volumetric_fog.density,
+                           min_volumetric_fog_density,
+                           max_volumetric_fog_density,
+                           "%.3f");
+        ImGui::SliderFloat(
+            "Fog height falloff",
+            &advanced_raster_settings.volumetric_fog.height_falloff,
+            min_volumetric_fog_height_falloff,
+            max_volumetric_fog_height_falloff);
+        int fog_steps = static_cast<int>(
+            advanced_raster_settings.volumetric_fog.step_count);
+        ImGui::SliderInt("Fog steps",
+                         &fog_steps,
+                         static_cast<int>(min_volumetric_fog_steps),
+                         static_cast<int>(max_volumetric_fog_steps));
+        advanced_raster_settings.volumetric_fog.step_count =
+            static_cast<std::uint32_t>(fog_steps);
+
+        ImGui::SeparatorText("Motion");
+        ImGui::Checkbox(
+            "Particles",
+            &advanced_raster_settings.cpu_billboard_particles.enabled);
+        int max_particles = static_cast<int>(
+            advanced_raster_settings.cpu_billboard_particles.max_particles);
+        ImGui::SliderInt("Max particles",
+                         &max_particles,
+                         0,
+                         static_cast<int>(max_cpu_billboard_particles));
+        advanced_raster_settings.cpu_billboard_particles.max_particles =
+            static_cast<std::uint32_t>(max_particles);
+        ImGui::Checkbox("TAA", &advanced_raster_settings.temporal_aa.enabled);
+        ImGui::SliderFloat("TAA feedback",
+                           &advanced_raster_settings.temporal_aa.feedback,
+                           min_taa_feedback,
+                           max_taa_feedback,
+                           "%.3f");
+
+        ImGui::SeparatorText("Transparency");
+        ImGui::Checkbox(
+            "Transparent materials",
+            &advanced_raster_settings.transparent_materials.enabled);
+        ImGui::SliderFloat(
+            "Alpha cutoff",
+            &advanced_raster_settings.transparent_materials.alpha_cutoff,
+            min_alpha_cutoff,
+            max_alpha_cutoff);
+        ImGui::Checkbox(
+            "Sorted blending",
+            &advanced_raster_settings.transparent_materials.sorted_blending);
+        ImGui::EndDisabled();
+
+        const char* debug_views[] = {"None",
+                                     "Depth",
+                                     "G-buffer normal",
+                                     "G-buffer base color",
+                                     "G-buffer material",
+                                     "G-buffer emissive",
+                                     "SSAO raw",
+                                     "SSAO blurred",
+                                     "Tile light counts",
+                                     "Cluster occupancy",
+                                     "Cascades",
+                                     "SSR hit mask",
+                                     "Fog",
+                                     "Particles",
+                                     "Velocity"};
+        int debug_view = static_cast<int>(advanced_raster_settings.debug_view);
+        if (ImGui::Combo("Debug view",
+                         &debug_view,
+                         debug_views,
+                         advanced_raster_debug_view_count)) {
+            advanced_raster_settings.debug_view =
+                static_cast<AdvancedRasterDebugView>(debug_view);
+        }
+        advanced_raster_settings =
+            clamp_advanced_raster_settings(advanced_raster_settings);
     }
 
     if (ImGui::CollapsingHeader("Assets")) {
