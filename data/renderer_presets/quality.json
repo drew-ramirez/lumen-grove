@@ -1,0 +1,43 @@
+{
+  "presets": [
+    {
+      "name": "low",
+      "experimental": false,
+      "lightingPath": "forward",
+      "depthPrepass": false,
+      "ssao": false,
+      "taa": false
+    },
+    {
+      "name": "medium",
+      "experimental": false,
+      "lightingPath": "forward",
+      "depthPrepass": true,
+      "reuseDepth": true,
+      "ssao": false,
+      "taa": false
+    },
+    {
+      "name": "high",
+      "experimental": true,
+      "lightingPath": "forward",
+      "depthPrepass": true,
+      "reuseDepth": true,
+      "ssao": true,
+      "volumetricFog": true,
+      "transparentMaterials": true
+    },
+    {
+      "name": "experimental",
+      "experimental": true,
+      "lightingPath": "forward_plus",
+      "depthPrepass": true,
+      "reuseDepth": true,
+      "ssao": true,
+      "cascadedShadowMaps": true,
+      "screenSpaceReflections": true,
+      "temporalAa": true,
+      "cpuBillboardParticles": true
+    }
+  ]
+}
