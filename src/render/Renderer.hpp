@@ -11,6 +11,7 @@
 #include "platform/Window.hpp"
 #include "render/Camera.hpp"
 #include "render/ImGuiLayer.hpp"
+#include "render/RenderFeatures.hpp"
 #include "render/RenderTargets.hpp"
 #include "render/RendererStats.hpp"
 #include "scene/Scene.hpp"
@@ -98,6 +99,7 @@ class Renderer {
     render::ToneMapSettings tone_map_settings_{};
     render::BloomSettings bloom_settings_{};
     render::EnvironmentSettings environment_settings_{};
+    render::AdvancedRasterSettings advanced_raster_settings_{};
     std::size_t current_frame_{0};
 };
 

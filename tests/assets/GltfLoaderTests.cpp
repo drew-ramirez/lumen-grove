@@ -252,3 +252,27 @@ TEST_CASE("glTF loader preserves primitive materials and node hierarchy",
     REQUIRE(merged.vertices.size() == 6);
     REQUIRE(merged.indices.size() == 6);
 }
+
+TEST_CASE("glTF loader maps alpha mask and blend modes intentionally",
+          "[assets][gltf][transparency]")
+{
+    const auto dir = make_temp_dir();
+    const auto bytes = triangle_bytes();
+    write_bytes(dir / "scene.bin", bytes);
+    write_text(
+        dir / "scene.gltf",
+        external_scene_json(
+            R"({"primitives": [{"attributes": {"POSITION": 0, "NORMAL": 1, "TEXCOORD_0": 2}, "indices": 3, "material": 1}]})",
+            R"([{"mesh": 0}])",
+            R"([
+      {"name": "cutout", "alphaMode": "MASK", "alphaCutoff": 0.25},
+      {"name": "glass", "alphaMode": "BLEND"}
+    ])"));
+
+    const auto scene = lg::assets::load_gltf_scene(dir / "scene.gltf");
+
+    REQUIRE(scene.materials[0].alpha_mode == lg::assets::AlphaMode::mask);
+    REQUIRE(scene.materials[0].alpha_cutoff == 0.25F);
+    REQUIRE(scene.materials[1].alpha_mode == lg::assets::AlphaMode::blend);
+    REQUIRE(scene.primitives.front().material_index == 1);
+}

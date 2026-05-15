@@ -14,6 +14,8 @@ enum class AccessKind {
     color_attachment_write,
     depth_attachment_write,
     sampled_read,
+    storage_buffer_write,
+    storage_buffer_read,
     present,
 };
 
@@ -29,9 +31,21 @@ struct RenderGraphUse {
     AccessKind access{AccessKind::sampled_read};
 };
 
+struct RenderGraphBuffer {
+    std::string name{};
+    VkBuffer buffer{VK_NULL_HANDLE};
+    VkDeviceSize size{VK_WHOLE_SIZE};
+};
+
+struct RenderGraphBufferUse {
+    std::uint32_t resource{0};
+    AccessKind access{AccessKind::storage_buffer_read};
+};
+
 struct RenderGraphPass {
     std::string name{};
     std::vector<RenderGraphUse> uses{};
+    std::vector<RenderGraphBufferUse> buffer_uses{};
 };
 
 struct CompiledImageBarrier {
@@ -48,12 +62,27 @@ struct CompiledImageBarrier {
     VkAccessFlags2 dst_access{VK_ACCESS_2_NONE};
 };
 
+struct CompiledBufferBarrier {
+    std::string resource_name{};
+    std::string producer_pass{};
+    std::string consumer_pass{};
+    VkBuffer buffer{VK_NULL_HANDLE};
+    VkDeviceSize size{VK_WHOLE_SIZE};
+    VkPipelineStageFlags2 src_stage{VK_PIPELINE_STAGE_2_NONE};
+    VkAccessFlags2 src_access{VK_ACCESS_2_NONE};
+    VkPipelineStageFlags2 dst_stage{VK_PIPELINE_STAGE_2_NONE};
+    VkAccessFlags2 dst_access{VK_ACCESS_2_NONE};
+};
+
 struct CompiledRenderGraph {
     std::vector<RenderGraphPass> passes{};
     std::vector<CompiledImageBarrier> barriers{};
+    std::vector<CompiledBufferBarrier> buffer_barriers{};
 
     [[nodiscard]] std::span<const CompiledImageBarrier>
     barriers_for_pass(std::string_view pass_name) const;
+    [[nodiscard]] std::span<const CompiledBufferBarrier>
+    buffer_barriers_for_pass(std::string_view pass_name) const;
     void emit_barriers_for_pass(VkCommandBuffer command_buffer,
                                 std::string_view pass_name) const;
     [[nodiscard]] std::string debug_dump() const;
@@ -65,13 +94,18 @@ class RenderGraph {
                                           VkImage image,
                                           VkImageAspectFlags aspect,
                                           VkImageLayout initial_layout);
+    [[nodiscard]] std::uint32_t
+    add_buffer(std::string_view name, VkBuffer buffer, VkDeviceSize size);
     [[nodiscard]] std::uint32_t add_pass(std::string_view name);
     void
     use_image(std::uint32_t pass, std::uint32_t resource, AccessKind access);
+    void
+    use_buffer(std::uint32_t pass, std::uint32_t resource, AccessKind access);
     [[nodiscard]] CompiledRenderGraph compile() const;
 
   private:
     std::vector<RenderGraphResource> resources_{};
+    std::vector<RenderGraphBuffer> buffers_{};
     std::vector<RenderGraphPass> passes_{};
 };
 

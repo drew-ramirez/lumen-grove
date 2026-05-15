@@ -225,6 +225,7 @@ bool Renderer::draw_frame(double delta_seconds, double elapsed_seconds)
                                     bloom_settings_,
                                     environment_settings_,
                                     shadow_settings_,
+                                    advanced_raster_settings_,
                                     asset_snapshot);
     const auto camera_data = update_camera_buffer(frame, delta_seconds);
     update_lighting_buffer(frame);

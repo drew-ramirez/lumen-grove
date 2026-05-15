@@ -14,8 +14,14 @@ struct ResourceState {
     std::string producer{"external"};
 };
 
-void emit_barrier(VkCommandBuffer command_buffer,
-                  const CompiledImageBarrier& barrier)
+struct BufferState {
+    VkPipelineStageFlags2 stage{VK_PIPELINE_STAGE_2_NONE};
+    VkAccessFlags2 access{VK_ACCESS_2_NONE};
+    std::string producer{"external"};
+};
+
+void emit_image_barrier(VkCommandBuffer command_buffer,
+                        const CompiledImageBarrier& barrier)
 {
     const VkImageMemoryBarrier2 image_barrier{
         .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2,
@@ -52,6 +58,36 @@ void emit_barrier(VkCommandBuffer command_buffer,
     vkCmdPipelineBarrier2(command_buffer, &dependency);
 }
 
+void emit_buffer_barrier(VkCommandBuffer command_buffer,
+                         const CompiledBufferBarrier& barrier)
+{
+    const VkBufferMemoryBarrier2 buffer_barrier{
+        .sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER_2,
+        .pNext = nullptr,
+        .srcStageMask = barrier.src_stage,
+        .srcAccessMask = barrier.src_access,
+        .dstStageMask = barrier.dst_stage,
+        .dstAccessMask = barrier.dst_access,
+        .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+        .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+        .buffer = barrier.buffer,
+        .offset = 0,
+        .size = barrier.size,
+    };
+    const VkDependencyInfo dependency{
+        .sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
+        .pNext = nullptr,
+        .dependencyFlags = 0,
+        .memoryBarrierCount = 0,
+        .pMemoryBarriers = nullptr,
+        .bufferMemoryBarrierCount = 1,
+        .pBufferMemoryBarriers = &buffer_barrier,
+        .imageMemoryBarrierCount = 0,
+        .pImageMemoryBarriers = nullptr,
+    };
+    vkCmdPipelineBarrier2(command_buffer, &dependency);
+}
+
 [[nodiscard]] bool should_emit_barrier(const ResourceState& previous,
                                        VkImageLayout next_layout,
                                        VkAccessFlags2 next_access)
@@ -61,12 +97,26 @@ void emit_barrier(VkCommandBuffer command_buffer,
     }
     const bool previous_write =
         (previous.access & (VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT |
-                            VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT)) !=
-        0;
+                            VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT |
+                            VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT)) != 0;
     const bool next_write =
         (next_access & (VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT |
-                        VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT)) != 0;
+                        VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT |
+                        VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT)) != 0;
     return previous_write && !next_write;
+}
+
+[[nodiscard]] bool should_emit_buffer_barrier(const BufferState& previous,
+                                              VkAccessFlags2 next_access)
+{
+    if (previous.access == VK_ACCESS_2_NONE) {
+        return false;
+    }
+    const bool previous_write =
+        (previous.access & VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT) != 0;
+    const bool next_write =
+        (next_access & VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT) != 0;
+    return previous_write || next_write;
 }
 
 } // namespace
@@ -89,11 +139,34 @@ CompiledRenderGraph::barriers_for_pass(std::string_view pass_name) const
     return std::span{&*first, static_cast<std::size_t>(last - first)};
 }
 
+std::span<const CompiledBufferBarrier>
+CompiledRenderGraph::buffer_barriers_for_pass(std::string_view pass_name) const
+{
+    const auto first =
+        std::find_if(buffer_barriers.begin(),
+                     buffer_barriers.end(),
+                     [pass_name](const auto& barrier) {
+                         return barrier.consumer_pass == pass_name;
+                     });
+    if (first == buffer_barriers.end()) {
+        return {};
+    }
+
+    const auto last = std::find_if_not(
+        first, buffer_barriers.end(), [pass_name](const auto& barrier) {
+            return barrier.consumer_pass == pass_name;
+        });
+    return std::span{&*first, static_cast<std::size_t>(last - first)};
+}
+
 void CompiledRenderGraph::emit_barriers_for_pass(
     VkCommandBuffer command_buffer, std::string_view pass_name) const
 {
     for (const auto& barrier : barriers_for_pass(pass_name)) {
-        emit_barrier(command_buffer, barrier);
+        emit_image_barrier(command_buffer, barrier);
+    }
+    for (const auto& barrier : buffer_barriers_for_pass(pass_name)) {
+        emit_buffer_barrier(command_buffer, barrier);
     }
 }
 
@@ -107,6 +180,11 @@ std::string CompiledRenderGraph::debug_dump() const
                    << barrier.producer_pass << " -> " << barrier.consumer_pass
                    << " layout " << static_cast<int>(barrier.old_layout)
                    << " -> " << static_cast<int>(barrier.new_layout) << '\n';
+        }
+        for (const auto& barrier : buffer_barriers_for_pass(pass.name)) {
+            stream << "  buffer barrier " << barrier.resource_name << " "
+                   << barrier.producer_pass << " -> " << barrier.consumer_pass
+                   << '\n';
         }
     }
     return stream.str();
@@ -124,6 +202,18 @@ std::uint32_t RenderGraph::add_image(std::string_view name,
         .initial_layout = initial_layout,
     });
     return static_cast<std::uint32_t>(resources_.size() - 1U);
+}
+
+std::uint32_t RenderGraph::add_buffer(std::string_view name,
+                                      VkBuffer buffer,
+                                      VkDeviceSize size)
+{
+    buffers_.push_back(RenderGraphBuffer{
+        .name = std::string{name},
+        .buffer = buffer,
+        .size = size,
+    });
+    return static_cast<std::uint32_t>(buffers_.size() - 1U);
 }
 
 std::uint32_t RenderGraph::add_pass(std::string_view name)
@@ -145,6 +235,20 @@ void RenderGraph::use_image(std::uint32_t pass,
     });
 }
 
+void RenderGraph::use_buffer(std::uint32_t pass,
+                             std::uint32_t resource,
+                             AccessKind access)
+{
+    if (pass >= passes_.size() || resource >= buffers_.size()) {
+        throw std::runtime_error(
+            "Render graph buffer use references an invalid id.");
+    }
+    passes_[pass].buffer_uses.push_back(RenderGraphBufferUse{
+        .resource = resource,
+        .access = access,
+    });
+}
+
 CompiledRenderGraph RenderGraph::compile() const
 {
     CompiledRenderGraph compiled{.passes = passes_};
@@ -155,6 +259,7 @@ CompiledRenderGraph RenderGraph::compile() const
             .layout = resource.initial_layout,
         });
     }
+    std::vector<BufferState> buffer_states(buffers_.size());
 
     for (const auto& pass : passes_) {
         for (const auto& use : pass.uses) {
@@ -186,6 +291,32 @@ CompiledRenderGraph RenderGraph::compile() const
                 .producer = pass.name,
             };
         }
+
+        for (const auto& use : pass.buffer_uses) {
+            const auto& resource = buffers_.at(use.resource);
+            auto& previous = buffer_states.at(use.resource);
+            const auto next_stage = access_stage(use.access);
+            const auto next_access = access_mask(use.access);
+            if (should_emit_buffer_barrier(previous, next_access)) {
+                compiled.buffer_barriers.push_back(CompiledBufferBarrier{
+                    .resource_name = resource.name,
+                    .producer_pass = previous.producer,
+                    .consumer_pass = pass.name,
+                    .buffer = resource.buffer,
+                    .size = resource.size,
+                    .src_stage = previous.stage,
+                    .src_access = previous.access,
+                    .dst_stage = next_stage,
+                    .dst_access = next_access,
+                });
+            }
+
+            previous = BufferState{
+                .stage = next_stage,
+                .access = next_access,
+                .producer = pass.name,
+            };
+        }
     }
 
     return compiled;
@@ -203,6 +334,9 @@ VkImageLayout access_layout(AccessKind access,
         return (aspect & VK_IMAGE_ASPECT_DEPTH_BIT) != 0U
                    ? VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL
                    : VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    case AccessKind::storage_buffer_write:
+    case AccessKind::storage_buffer_read:
+        return VK_IMAGE_LAYOUT_UNDEFINED;
     case AccessKind::present:
         return VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
     }
@@ -219,6 +353,10 @@ VkPipelineStageFlags2 access_stage(AccessKind access) noexcept
                VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT;
     case AccessKind::sampled_read:
         return VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
+    case AccessKind::storage_buffer_write:
+        return VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
+    case AccessKind::storage_buffer_read:
+        return VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
     case AccessKind::present:
         return VK_PIPELINE_STAGE_2_NONE;
     }
@@ -234,6 +372,10 @@ VkAccessFlags2 access_mask(AccessKind access) noexcept
         return VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
     case AccessKind::sampled_read:
         return VK_ACCESS_2_SHADER_SAMPLED_READ_BIT;
+    case AccessKind::storage_buffer_write:
+        return VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
+    case AccessKind::storage_buffer_read:
+        return VK_ACCESS_2_SHADER_STORAGE_READ_BIT;
     case AccessKind::present:
         return VK_ACCESS_2_NONE;
     }

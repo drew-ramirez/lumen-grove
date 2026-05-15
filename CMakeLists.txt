@@ -36,14 +36,28 @@ set(LUMEN_GROVE_CORE_SOURCES
     src/assets/ObjLoader.cpp
     src/compute/GpuCulling.cpp
     src/core/Logger.cpp
+    src/passes/CascadedShadowPass.cpp
     src/passes/BloomPass.cpp
     src/passes/ClearPass.cpp
+    src/passes/ClusteredLightingPass.cpp
+    src/passes/DeferredLightingPass.cpp
+    src/passes/DepthPrepass.cpp
+    src/passes/ForwardPlusPass.cpp
+    src/passes/GBufferPass.cpp
     src/passes/MeshPass.cpp
+    src/passes/ParticlePass.cpp
     src/passes/ShadowPass.cpp
     src/passes/SkyboxPass.cpp
+    src/passes/SsaoPass.cpp
+    src/passes/SsrPass.cpp
+    src/passes/TaaPass.cpp
     src/passes/ToneMapPass.cpp
+    src/passes/TransparentPass.cpp
     src/passes/TrianglePass.cpp
+    src/passes/VelocityPass.cpp
+    src/passes/VolumetricFogPass.cpp
     src/platform/Window.cpp
+    src/render/AdvancedRasterPipeline.cpp
     src/render/Batcher.cpp
     src/render/Bounds.cpp
     src/render/Camera.cpp
@@ -53,12 +67,14 @@ set(LUMEN_GROVE_CORE_SOURCES
     src/render/LightGizmos.cpp
     src/render/Lighting.cpp
     src/render/Mesh.cpp
+    src/render/Particle.cpp
     src/render/Renderer.cpp
     src/render/RenderGraph.cpp
     src/render/RenderState.cpp
     src/render/ShadowConfig.cpp
     src/render/TangentBuilder.cpp
     src/render/Texture.cpp
+    src/render/Transparency.cpp
     src/scene/Scene.cpp
     src/scene/SceneSerializer.cpp
     src/scene/Transform.cpp
@@ -93,14 +109,28 @@ set(LUMEN_GROVE_CORE_HEADERS
     src/compute/GpuCulling.hpp
     src/core/Logger.hpp
     src/core/Math.hpp
+    src/passes/CascadedShadowPass.hpp
     src/passes/BloomPass.hpp
     src/passes/ClearPass.hpp
+    src/passes/ClusteredLightingPass.hpp
+    src/passes/DeferredLightingPass.hpp
+    src/passes/DepthPrepass.hpp
+    src/passes/ForwardPlusPass.hpp
+    src/passes/GBufferPass.hpp
     src/passes/MeshPass.hpp
+    src/passes/ParticlePass.hpp
     src/passes/ShadowPass.hpp
     src/passes/SkyboxPass.hpp
+    src/passes/SsaoPass.hpp
+    src/passes/SsrPass.hpp
+    src/passes/TaaPass.hpp
     src/passes/ToneMapPass.hpp
+    src/passes/TransparentPass.hpp
     src/passes/TrianglePass.hpp
+    src/passes/VelocityPass.hpp
+    src/passes/VolumetricFogPass.hpp
     src/platform/Window.hpp
+    src/render/AdvancedRasterPipeline.hpp
     src/render/Batcher.hpp
     src/render/Bounds.hpp
     src/render/Camera.hpp
@@ -114,6 +144,8 @@ set(LUMEN_GROVE_CORE_HEADERS
     src/render/Lighting.hpp
     src/render/Materials.hpp
     src/render/Mesh.hpp
+    src/render/Particle.hpp
+    src/render/RenderFeatures.hpp
     src/render/RenderTargets.hpp
     src/render/Renderer.hpp
     src/render/RendererStats.hpp
@@ -122,6 +154,7 @@ set(LUMEN_GROVE_CORE_HEADERS
     src/render/ShadowConfig.hpp
     src/render/TangentBuilder.hpp
     src/render/Texture.hpp
+    src/render/Transparency.hpp
     src/scene/Scene.hpp
     src/scene/Components.hpp
     src/scene/SceneSerializer.hpp
@@ -199,22 +232,47 @@ if(MSVC)
 endif()
 
 set(LUMEN_GROVE_SHADERS
+    ${CMAKE_SOURCE_DIR}/shaders/compute/cluster_build.comp
+    ${CMAKE_SOURCE_DIR}/shaders/compute/cluster_light_cull.comp
+    ${CMAKE_SOURCE_DIR}/shaders/compute/light_cull.comp
+    ${CMAKE_SOURCE_DIR}/shaders/deferred/gbuffer.frag
+    ${CMAKE_SOURCE_DIR}/shaders/deferred/gbuffer.vert
+    ${CMAKE_SOURCE_DIR}/shaders/deferred/lighting.frag
+    ${CMAKE_SOURCE_DIR}/shaders/post/bilateral_blur.frag
     ${CMAKE_SOURCE_DIR}/shaders/post/blur.frag
     ${CMAKE_SOURCE_DIR}/shaders/post/bright_extract.frag
     ${CMAKE_SOURCE_DIR}/shaders/post/fullscreen.vert
+    ${CMAKE_SOURCE_DIR}/shaders/post/resolve_reflections.frag
+    ${CMAKE_SOURCE_DIR}/shaders/post/ssao.frag
+    ${CMAKE_SOURCE_DIR}/shaders/post/ssr.frag
+    ${CMAKE_SOURCE_DIR}/shaders/post/taa.frag
     ${CMAKE_SOURCE_DIR}/shaders/post/tonemap.frag
+    ${CMAKE_SOURCE_DIR}/shaders/post/velocity.frag
+    ${CMAKE_SOURCE_DIR}/shaders/raster/clustered_pbr.frag
+    ${CMAKE_SOURCE_DIR}/shaders/raster/clustered_pbr.vert
+    ${CMAKE_SOURCE_DIR}/shaders/raster/csm_depth.vert
+    ${CMAKE_SOURCE_DIR}/shaders/raster/depth_only.vert
+    ${CMAKE_SOURCE_DIR}/shaders/raster/forward_plus.frag
+    ${CMAKE_SOURCE_DIR}/shaders/raster/forward_plus.vert
     ${CMAKE_SOURCE_DIR}/shaders/raster/mesh.frag
     ${CMAKE_SOURCE_DIR}/shaders/raster/mesh.vert
+    ${CMAKE_SOURCE_DIR}/shaders/raster/particle_billboard.frag
+    ${CMAKE_SOURCE_DIR}/shaders/raster/particle_billboard.vert
     ${CMAKE_SOURCE_DIR}/shaders/raster/shadow_depth.vert
     ${CMAKE_SOURCE_DIR}/shaders/raster/skybox.frag
     ${CMAKE_SOURCE_DIR}/shaders/raster/skybox.vert
     ${CMAKE_SOURCE_DIR}/shaders/raster/textured.frag
     ${CMAKE_SOURCE_DIR}/shaders/raster/textured.vert
+    ${CMAKE_SOURCE_DIR}/shaders/raster/transparent_pbr.frag
+    ${CMAKE_SOURCE_DIR}/shaders/raster/transparent_pbr.vert
     ${CMAKE_SOURCE_DIR}/shaders/raster/triangle.frag
-    ${CMAKE_SOURCE_DIR}/shaders/raster/triangle.vert)
+    ${CMAKE_SOURCE_DIR}/shaders/raster/triangle.vert
+    ${CMAKE_SOURCE_DIR}/shaders/volumetric/fog_composite.frag
+    ${CMAKE_SOURCE_DIR}/shaders/volumetric/fog_integrate.frag)
 
 set(LUMEN_GROVE_SHADER_INCLUDES
     ${CMAKE_SOURCE_DIR}/shaders/common/bindings.glsl
+    ${CMAKE_SOURCE_DIR}/shaders/common/csm_sampling.glsl
     ${CMAKE_SOURCE_DIR}/shaders/common/gpu_scene.glsl
     ${CMAKE_SOURCE_DIR}/shaders/common/lights.glsl
     ${CMAKE_SOURCE_DIR}/shaders/common/pbr.glsl)
@@ -266,6 +324,7 @@ add_executable(lumen_grove_tests
     tests/assets/ObjLoaderTests.cpp
     tests/math/CameraTests.cpp
     tests/render/BatcherTests.cpp
+    tests/render/AdvancedRasterPipelineTests.cpp
     tests/render/CullingTests.cpp
     tests/render/GpuDrivenFeatureTests.cpp
     tests/render/GpuProfilerTests.cpp
@@ -277,6 +336,7 @@ add_executable(lumen_grove_tests
     tests/render/MeshTests.cpp
     tests/render/PipelineCacheTests.cpp
     tests/render/RenderGraphTests.cpp
+    tests/render/RenderFeatureSettingsTests.cpp
     tests/render/RenderTargetsTests.cpp
     tests/render/ShadowConfigTests.cpp
     tests/render/TangentBuilderTests.cpp
@@ -318,6 +378,7 @@ set(LUMEN_GROVE_FORMAT_FILES
     tests/assets/ObjLoaderTests.cpp
     tests/math/CameraTests.cpp
     tests/render/BatcherTests.cpp
+    tests/render/AdvancedRasterPipelineTests.cpp
     tests/render/CullingTests.cpp
     tests/render/GpuDrivenFeatureTests.cpp
     tests/render/GpuProfilerTests.cpp
@@ -329,6 +390,7 @@ set(LUMEN_GROVE_FORMAT_FILES
     tests/render/MeshTests.cpp
     tests/render/PipelineCacheTests.cpp
     tests/render/RenderGraphTests.cpp
+    tests/render/RenderFeatureSettingsTests.cpp
     tests/render/RenderTargetsTests.cpp
     tests/render/ShadowConfigTests.cpp
     tests/render/TangentBuilderTests.cpp
