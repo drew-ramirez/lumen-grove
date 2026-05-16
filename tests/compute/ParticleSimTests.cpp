@@ -1,6 +1,10 @@
 #include "compute/ParticleSim.hpp"
+#include "vk/ShaderInterface.hpp"
 
 #include <catch2/catch_test_macros.hpp>
+
+#include <array>
+#include <filesystem>
 
 TEST_CASE("Particle settings clamp debug-safe counts",
           "[compute][particle-sim]")
@@ -44,4 +48,36 @@ TEST_CASE("Particle storage desc covers all particles",
     REQUIRE(desc.element_size == sizeof(lg::compute::GpuParticle));
     REQUIRE(desc.byte_size == sizeof(lg::compute::GpuParticle) *
                                   static_cast<VkDeviceSize>(4096U));
+}
+
+TEST_CASE("Particle reference update tracks active and expired particles",
+          "[compute][particle-sim][particle-update]")
+{
+    auto particle = lg::compute::make_reset_particle(
+        0U, lg::compute::ParticleSimSettings{.lifetime_seconds = 1.0F});
+
+    const auto active = lg::compute::update_particle_reference(
+        particle,
+        0.5F,
+        lg::compute::ParticleSimSettings{.lifetime_seconds = 1.0F});
+    REQUIRE(active.active_count == 1U);
+    REQUIRE(active.expired_count == 0U);
+
+    const auto expired = lg::compute::update_particle_reference(
+        particle,
+        2.0F,
+        lg::compute::ParticleSimSettings{.lifetime_seconds = 1.0F});
+    REQUIRE(expired.active_count == 0U);
+    REQUIRE(expired.expired_count == 1U);
+}
+
+TEST_CASE("Particle update shader matches storage buffer interface",
+          "[compute][particle-sim][particle-update][shader-interface]")
+{
+    const auto shader_root = std::filesystem::path{LG_SOURCE_DIR} / "shaders";
+    const std::array sources{shader_root / "compute/particle_update.comp"};
+    const auto diagnostics = lg::vk::validate_shader_sources(
+        lg::vk::make_particle_update_shader_spec(), sources, shader_root);
+
+    REQUIRE(diagnostics.empty());
 }

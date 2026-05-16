@@ -69,4 +69,39 @@ make_particle_storage_desc(const ParticleSimSettings& settings) noexcept
                                     clamped.particle_count);
 }
 
+ParticleUpdateStats
+update_particle_reference(GpuParticle& particle,
+                          float dt,
+                          const ParticleSimSettings& settings) noexcept
+{
+    const auto clamped = clamp_particle_sim_settings(settings);
+    ParticleUpdateStats stats{};
+    const auto finite = [](float value) { return std::isfinite(value); };
+    if (!finite(particle.position_lifetime.x) ||
+        !finite(particle.position_lifetime.y) ||
+        !finite(particle.position_lifetime.z) ||
+        !finite(particle.velocity_size.x) ||
+        !finite(particle.velocity_size.y) ||
+        !finite(particle.velocity_size.z)) {
+        ++stats.invalid_value_count;
+        particle = make_reset_particle(0U, clamped);
+        return stats;
+    }
+
+    particle.velocity_size.x += clamped.gravity.x * dt;
+    particle.velocity_size.y += clamped.gravity.y * dt;
+    particle.velocity_size.z += clamped.gravity.z * dt;
+    particle.position_lifetime.x += particle.velocity_size.x * dt;
+    particle.position_lifetime.y += particle.velocity_size.y * dt;
+    particle.position_lifetime.z += particle.velocity_size.z * dt;
+    particle.position_lifetime.w -= std::max(dt, 0.0F);
+
+    if (particle.position_lifetime.w <= 0.0F) {
+        ++stats.expired_count;
+    } else {
+        ++stats.active_count;
+    }
+    return stats;
+}
+
 } // namespace lg::compute

@@ -17,11 +17,21 @@ struct ParticleSimSettings {
     std::uint32_t seed{1U};
 };
 
+struct ParticleUpdateStats {
+    std::uint32_t active_count{0U};
+    std::uint32_t expired_count{0U};
+    std::uint32_t invalid_value_count{0U};
+};
+
 [[nodiscard]] ParticleSimSettings
 clamp_particle_sim_settings(ParticleSimSettings settings) noexcept;
 [[nodiscard]] GpuParticle
 make_reset_particle(std::uint32_t index,
                     const ParticleSimSettings& settings) noexcept;
+[[nodiscard]] ParticleUpdateStats
+update_particle_reference(GpuParticle& particle,
+                          float dt,
+                          const ParticleSimSettings& settings) noexcept;
 [[nodiscard]] StorageBufferDesc
 make_particle_storage_desc(const ParticleSimSettings& settings) noexcept;
 

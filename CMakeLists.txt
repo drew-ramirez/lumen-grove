@@ -253,6 +253,7 @@ set(LUMEN_GROVE_SHADERS
     ${CMAKE_SOURCE_DIR}/shaders/compute/cluster_light_cull.comp
     ${CMAKE_SOURCE_DIR}/shaders/compute/first_image.comp
     ${CMAKE_SOURCE_DIR}/shaders/compute/light_cull.comp
+    ${CMAKE_SOURCE_DIR}/shaders/compute/particle_update.comp
     ${CMAKE_SOURCE_DIR}/shaders/deferred/gbuffer.frag
     ${CMAKE_SOURCE_DIR}/shaders/deferred/gbuffer.vert
     ${CMAKE_SOURCE_DIR}/shaders/deferred/lighting.frag
