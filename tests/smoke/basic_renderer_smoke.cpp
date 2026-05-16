@@ -42,6 +42,9 @@ TEST_CASE("Textured shader sources exist", "[smoke][shaders]")
         std::filesystem::path{LG_SOURCE_DIR} / "shaders/raster/skybox.vert"));
     REQUIRE(std::filesystem::is_regular_file(
         std::filesystem::path{LG_SOURCE_DIR} / "shaders/raster/skybox.frag"));
+    REQUIRE(
+        std::filesystem::is_regular_file(std::filesystem::path{LG_SOURCE_DIR} /
+                                         "shaders/compute/first_image.comp"));
     REQUIRE(std::filesystem::is_regular_file(
         std::filesystem::path{LG_SOURCE_DIR} / "shaders/common/pbr.glsl"));
 }

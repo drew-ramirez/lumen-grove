@@ -65,6 +65,10 @@ struct ShaderValidationCase {
             .sources = {shader_path("post/fullscreen.vert"),
                         shader_path("post/blur.frag")},
         },
+        ShaderValidationCase{
+            .spec = lg::vk::make_compute_image_shader_spec(),
+            .sources = {shader_path("compute/first_image.comp")},
+        },
     };
 }
 

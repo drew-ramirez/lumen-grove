@@ -254,6 +254,21 @@ void ImGuiLayer::set_bloom_debug_image(VkSampler sampler,
         ImGui_ImplVulkan_AddTexture(sampler, image_view, image_layout);
 }
 
+void ImGuiLayer::set_compute_debug_image(VkSampler sampler,
+                                         VkImageView image_view,
+                                         VkImageLayout image_layout)
+{
+    if (!initialized_) {
+        return;
+    }
+    if (compute_debug_descriptor_ != VK_NULL_HANDLE) {
+        ImGui_ImplVulkan_RemoveTexture(compute_debug_descriptor_);
+        compute_debug_descriptor_ = VK_NULL_HANDLE;
+    }
+    compute_debug_descriptor_ =
+        ImGui_ImplVulkan_AddTexture(sampler, image_view, image_layout);
+}
+
 void ImGuiLayer::build_debug_panel(
     const RendererStats& stats,
     std::span<DirectionalLight> directional_lights,
@@ -261,6 +276,8 @@ void ImGuiLayer::build_debug_panel(
     MaterialGpuData& material_data,
     ToneMapSettings& tone_map_settings,
     BloomSettings& bloom_settings,
+    compute::ComputeImageSettings& compute_settings,
+    const compute::ComputeImageStats& compute_stats,
     EnvironmentSettings& environment_settings,
     ShadowSettings& shadow_settings,
     AdvancedRasterSettings& advanced_raster_settings,
@@ -386,6 +403,38 @@ void ImGuiLayer::build_debug_panel(
         ImGui::Checkbox("IBL", &environment_settings.ibl_enabled);
         ImGui::SliderFloat(
             "IBL intensity", &environment_settings.ibl_intensity, 0.0F, 2.0F);
+    }
+
+    if (ImGui::CollapsingHeader("Compute", ImGuiTreeNodeFlags_DefaultOpen)) {
+        ImGui::Checkbox("First image dispatch", &compute_settings.enabled);
+        int debug_mode = static_cast<int>(compute_settings.debug_mode);
+        const char* compute_modes[] = {"Gradient", "Difference"};
+        if (ImGui::Combo("Image mode", &debug_mode, compute_modes, 2)) {
+            compute_settings.debug_mode =
+                static_cast<std::uint32_t>(std::max(debug_mode, 0));
+        }
+        ImGui::Text("Queue graphics/compute shared");
+        ImGui::Text("Image %ux%u format %d",
+                    compute_stats.extent.width,
+                    compute_stats.extent.height,
+                    static_cast<int>(compute_stats.format));
+        ImGui::Text("Local %ux%ux%u, groups %ux%ux%u",
+                    compute_stats.local_size.x,
+                    compute_stats.local_size.y,
+                    compute_stats.local_size.z,
+                    compute_stats.groups.x,
+                    compute_stats.groups.y,
+                    compute_stats.groups.z);
+        ImGui::Text("Storage format %s",
+                    compute_stats.storage_format_supported ? "supported"
+                                                           : "unsupported");
+        ImGui::Checkbox("Compute debug image", &show_compute_debug_);
+        if (show_compute_debug_ &&
+            compute_debug_descriptor_ != VK_NULL_HANDLE) {
+            const auto texture_id = static_cast<ImTextureID>(
+                reinterpret_cast<std::uintptr_t>(compute_debug_descriptor_));
+            ImGui::Image(texture_id, ImVec2{192.0F, 108.0F});
+        }
     }
 
     if (ImGui::CollapsingHeader("Shadows", ImGuiTreeNodeFlags_DefaultOpen)) {

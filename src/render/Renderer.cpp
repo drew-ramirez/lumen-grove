@@ -91,7 +91,8 @@ Renderer::Renderer(Window& window,
       bloom_pass_{device_,
                   allocator_,
                   swapchain_.extent(),
-                  render::hdr_scene_color_format}
+                  render::hdr_scene_color_format},
+      compute_image_pass_{device_, allocator_, swapchain_.extent()}
 {
     try {
         material_viewer_assets_ = asset_manager_.load_material_viewer_assets();
@@ -153,6 +154,10 @@ Renderer::Renderer(Window& window,
         imgui_layer_->set_bloom_debug_image(bloom_pass_.sampler(),
                                             bloom_pass_.bloom_view(),
                                             bloom_pass_.descriptor_layout());
+        imgui_layer_->set_compute_debug_image(
+            compute_image_pass_.sampler(),
+            compute_image_pass_.image_view(),
+            compute_image_pass_.descriptor_layout());
         update_post_process_descriptors();
         log().info("Renderer initialized");
     } catch (...) {
@@ -223,6 +228,8 @@ bool Renderer::draw_frame(double delta_seconds, double elapsed_seconds)
                                     mesh_pass_.material_data(),
                                     tone_map_settings_,
                                     bloom_settings_,
+                                    compute_image_settings_,
+                                    compute_image_pass_.stats(),
                                     environment_settings_,
                                     shadow_settings_,
                                     advanced_raster_settings_,
@@ -489,6 +496,7 @@ void Renderer::recreate_swapchain()
     create_depth_resources();
     create_hdr_resources();
     bloom_pass_.recreate(swapchain_.extent(), render::hdr_scene_color_format);
+    compute_image_pass_.recreate(swapchain_.extent());
     create_swapchain_sync();
     triangle_pass_.recreate(swapchain_.format(), depth_format_);
     mesh_pass_.recreate(render::hdr_scene_color_format, depth_format_);
@@ -505,6 +513,10 @@ void Renderer::recreate_swapchain()
     imgui_layer_->set_bloom_debug_image(bloom_pass_.sampler(),
                                         bloom_pass_.bloom_view(),
                                         bloom_pass_.descriptor_layout());
+    imgui_layer_->set_compute_debug_image(
+        compute_image_pass_.sampler(),
+        compute_image_pass_.image_view(),
+        compute_image_pass_.descriptor_layout());
 }
 
 void Renderer::update_stats(double delta_seconds)
@@ -657,6 +669,10 @@ void Renderer::record_command_buffer(VkCommandBuffer command_buffer,
                                             bloom_pass_.blur_image(),
                                             VK_IMAGE_ASPECT_COLOR_BIT,
                                             VK_IMAGE_LAYOUT_UNDEFINED);
+    const auto compute_output = graph.add_image("compute_output",
+                                                compute_image_pass_.image(),
+                                                VK_IMAGE_ASPECT_COLOR_BIT,
+                                                VK_IMAGE_LAYOUT_UNDEFINED);
     const auto swapchain_image = graph.add_image("swapchain",
                                                  image,
                                                  VK_IMAGE_ASPECT_COLOR_BIT,
@@ -703,10 +719,16 @@ void Renderer::record_command_buffer(VkCommandBuffer command_buffer,
     graph.use_image(tone_map_pass,
                     swapchain_image,
                     render::AccessKind::color_attachment_write);
+    const auto compute_image_pass = graph.add_pass("Compute Image Pass");
+    graph.use_image(compute_image_pass,
+                    compute_output,
+                    render::AccessKind::storage_image_write);
     const auto imgui_pass = graph.add_pass("Dear ImGui Overlay");
     graph.use_image(imgui_pass,
                     swapchain_image,
                     render::AccessKind::color_attachment_write);
+    graph.use_image(
+        imgui_pass, compute_output, render::AccessKind::sampled_read);
     const auto present_pass = graph.add_pass("Present");
     graph.use_image(present_pass, swapchain_image, render::AccessKind::present);
     const auto compiled_graph = graph.compile();
@@ -809,6 +831,15 @@ void Renderer::record_command_buffer(VkCommandBuffer command_buffer,
                                   extent,
                                   tone_map_settings_,
                                   bloom_intensity);
+        }
+
+        {
+            compiled_graph.emit_barriers_for_pass(command_buffer,
+                                                  "Compute Image Pass");
+            const vk::ScopedCommandLabel compute_label{
+                command_buffer, "Compute Image Pass", 0.1F, 0.7F, 0.95F};
+            compute_image_pass_.record(
+                command_buffer, elapsed_seconds, compute_image_settings_);
         }
 
         {

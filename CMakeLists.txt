@@ -36,10 +36,12 @@ set(LUMEN_GROVE_CORE_SOURCES
     src/assets/ObjLoader.cpp
     src/compute/Dispatch.cpp
     src/compute/ComputePipeline.cpp
+    src/compute/ComputeImage.cpp
     src/compute/GpuCulling.cpp
     src/core/Logger.cpp
     src/passes/CascadedShadowPass.cpp
     src/passes/BloomPass.cpp
+    src/passes/ComputeImagePass.cpp
     src/passes/ClearPass.cpp
     src/passes/ClusteredLightingPass.cpp
     src/passes/DeferredLightingPass.cpp
@@ -110,11 +112,13 @@ set(LUMEN_GROVE_CORE_HEADERS
     src/assets/ObjLoader.hpp
     src/compute/Dispatch.hpp
     src/compute/ComputePipeline.hpp
+    src/compute/ComputeImage.hpp
     src/compute/GpuCulling.hpp
     src/core/Logger.hpp
     src/core/Math.hpp
     src/passes/CascadedShadowPass.hpp
     src/passes/BloomPass.hpp
+    src/passes/ComputeImagePass.hpp
     src/passes/ClearPass.hpp
     src/passes/ClusteredLightingPass.hpp
     src/passes/DeferredLightingPass.hpp
@@ -238,6 +242,7 @@ endif()
 set(LUMEN_GROVE_SHADERS
     ${CMAKE_SOURCE_DIR}/shaders/compute/cluster_build.comp
     ${CMAKE_SOURCE_DIR}/shaders/compute/cluster_light_cull.comp
+    ${CMAKE_SOURCE_DIR}/shaders/compute/first_image.comp
     ${CMAKE_SOURCE_DIR}/shaders/compute/light_cull.comp
     ${CMAKE_SOURCE_DIR}/shaders/deferred/gbuffer.frag
     ${CMAKE_SOURCE_DIR}/shaders/deferred/gbuffer.vert
@@ -327,6 +332,7 @@ add_executable(lumen_grove_tests
     tests/assets/ImageLoaderTests.cpp
     tests/assets/ObjLoaderTests.cpp
     tests/compute/DispatchTests.cpp
+    tests/compute/ComputeImageTests.cpp
     tests/math/CameraTests.cpp
     tests/render/BatcherTests.cpp
     tests/render/AdvancedRasterPipelineTests.cpp
@@ -382,6 +388,7 @@ set(LUMEN_GROVE_FORMAT_FILES
     tests/assets/ImageLoaderTests.cpp
     tests/assets/ObjLoaderTests.cpp
     tests/compute/DispatchTests.cpp
+    tests/compute/ComputeImageTests.cpp
     tests/math/CameraTests.cpp
     tests/render/BatcherTests.cpp
     tests/render/AdvancedRasterPipelineTests.cpp

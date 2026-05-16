@@ -124,6 +124,9 @@ int Application::run()
         require_existing_file(std::filesystem::path{LG_SHADER_DIR} /
                                   "post/blur.frag.spv",
                               "bloom blur fragment shader");
+        require_existing_file(std::filesystem::path{LG_SHADER_DIR} /
+                                  "compute/first_image.comp.spv",
+                              "first compute image shader");
         log().info(
             "Smoke startup validation completed without creating a window.");
         log().info("Lumen Grove shutdown");
