@@ -98,5 +98,6 @@ void require_shader_sources(const ShaderInterfaceSpec& spec,
 [[nodiscard]] ShaderInterfaceSpec make_bloom_blur_shader_spec();
 [[nodiscard]] ShaderInterfaceSpec make_triangle_shader_spec();
 [[nodiscard]] ShaderInterfaceSpec make_compute_image_shader_spec();
+[[nodiscard]] ShaderInterfaceSpec make_buffer_update_shader_spec();
 
 } // namespace lg::vk

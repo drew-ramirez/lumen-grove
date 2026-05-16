@@ -656,4 +656,19 @@ ShaderInterfaceSpec make_compute_image_shader_spec()
     };
 }
 
+ShaderInterfaceSpec make_buffer_update_shader_spec()
+{
+    return ShaderInterfaceSpec{
+        .name = "buffer update",
+        .descriptors = {{0,
+                         0,
+                         VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                         VK_SHADER_STAGE_COMPUTE_BIT,
+                         "BufferUpdateData"}},
+        .push_constants = {{VK_SHADER_STAGE_COMPUTE_BIT,
+                            16,
+                            "BufferUpdatePushConstants"}},
+    };
+}
+
 } // namespace lg::vk

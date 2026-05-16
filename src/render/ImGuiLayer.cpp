@@ -278,6 +278,8 @@ void ImGuiLayer::build_debug_panel(
     BloomSettings& bloom_settings,
     compute::ComputeImageSettings& compute_settings,
     const compute::ComputeImageStats& compute_stats,
+    compute::BufferUpdateSettings& buffer_settings,
+    const compute::BufferUpdateStats& buffer_stats,
     EnvironmentSettings& environment_settings,
     ShadowSettings& shadow_settings,
     AdvancedRasterSettings& advanced_raster_settings,
@@ -434,6 +436,29 @@ void ImGuiLayer::build_debug_panel(
             const auto texture_id = static_cast<ImTextureID>(
                 reinterpret_cast<std::uintptr_t>(compute_debug_descriptor_));
             ImGui::Image(texture_id, ImVec2{192.0F, 108.0F});
+        }
+
+        ImGui::SeparatorText("Structured buffer");
+        int element_count = static_cast<int>(buffer_settings.element_count);
+        ImGui::SliderInt("Elements", &element_count, 1, 4096);
+        buffer_settings.element_count =
+            static_cast<std::uint32_t>(std::max(element_count, 1));
+        ImGui::SliderFloat("Amplitude", &buffer_settings.amplitude, 0.0F, 8.0F);
+        ImGui::SliderFloat(
+            "Frequency", &buffer_settings.frequency, 0.0F, 16.0F);
+        buffer_settings =
+            compute::clamp_buffer_update_settings(buffer_settings);
+        ImGui::Text("Buffer groups %ux%ux%u",
+                    buffer_stats.groups.x,
+                    buffer_stats.groups.y,
+                    buffer_stats.groups.z);
+        for (const auto& sample : buffer_stats.samples) {
+            ImGui::Text("Sample %u: %.3f %.3f %.1f %.1f",
+                        sample.index,
+                        sample.element.value.x,
+                        sample.element.value.y,
+                        sample.element.value.z,
+                        sample.element.value.w);
         }
     }
 

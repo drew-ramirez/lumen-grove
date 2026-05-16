@@ -1,0 +1,30 @@
+#version 450
+
+layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
+
+// std430 BufferUpdateElement: vec4 value, 16-byte stride.
+layout(std430, set = 0, binding = 0) buffer BufferUpdateData {
+    vec4 values[];
+} dataBuffer;
+
+layout(push_constant) uniform BufferUpdatePushConstants {
+    uint elementCount;
+    float timeSeconds;
+    float amplitude;
+    float frequency;
+} params;
+
+void main()
+{
+    const uint index = gl_GlobalInvocationID.x;
+    if (index >= params.elementCount) {
+        return;
+    }
+
+    const float phase = float(index) * 0.173 + params.timeSeconds * params.frequency;
+    dataBuffer.values[index] =
+        vec4(sin(phase) * params.amplitude,
+             cos(phase) * params.amplitude,
+             float(index),
+             1.0);
+}

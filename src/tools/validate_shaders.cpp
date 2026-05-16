@@ -69,6 +69,10 @@ struct ShaderValidationCase {
             .spec = lg::vk::make_compute_image_shader_spec(),
             .sources = {shader_path("compute/first_image.comp")},
         },
+        ShaderValidationCase{
+            .spec = lg::vk::make_buffer_update_shader_spec(),
+            .sources = {shader_path("compute/buffer_update.comp")},
+        },
     };
 }
 

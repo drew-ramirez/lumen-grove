@@ -222,6 +222,8 @@ bool Renderer::draw_frame(double delta_seconds, double elapsed_seconds)
     auto& scene = active_scene();
     const auto asset_snapshot = asset_manager_.debug_snapshot();
     imgui_layer_->begin_frame();
+    buffer_update_stats_ = compute::make_buffer_update_stats(
+        buffer_update_settings_, static_cast<float>(elapsed_seconds));
     imgui_layer_->build_debug_panel(stats_,
                                     scene.directional_lights(),
                                     scene.point_lights(),
@@ -230,6 +232,8 @@ bool Renderer::draw_frame(double delta_seconds, double elapsed_seconds)
                                     bloom_settings_,
                                     compute_image_settings_,
                                     compute_image_pass_.stats(),
+                                    buffer_update_settings_,
+                                    buffer_update_stats_,
                                     environment_settings_,
                                     shadow_settings_,
                                     advanced_raster_settings_,

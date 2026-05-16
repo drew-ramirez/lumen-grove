@@ -37,6 +37,7 @@ set(LUMEN_GROVE_CORE_SOURCES
     src/compute/Dispatch.cpp
     src/compute/ComputePipeline.cpp
     src/compute/ComputeImage.cpp
+    src/compute/BufferUpdate.cpp
     src/compute/StorageBuffer.cpp
     src/compute/GpuCulling.cpp
     src/core/Logger.cpp
@@ -114,6 +115,7 @@ set(LUMEN_GROVE_CORE_HEADERS
     src/compute/Dispatch.hpp
     src/compute/ComputePipeline.hpp
     src/compute/ComputeImage.hpp
+    src/compute/BufferUpdate.hpp
     src/compute/StorageBuffer.hpp
     src/compute/GpuCulling.hpp
     src/core/Logger.hpp
@@ -242,6 +244,7 @@ if(MSVC)
 endif()
 
 set(LUMEN_GROVE_SHADERS
+    ${CMAKE_SOURCE_DIR}/shaders/compute/buffer_update.comp
     ${CMAKE_SOURCE_DIR}/shaders/compute/cluster_build.comp
     ${CMAKE_SOURCE_DIR}/shaders/compute/cluster_light_cull.comp
     ${CMAKE_SOURCE_DIR}/shaders/compute/first_image.comp
@@ -335,6 +338,7 @@ add_executable(lumen_grove_tests
     tests/assets/ObjLoaderTests.cpp
     tests/compute/DispatchTests.cpp
     tests/compute/ComputeImageTests.cpp
+    tests/compute/BufferUpdateTests.cpp
     tests/compute/StorageBufferTests.cpp
     tests/math/CameraTests.cpp
     tests/render/BatcherTests.cpp
@@ -392,6 +396,7 @@ set(LUMEN_GROVE_FORMAT_FILES
     tests/assets/ObjLoaderTests.cpp
     tests/compute/DispatchTests.cpp
     tests/compute/ComputeImageTests.cpp
+    tests/compute/BufferUpdateTests.cpp
     tests/compute/StorageBufferTests.cpp
     tests/math/CameraTests.cpp
     tests/render/BatcherTests.cpp

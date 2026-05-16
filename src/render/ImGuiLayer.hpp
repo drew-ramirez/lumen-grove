@@ -1,5 +1,6 @@
 #pragma once
 
+#include "compute/BufferUpdate.hpp"
 #include "compute/ComputeImage.hpp"
 #include "render/Camera.hpp"
 #include "render/Lighting.hpp"
@@ -67,6 +68,8 @@ class ImGuiLayer {
                            BloomSettings& bloom_settings,
                            compute::ComputeImageSettings& compute_settings,
                            const compute::ComputeImageStats& compute_stats,
+                           compute::BufferUpdateSettings& buffer_settings,
+                           const compute::BufferUpdateStats& buffer_stats,
                            EnvironmentSettings& environment_settings,
                            ShadowSettings& shadow_settings,
                            AdvancedRasterSettings& advanced_raster_settings,
