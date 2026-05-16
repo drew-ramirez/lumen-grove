@@ -111,8 +111,15 @@ resolve_layout_value(std::string token, const MacroTable& macros)
 }
 
 [[nodiscard]] VkDescriptorType
-descriptor_type_for_uniform(std::string_view declaration)
+descriptor_type_for_declaration(std::string_view qualifier,
+                                std::string_view declaration)
 {
+    if (qualifier == "buffer") {
+        return VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+    }
+    if (declaration.find("image") != std::string_view::npos) {
+        return VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+    }
     if (declaration.find("sampler") != std::string_view::npos) {
         return VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
     }
@@ -144,6 +151,20 @@ descriptor_type_for_uniform(std::string_view declaration)
                                          std::uint32_t binding)
 {
     return std::to_string(set) + ":" + std::to_string(binding);
+}
+
+[[nodiscard]] std::optional<std::uint32_t> layout_assignment(
+    std::string_view layout, std::string_view name, const MacroTable& macros)
+{
+    const std::regex assignment_pattern{
+        std::string{name} + R"(\s*=\s*([A-Za-z0-9_]+))",
+    };
+    const std::string text{layout};
+    std::smatch match{};
+    if (!std::regex_search(text, match, assignment_pattern)) {
+        return std::nullopt;
+    }
+    return resolve_layout_value(match[1].str(), macros);
 }
 
 [[nodiscard]] const ScannedDescriptorBinding*
@@ -267,13 +288,15 @@ ShaderSourceScan scan_shader_source_text(std::string_view source,
     };
 
     const std::regex descriptor_pattern{
-        R"(layout\s*\(\s*set\s*=\s*([A-Za-z0-9_]+)\s*,\s*binding\s*=\s*([A-Za-z0-9_]+)\s*\)\s*uniform\s+([^;]+?)(?:;|\{))",
+        R"(layout\s*\(([^)]*)\)\s*(?:(?:readonly|writeonly|coherent|restrict|volatile)\s+)*(uniform|buffer)\s+([^;{]+?)(?:;|\{))",
     };
     for (std::sregex_iterator it{text.begin(), text.end(), descriptor_pattern};
          it != std::sregex_iterator{};
          ++it) {
-        const auto set = resolve_layout_value((*it)[1].str(), macros);
-        const auto binding = resolve_layout_value((*it)[2].str(), macros);
+        const auto layout = (*it)[1].str();
+        const auto qualifier = (*it)[2].str();
+        const auto set = layout_assignment(layout, "set", macros);
+        const auto binding = layout_assignment(layout, "binding", macros);
         if (!set || !binding) {
             continue;
         }
@@ -281,7 +304,8 @@ ShaderSourceScan scan_shader_source_text(std::string_view source,
         scan.descriptors.push_back(ScannedDescriptorBinding{
             .set = *set,
             .binding = *binding,
-            .descriptor_type = descriptor_type_for_uniform(declaration),
+            .descriptor_type =
+                descriptor_type_for_declaration(qualifier, declaration),
             .stages = stage,
             .name = uniform_name(declaration),
         });
@@ -393,9 +417,12 @@ validate_shader_sources(const ShaderInterfaceSpec& spec,
     scans.reserve(sources.size());
     for (const auto& source : sources) {
         const auto extension = source.extension().string();
-        const VkShaderStageFlags stage = extension == ".vert"
-                                             ? VK_SHADER_STAGE_VERTEX_BIT
-                                             : VK_SHADER_STAGE_FRAGMENT_BIT;
+        VkShaderStageFlags stage = VK_SHADER_STAGE_FRAGMENT_BIT;
+        if (extension == ".vert") {
+            stage = VK_SHADER_STAGE_VERTEX_BIT;
+        } else if (extension == ".comp") {
+            stage = VK_SHADER_STAGE_COMPUTE_BIT;
+        }
         scans.push_back(scan_shader_source(source, stage, include_root));
     }
     return validate_shader_interface(spec, scans);
@@ -612,6 +639,21 @@ ShaderInterfaceSpec make_bloom_blur_shader_spec()
 ShaderInterfaceSpec make_triangle_shader_spec()
 {
     return ShaderInterfaceSpec{.name = "triangle"};
+}
+
+ShaderInterfaceSpec make_compute_image_shader_spec()
+{
+    return ShaderInterfaceSpec{
+        .name = "compute image",
+        .descriptors = {{0,
+                         0,
+                         VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
+                         VK_SHADER_STAGE_COMPUTE_BIT,
+                         "outImage"}},
+        .push_constants = {{VK_SHADER_STAGE_COMPUTE_BIT,
+                            16,
+                            "ComputeImagePushConstants"}},
+    };
 }
 
 } // namespace lg::vk

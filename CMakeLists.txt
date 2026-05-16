@@ -35,6 +35,7 @@ set(LUMEN_GROVE_CORE_SOURCES
     src/assets/ImageLoader.cpp
     src/assets/ObjLoader.cpp
     src/compute/Dispatch.cpp
+    src/compute/ComputePipeline.cpp
     src/compute/GpuCulling.cpp
     src/core/Logger.cpp
     src/passes/CascadedShadowPass.cpp
@@ -108,6 +109,7 @@ set(LUMEN_GROVE_CORE_HEADERS
     src/assets/ImageLoader.hpp
     src/assets/ObjLoader.hpp
     src/compute/Dispatch.hpp
+    src/compute/ComputePipeline.hpp
     src/compute/GpuCulling.hpp
     src/core/Logger.hpp
     src/core/Math.hpp
