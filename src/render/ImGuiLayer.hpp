@@ -2,6 +2,7 @@
 
 #include "compute/BufferUpdate.hpp"
 #include "compute/ComputeImage.hpp"
+#include "compute/SimulationControls.hpp"
 #include "render/Camera.hpp"
 #include "render/Lighting.hpp"
 #include "render/Materials.hpp"
@@ -60,20 +61,23 @@ class ImGuiLayer {
     void set_compute_debug_image(VkSampler sampler,
                                  VkImageView image_view,
                                  VkImageLayout image_layout);
-    void build_debug_panel(const RendererStats& stats,
-                           std::span<DirectionalLight> directional_lights,
-                           std::span<PointLight> point_lights,
-                           MaterialGpuData& material_data,
-                           ToneMapSettings& tone_map_settings,
-                           BloomSettings& bloom_settings,
-                           compute::ComputeImageSettings& compute_settings,
-                           const compute::ComputeImageStats& compute_stats,
-                           compute::BufferUpdateSettings& buffer_settings,
-                           const compute::BufferUpdateStats& buffer_stats,
-                           EnvironmentSettings& environment_settings,
-                           ShadowSettings& shadow_settings,
-                           AdvancedRasterSettings& advanced_raster_settings,
-                           const assets::AssetDebugSnapshot& asset_snapshot);
+    void build_debug_panel(
+        const RendererStats& stats,
+        std::span<DirectionalLight> directional_lights,
+        std::span<PointLight> point_lights,
+        MaterialGpuData& material_data,
+        ToneMapSettings& tone_map_settings,
+        BloomSettings& bloom_settings,
+        compute::ComputeImageSettings& compute_settings,
+        const compute::ComputeImageStats& compute_stats,
+        compute::BufferUpdateSettings& buffer_settings,
+        const compute::BufferUpdateStats& buffer_stats,
+        compute::SimulationControls& simulation_controls,
+        const compute::SimulationDebugCounters& simulation_counters,
+        EnvironmentSettings& environment_settings,
+        ShadowSettings& shadow_settings,
+        AdvancedRasterSettings& advanced_raster_settings,
+        const assets::AssetDebugSnapshot& asset_snapshot);
     void
     build_light_gizmos(const CameraGpuData& camera_data,
                        VkExtent2D extent,

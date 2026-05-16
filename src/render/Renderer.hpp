@@ -103,6 +103,8 @@ class Renderer {
     compute::ComputeImageSettings compute_image_settings_{};
     compute::BufferUpdateSettings buffer_update_settings_{};
     compute::BufferUpdateStats buffer_update_stats_{};
+    compute::SimulationControls simulation_controls_{};
+    compute::SimulationDebugCounters simulation_counters_{};
     render::EnvironmentSettings environment_settings_{};
     render::AdvancedRasterSettings advanced_raster_settings_{};
     std::size_t current_frame_{0};

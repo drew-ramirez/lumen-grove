@@ -224,6 +224,11 @@ bool Renderer::draw_frame(double delta_seconds, double elapsed_seconds)
     imgui_layer_->begin_frame();
     buffer_update_stats_ = compute::make_buffer_update_stats(
         buffer_update_settings_, static_cast<float>(elapsed_seconds));
+    simulation_counters_ = compute::make_simulation_debug_counters(
+        buffer_update_stats_.element_count,
+        0U,
+        0U,
+        buffer_update_stats_.groups);
     imgui_layer_->build_debug_panel(stats_,
                                     scene.directional_lights(),
                                     scene.point_lights(),
@@ -234,6 +239,8 @@ bool Renderer::draw_frame(double delta_seconds, double elapsed_seconds)
                                     compute_image_pass_.stats(),
                                     buffer_update_settings_,
                                     buffer_update_stats_,
+                                    simulation_controls_,
+                                    simulation_counters_,
                                     environment_settings_,
                                     shadow_settings_,
                                     advanced_raster_settings_,

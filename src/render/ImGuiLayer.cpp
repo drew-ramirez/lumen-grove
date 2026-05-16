@@ -280,6 +280,8 @@ void ImGuiLayer::build_debug_panel(
     const compute::ComputeImageStats& compute_stats,
     compute::BufferUpdateSettings& buffer_settings,
     const compute::BufferUpdateStats& buffer_stats,
+    compute::SimulationControls& simulation_controls,
+    const compute::SimulationDebugCounters& simulation_counters,
     EnvironmentSettings& environment_settings,
     ShadowSettings& shadow_settings,
     AdvancedRasterSettings& advanced_raster_settings,
@@ -460,6 +462,31 @@ void ImGuiLayer::build_debug_panel(
                         sample.element.value.z,
                         sample.element.value.w);
         }
+
+        ImGui::SeparatorText("Simulation controls");
+        ImGui::Checkbox("Paused", &simulation_controls.paused);
+        if (ImGui::Button("Step")) {
+            simulation_controls.step_once = true;
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Reset")) {
+            simulation_controls.reset_requested = true;
+        }
+        int seed = static_cast<int>(simulation_controls.seed);
+        ImGui::InputInt("Seed", &seed);
+        simulation_controls.seed =
+            static_cast<std::uint32_t>(std::max(seed, 1));
+        ImGui::SliderFloat("Fixed dt",
+                           &simulation_controls.fixed_dt,
+                           1.0F / 240.0F,
+                           1.0F / 15.0F);
+        simulation_controls =
+            compute::clamp_simulation_controls(simulation_controls);
+        ImGui::Text("Counters active %u overflow %u invalid %u groups %u",
+                    simulation_counters.active_count,
+                    simulation_counters.overflow_count,
+                    simulation_counters.invalid_value_count,
+                    simulation_counters.dispatch_group_count);
     }
 
     if (ImGui::CollapsingHeader("Shadows", ImGuiTreeNodeFlags_DefaultOpen)) {
