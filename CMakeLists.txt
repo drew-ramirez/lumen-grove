@@ -37,6 +37,7 @@ set(LUMEN_GROVE_CORE_SOURCES
     src/compute/Dispatch.cpp
     src/compute/ComputePipeline.cpp
     src/compute/ComputeImage.cpp
+    src/compute/StorageBuffer.cpp
     src/compute/GpuCulling.cpp
     src/core/Logger.cpp
     src/passes/CascadedShadowPass.cpp
@@ -113,6 +114,7 @@ set(LUMEN_GROVE_CORE_HEADERS
     src/compute/Dispatch.hpp
     src/compute/ComputePipeline.hpp
     src/compute/ComputeImage.hpp
+    src/compute/StorageBuffer.hpp
     src/compute/GpuCulling.hpp
     src/core/Logger.hpp
     src/core/Math.hpp
@@ -333,6 +335,7 @@ add_executable(lumen_grove_tests
     tests/assets/ObjLoaderTests.cpp
     tests/compute/DispatchTests.cpp
     tests/compute/ComputeImageTests.cpp
+    tests/compute/StorageBufferTests.cpp
     tests/math/CameraTests.cpp
     tests/render/BatcherTests.cpp
     tests/render/AdvancedRasterPipelineTests.cpp
@@ -389,6 +392,7 @@ set(LUMEN_GROVE_FORMAT_FILES
     tests/assets/ObjLoaderTests.cpp
     tests/compute/DispatchTests.cpp
     tests/compute/ComputeImageTests.cpp
+    tests/compute/StorageBufferTests.cpp
     tests/math/CameraTests.cpp
     tests/render/BatcherTests.cpp
     tests/render/AdvancedRasterPipelineTests.cpp
