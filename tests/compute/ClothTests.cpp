@@ -1,9 +1,12 @@
 #include "compute/Cloth.hpp"
+#include "vk/ShaderInterface.hpp"
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include <array>
 #include <cstddef>
+#include <filesystem>
 #include <type_traits>
 
 TEST_CASE("Cloth settings clamp to solver-safe grid ranges", "[compute][cloth]")
@@ -68,4 +71,80 @@ TEST_CASE("Cloth grid builds pinned top corners and structural constraints",
     REQUIRE(constraints.front().particle_a == 0U);
     REQUIRE(constraints.front().particle_b == 1U);
     REQUIRE(constraints.front().rest_length == Catch::Approx(0.5F));
+}
+
+TEST_CASE(
+    "Cloth reference integration preserves pins and integrates free particles",
+    "[compute][cloth][cloth-compute]")
+{
+    const auto pinned =
+        lg::compute::make_cloth_particle(0U, 0U, lg::compute::ClothSettings{});
+    auto free = lg::compute::make_cloth_particle(
+        1U, 1U, lg::compute::ClothSettings{.pin_top_corners = false});
+    free.previous_position_pin.x -= 0.1F;
+
+    const auto pinned_result = lg::compute::integrate_cloth_particle_reference(
+        pinned, lg::compute::ClothSolveSettings{});
+    const auto free_result = lg::compute::integrate_cloth_particle_reference(
+        free,
+        lg::compute::ClothSolveSettings{
+            .dt = 1.0F / 60.0F,
+            .damping = 1.0F,
+            .gravity = {0.0F, -9.0F, 0.0F},
+        });
+
+    REQUIRE(pinned_result.position_mass.x ==
+            Catch::Approx(pinned.position_mass.x));
+    REQUIRE(free_result.position_mass.x > free.position_mass.x);
+    REQUIRE(free_result.position_mass.y < free.position_mass.y);
+}
+
+TEST_CASE("Cloth reference constraint respects pinned endpoints",
+          "[compute][cloth][cloth-compute]")
+{
+    const lg::compute::ClothParticle pinned{
+        .position_mass = {0.0F, 0.0F, 0.0F, 1.0F},
+        .previous_position_pin = {0.0F, 0.0F, 0.0F, 1.0F},
+    };
+    const lg::compute::ClothParticle free{
+        .position_mass = {2.0F, 0.0F, 0.0F, 1.0F},
+        .previous_position_pin = {2.0F, 0.0F, 0.0F, 0.0F},
+    };
+
+    const auto result = lg::compute::solve_cloth_constraint_reference(
+        pinned,
+        free,
+        lg::compute::ClothConstraint{
+            .particle_a = 0U,
+            .particle_b = 1U,
+            .rest_length = 1.0F,
+            .stiffness = 1.0F,
+        },
+        1.0F);
+
+    REQUIRE(result.error_before == Catch::Approx(1.0F));
+    REQUIRE(result.particle_a.position_mass.x == Catch::Approx(0.0F));
+    REQUIRE(result.particle_b.position_mass.x == Catch::Approx(1.0F));
+    REQUIRE(result.moved);
+}
+
+TEST_CASE("Cloth compute shaders match particle and constraint interfaces",
+          "[compute][cloth][cloth-compute][shader-interface]")
+{
+    const auto shader_root = std::filesystem::path{LG_SOURCE_DIR} / "shaders";
+    const std::array integrate_sources{shader_root /
+                                       "compute/cloth_integrate.comp"};
+    const std::array constraint_sources{shader_root /
+                                        "compute/cloth_constraints.comp"};
+
+    REQUIRE(lg::vk::validate_shader_sources(
+                lg::vk::make_cloth_integrate_shader_spec(),
+                integrate_sources,
+                shader_root)
+                .empty());
+    REQUIRE(lg::vk::validate_shader_sources(
+                lg::vk::make_cloth_constraints_shader_spec(),
+                constraint_sources,
+                shader_root)
+                .empty());
 }

@@ -806,4 +806,39 @@ ShaderInterfaceSpec make_boid_billboard_shader_spec()
     };
 }
 
+ShaderInterfaceSpec make_cloth_integrate_shader_spec()
+{
+    return ShaderInterfaceSpec{
+        .name = "cloth integrate",
+        .descriptors = {{0,
+                         0,
+                         VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                         VK_SHADER_STAGE_COMPUTE_BIT,
+                         "ClothParticles"}},
+        .push_constants = {{VK_SHADER_STAGE_COMPUTE_BIT,
+                            32,
+                            "ClothIntegratePushConstants"}},
+    };
+}
+
+ShaderInterfaceSpec make_cloth_constraints_shader_spec()
+{
+    return ShaderInterfaceSpec{
+        .name = "cloth constraints",
+        .descriptors = {{0,
+                         0,
+                         VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                         VK_SHADER_STAGE_COMPUTE_BIT,
+                         "ClothParticles"},
+                        {0,
+                         1,
+                         VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                         VK_SHADER_STAGE_COMPUTE_BIT,
+                         "ClothConstraints"}},
+        .push_constants = {{VK_SHADER_STAGE_COMPUTE_BIT,
+                            16,
+                            "ClothConstraintPushConstants"}},
+    };
+}
+
 } // namespace lg::vk

@@ -103,6 +103,14 @@ struct ShaderValidationCase {
             .sources = {shader_path("raster/boid_billboard.vert"),
                         shader_path("raster/boid_billboard.frag")},
         },
+        ShaderValidationCase{
+            .spec = lg::vk::make_cloth_integrate_shader_spec(),
+            .sources = {shader_path("compute/cloth_integrate.comp")},
+        },
+        ShaderValidationCase{
+            .spec = lg::vk::make_cloth_constraints_shader_spec(),
+            .sources = {shader_path("compute/cloth_constraints.comp")},
+        },
     };
 }
 

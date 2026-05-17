@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cmath>
 
+#include <glm/geometric.hpp>
+
 namespace lg::compute {
 
 ClothSettings clamp_cloth_settings(ClothSettings settings) noexcept
@@ -11,6 +13,15 @@ ClothSettings clamp_cloth_settings(ClothSettings settings) noexcept
     settings.rows = std::clamp(settings.rows, 2U, 256U);
     settings.spacing = std::clamp(settings.spacing, 0.001F, 4.0F);
     settings.stiffness = std::clamp(settings.stiffness, 0.0F, 1.0F);
+    return settings;
+}
+
+ClothSolveSettings
+clamp_cloth_solve_settings(ClothSolveSettings settings) noexcept
+{
+    settings.dt = std::clamp(settings.dt, 1.0F / 240.0F, 1.0F / 15.0F);
+    settings.damping = std::clamp(settings.damping, 0.0F, 1.0F);
+    settings.iterations = std::clamp(settings.iterations, 1U, 32U);
     return settings;
 }
 
@@ -30,6 +41,25 @@ ClothGridDesc make_cloth_grid_desc(const ClothSettings& settings) noexcept
             make_storage_buffer_desc(sizeof(ClothParticle), particle_count),
         .constraint_buffer =
             make_storage_buffer_desc(sizeof(ClothConstraint), constraint_count),
+    };
+}
+
+ClothSolveStats
+make_cloth_solve_stats(const ClothSettings& settings,
+                       const ClothSolveSettings& solve_settings) noexcept
+{
+    const auto grid = make_cloth_grid_desc(settings);
+    const auto solve = clamp_cloth_solve_settings(solve_settings);
+    constexpr WorkgroupSize local_size{64U, 1U, 1U};
+    return ClothSolveStats{
+        .particle_count = grid.particle_count,
+        .constraint_count = grid.structural_constraint_count,
+        .integrate_groups = make_dispatch_groups(
+            DispatchExtent{grid.particle_count, 1U, 1U}, local_size),
+        .constraint_groups = make_dispatch_groups(
+            DispatchExtent{grid.structural_constraint_count, 1U, 1U},
+            local_size),
+        .iterations = solve.iterations,
     };
 }
 
@@ -94,6 +124,78 @@ make_structural_cloth_constraints(const ClothSettings& settings)
         }
     }
     return constraints;
+}
+
+ClothParticle
+integrate_cloth_particle_reference(const ClothParticle& particle,
+                                   const ClothSolveSettings& settings) noexcept
+{
+    const auto solve = clamp_cloth_solve_settings(settings);
+    if (particle.previous_position_pin.w > 0.5F) {
+        return particle;
+    }
+
+    auto next = particle;
+    const glm::vec3 position{particle.position_mass.x,
+                             particle.position_mass.y,
+                             particle.position_mass.z};
+    const glm::vec3 previous{particle.previous_position_pin.x,
+                             particle.previous_position_pin.y,
+                             particle.previous_position_pin.z};
+    const auto velocity = (position - previous) * solve.damping;
+    const auto integrated =
+        position + velocity + solve.gravity * solve.dt * solve.dt;
+    next.previous_position_pin = {
+        position.x, position.y, position.z, particle.previous_position_pin.w};
+    next.position_mass = {
+        integrated.x, integrated.y, integrated.z, particle.position_mass.w};
+    return next;
+}
+
+ClothConstraintSolveResult
+solve_cloth_constraint_reference(const ClothParticle& particle_a,
+                                 const ClothParticle& particle_b,
+                                 const ClothConstraint& constraint,
+                                 float relaxation) noexcept
+{
+    auto next_a = particle_a;
+    auto next_b = particle_b;
+    const glm::vec3 position_a{particle_a.position_mass.x,
+                               particle_a.position_mass.y,
+                               particle_a.position_mass.z};
+    const glm::vec3 position_b{particle_b.position_mass.x,
+                               particle_b.position_mass.y,
+                               particle_b.position_mass.z};
+    const auto delta = position_b - position_a;
+    const float distance = std::max(glm::length(delta), 0.000001F);
+    const float error = distance - std::max(constraint.rest_length, 0.0F);
+    const auto correction =
+        delta * (error / distance) *
+        std::clamp(constraint.stiffness * relaxation, 0.0F, 1.0F);
+    const bool pin_a = particle_a.previous_position_pin.w > 0.5F;
+    const bool pin_b = particle_b.previous_position_pin.w > 0.5F;
+
+    glm::vec3 solved_a = position_a;
+    glm::vec3 solved_b = position_b;
+    if (!pin_a && !pin_b) {
+        solved_a += correction * 0.5F;
+        solved_b -= correction * 0.5F;
+    } else if (pin_a && !pin_b) {
+        solved_b -= correction;
+    } else if (!pin_a && pin_b) {
+        solved_a += correction;
+    }
+
+    next_a.position_mass = {
+        solved_a.x, solved_a.y, solved_a.z, particle_a.position_mass.w};
+    next_b.position_mass = {
+        solved_b.x, solved_b.y, solved_b.z, particle_b.position_mass.w};
+    return ClothConstraintSolveResult{
+        .particle_a = next_a,
+        .particle_b = next_b,
+        .error_before = error,
+        .moved = !pin_a || !pin_b,
+    };
 }
 
 } // namespace lg::compute

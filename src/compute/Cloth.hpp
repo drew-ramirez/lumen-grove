@@ -1,5 +1,6 @@
 #pragma once
 
+#include "compute/Dispatch.hpp"
 #include "compute/StorageBuffer.hpp"
 
 #include <cstdint>
@@ -40,15 +41,50 @@ struct ClothGridDesc {
     StorageBufferDesc constraint_buffer{};
 };
 
+struct ClothSolveSettings {
+    float dt{1.0F / 60.0F};
+    float damping{0.985F};
+    glm::vec3 gravity{0.0F, -9.8F, 0.0F};
+    std::uint32_t iterations{6U};
+};
+
+struct ClothSolveStats {
+    std::uint32_t particle_count{0U};
+    std::uint32_t constraint_count{0U};
+    DispatchGroups integrate_groups{};
+    DispatchGroups constraint_groups{};
+    std::uint32_t iterations{0U};
+};
+
+struct ClothConstraintSolveResult {
+    ClothParticle particle_a{};
+    ClothParticle particle_b{};
+    float error_before{0.0F};
+    bool moved{false};
+};
+
 [[nodiscard]] ClothSettings
 clamp_cloth_settings(ClothSettings settings) noexcept;
+[[nodiscard]] ClothSolveSettings
+clamp_cloth_solve_settings(ClothSolveSettings settings) noexcept;
 [[nodiscard]] ClothGridDesc
 make_cloth_grid_desc(const ClothSettings& settings) noexcept;
+[[nodiscard]] ClothSolveStats
+make_cloth_solve_stats(const ClothSettings& settings,
+                       const ClothSolveSettings& solve_settings) noexcept;
 [[nodiscard]] std::uint32_t cloth_particle_index(
     std::uint32_t x, std::uint32_t y, const ClothSettings& settings) noexcept;
 [[nodiscard]] ClothParticle make_cloth_particle(
     std::uint32_t x, std::uint32_t y, const ClothSettings& settings) noexcept;
 [[nodiscard]] std::vector<ClothConstraint>
 make_structural_cloth_constraints(const ClothSettings& settings);
+[[nodiscard]] ClothParticle
+integrate_cloth_particle_reference(const ClothParticle& particle,
+                                   const ClothSolveSettings& settings) noexcept;
+[[nodiscard]] ClothConstraintSolveResult
+solve_cloth_constraint_reference(const ClothParticle& particle_a,
+                                 const ClothParticle& particle_b,
+                                 const ClothConstraint& constraint,
+                                 float relaxation) noexcept;
 
 } // namespace lg::compute
