@@ -47,10 +47,33 @@ BoidSettings clamp_boid_settings(BoidSettings settings) noexcept
     return settings;
 }
 
+BoidRenderSettings
+clamp_boid_render_settings(BoidRenderSettings settings) noexcept
+{
+    settings.size_scale = std::clamp(settings.size_scale, 0.001F, 0.25F);
+    settings.world_scale = std::clamp(settings.world_scale, 0.1F, 128.0F);
+    return settings;
+}
+
 StorageBufferDesc make_boid_storage_desc(const BoidSettings& settings) noexcept
 {
     const auto clamped = clamp_boid_settings(settings);
     return make_storage_buffer_desc(sizeof(BoidAgent), clamped.boid_count);
+}
+
+BoidRenderStats
+make_boid_render_stats(const BoidSettings& settings,
+                       const BoidRenderSettings& render_settings) noexcept
+{
+    const auto clamped = clamp_boid_settings(settings);
+    const auto render = clamp_boid_render_settings(render_settings);
+    return BoidRenderStats{
+        .boid_count = clamped.boid_count,
+        .billboard_vertex_count = clamped.boid_count * 6U,
+        .world_scale = render.world_scale,
+        .size_scale = render.size_scale,
+        .render_enabled = render.enabled,
+    };
 }
 
 BoidReferenceResult update_boid_reference(std::span<const BoidAgent> boids,

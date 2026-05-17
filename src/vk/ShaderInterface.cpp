@@ -791,4 +791,19 @@ ShaderInterfaceSpec make_boids_update_shader_spec()
     };
 }
 
+ShaderInterfaceSpec make_boid_billboard_shader_spec()
+{
+    return ShaderInterfaceSpec{
+        .name = "boid billboard",
+        .descriptors = {{0,
+                         0,
+                         VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                         VK_SHADER_STAGE_VERTEX_BIT,
+                         "BoidBuffer"}},
+        .push_constants = {{VK_SHADER_STAGE_VERTEX_BIT,
+                            16,
+                            "BoidRenderPushConstants"}},
+    };
+}
+
 } // namespace lg::vk

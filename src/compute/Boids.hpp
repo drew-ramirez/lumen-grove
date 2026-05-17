@@ -39,9 +39,28 @@ struct BoidReferenceResult {
     BoidReferenceStats stats{};
 };
 
+struct BoidRenderSettings {
+    bool enabled{true};
+    float size_scale{0.018F};
+    float world_scale{7.0F};
+};
+
+struct BoidRenderStats {
+    std::uint32_t boid_count{0U};
+    std::uint32_t billboard_vertex_count{0U};
+    float world_scale{1.0F};
+    float size_scale{0.01F};
+    bool render_enabled{false};
+};
+
 [[nodiscard]] BoidSettings clamp_boid_settings(BoidSettings settings) noexcept;
+[[nodiscard]] BoidRenderSettings
+clamp_boid_render_settings(BoidRenderSettings settings) noexcept;
 [[nodiscard]] StorageBufferDesc
 make_boid_storage_desc(const BoidSettings& settings) noexcept;
+[[nodiscard]] BoidRenderStats
+make_boid_render_stats(const BoidSettings& settings,
+                       const BoidRenderSettings& render_settings) noexcept;
 [[nodiscard]] BoidReferenceResult
 update_boid_reference(std::span<const BoidAgent> boids,
                       std::uint32_t index,

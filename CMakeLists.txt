@@ -277,6 +277,8 @@ set(LUMEN_GROVE_SHADERS
     ${CMAKE_SOURCE_DIR}/shaders/post/velocity.frag
     ${CMAKE_SOURCE_DIR}/shaders/raster/clustered_pbr.frag
     ${CMAKE_SOURCE_DIR}/shaders/raster/clustered_pbr.vert
+    ${CMAKE_SOURCE_DIR}/shaders/raster/boid_billboard.frag
+    ${CMAKE_SOURCE_DIR}/shaders/raster/boid_billboard.vert
     ${CMAKE_SOURCE_DIR}/shaders/raster/csm_depth.vert
     ${CMAKE_SOURCE_DIR}/shaders/raster/depth_only.vert
     ${CMAKE_SOURCE_DIR}/shaders/raster/forward_plus.frag

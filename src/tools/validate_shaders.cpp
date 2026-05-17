@@ -98,6 +98,11 @@ struct ShaderValidationCase {
             .spec = lg::vk::make_boids_update_shader_spec(),
             .sources = {shader_path("compute/boids_update.comp")},
         },
+        ShaderValidationCase{
+            .spec = lg::vk::make_boid_billboard_shader_spec(),
+            .sources = {shader_path("raster/boid_billboard.vert"),
+                        shader_path("raster/boid_billboard.frag")},
+        },
     };
 }
 

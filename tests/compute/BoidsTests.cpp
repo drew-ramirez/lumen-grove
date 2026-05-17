@@ -112,3 +112,30 @@ TEST_CASE("Boids update shader matches spatial hash interfaces",
 
     REQUIRE(diagnostics.empty());
 }
+
+TEST_CASE("Boid render stats describe billboard workload",
+          "[compute][boids][boids-render]")
+{
+    const auto stats = lg::compute::make_boid_render_stats(
+        lg::compute::BoidSettings{.boid_count = 256U},
+        lg::compute::BoidRenderSettings{.size_scale = 0.02F,
+                                        .world_scale = 9.0F});
+
+    REQUIRE(stats.boid_count == 256U);
+    REQUIRE(stats.billboard_vertex_count == 1536U);
+    REQUIRE(stats.world_scale == Catch::Approx(9.0F));
+    REQUIRE(stats.size_scale == Catch::Approx(0.02F));
+    REQUIRE(stats.render_enabled);
+}
+
+TEST_CASE("Boid billboard shader matches render interface",
+          "[compute][boids][boids-render][shader-interface]")
+{
+    const auto shader_root = std::filesystem::path{LG_SOURCE_DIR} / "shaders";
+    const std::array sources{shader_root / "raster/boid_billboard.vert",
+                             shader_root / "raster/boid_billboard.frag"};
+    const auto diagnostics = lg::vk::validate_shader_sources(
+        lg::vk::make_boid_billboard_shader_spec(), sources, shader_root);
+
+    REQUIRE(diagnostics.empty());
+}

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "compute/Boids.hpp"
 #include "compute/BufferUpdate.hpp"
 #include "compute/ComputeImage.hpp"
 #include "compute/ParticleSim.hpp"
@@ -80,6 +81,9 @@ class ImGuiLayer {
         const compute::ParticleRenderStats& particle_stats,
         compute::SpatialHashSettings& spatial_hash_settings,
         const compute::SpatialHashDebugStats& spatial_hash_stats,
+        compute::BoidSettings& boid_settings,
+        compute::BoidRenderSettings& boid_render_settings,
+        const compute::BoidRenderStats& boid_render_stats,
         EnvironmentSettings& environment_settings,
         ShadowSettings& shadow_settings,
         AdvancedRasterSettings& advanced_raster_settings,

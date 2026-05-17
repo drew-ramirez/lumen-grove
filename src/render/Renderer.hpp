@@ -111,6 +111,9 @@ class Renderer {
     compute::ParticleSimSettings particle_settings_{};
     compute::SpatialHashSettings spatial_hash_settings_{};
     compute::SpatialHashDebugStats spatial_hash_stats_{};
+    compute::BoidSettings boid_settings_{};
+    compute::BoidRenderSettings boid_render_settings_{};
+    compute::BoidRenderStats boid_render_stats_{};
     render::EnvironmentSettings environment_settings_{};
     render::AdvancedRasterSettings advanced_raster_settings_{};
     std::size_t current_frame_{0};

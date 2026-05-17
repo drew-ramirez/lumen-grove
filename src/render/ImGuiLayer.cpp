@@ -286,6 +286,9 @@ void ImGuiLayer::build_debug_panel(
     const compute::ParticleRenderStats& particle_stats,
     compute::SpatialHashSettings& spatial_hash_settings,
     const compute::SpatialHashDebugStats& spatial_hash_stats,
+    compute::BoidSettings& boid_settings,
+    compute::BoidRenderSettings& boid_render_settings,
+    const compute::BoidRenderStats& boid_render_stats,
     EnvironmentSettings& environment_settings,
     ShadowSettings& shadow_settings,
     AdvancedRasterSettings& advanced_raster_settings,
@@ -533,6 +536,31 @@ void ImGuiLayer::build_debug_panel(
         ImGui::Text("Occupancy %.2f items/cell, %.1f%% capacity",
                     spatial_hash_stats.average_items_per_cell,
                     spatial_hash_stats.capacity_use * 100.0F);
+
+        ImGui::SeparatorText("Boids");
+        ImGui::Checkbox("Boid billboards", &boid_render_settings.enabled);
+        int boid_count = static_cast<int>(boid_settings.boid_count);
+        ImGui::SliderInt("Boid count", &boid_count, 1, 32768);
+        boid_settings.boid_count =
+            static_cast<std::uint32_t>(std::max(boid_count, 1));
+        ImGui::SliderFloat(
+            "Neighbor radius", &boid_settings.neighbor_radius, 0.05F, 8.0F);
+        ImGui::SliderFloat("Separation radius",
+                           &boid_settings.separation_radius,
+                           0.01F,
+                           boid_settings.neighbor_radius);
+        ImGui::SliderFloat(
+            "Boid max speed", &boid_settings.max_speed, 0.01F, 16.0F);
+        ImGui::SliderFloat(
+            "Boid size", &boid_render_settings.size_scale, 0.001F, 0.1F);
+        ImGui::SliderFloat(
+            "Boid world scale", &boid_render_settings.world_scale, 0.5F, 32.0F);
+        boid_settings = compute::clamp_boid_settings(boid_settings);
+        boid_render_settings =
+            compute::clamp_boid_render_settings(boid_render_settings);
+        ImGui::Text("Boid vertices %u%s",
+                    boid_render_stats.billboard_vertex_count,
+                    boid_render_stats.render_enabled ? "" : " disabled");
     }
 
     if (ImGui::CollapsingHeader("Shadows", ImGuiTreeNodeFlags_DefaultOpen)) {
