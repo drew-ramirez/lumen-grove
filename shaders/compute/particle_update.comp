@@ -17,11 +17,12 @@ layout(std430, set = 0, binding = 0) buffer ParticleBuffer {
 layout(push_constant) uniform ParticleUpdatePushConstants {
     uint particleCount;
     float dt;
-    vec3 gravity;
+    float gravityX;
+    float gravityY;
+    float gravityZ;
     float maxLifetime;
     uint seed;
     uint _pad0;
-    uint _pad1;
 } params;
 
 void main()
@@ -32,7 +33,9 @@ void main()
     }
 
     Particle particle = particleBuffer.particles[index];
-    particle.velocitySize.xyz += params.gravity * params.dt;
+    const vec3 gravity =
+        vec3(params.gravityX, params.gravityY, params.gravityZ);
+    particle.velocitySize.xyz += gravity * params.dt;
     particle.positionLifetime.xyz += particle.velocitySize.xyz * params.dt;
     particle.positionLifetime.w =
         max(0.0, particle.positionLifetime.w - params.dt);

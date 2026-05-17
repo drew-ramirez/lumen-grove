@@ -1,5 +1,6 @@
 #pragma once
 
+#include "compute/Dispatch.hpp"
 #include "compute/StorageBuffer.hpp"
 
 #include <cstdint>
@@ -23,6 +24,13 @@ struct ParticleUpdateStats {
     std::uint32_t invalid_value_count{0U};
 };
 
+struct ParticleRenderStats {
+    std::uint32_t particle_count{0U};
+    std::uint32_t billboard_vertex_count{0U};
+    DispatchGroups update_groups{};
+    bool render_enabled{false};
+};
+
 [[nodiscard]] ParticleSimSettings
 clamp_particle_sim_settings(ParticleSimSettings settings) noexcept;
 [[nodiscard]] GpuParticle
@@ -34,5 +42,8 @@ update_particle_reference(GpuParticle& particle,
                           const ParticleSimSettings& settings) noexcept;
 [[nodiscard]] StorageBufferDesc
 make_particle_storage_desc(const ParticleSimSettings& settings) noexcept;
+[[nodiscard]] ParticleRenderStats
+make_particle_render_stats(const ParticleSimSettings& settings,
+                           bool render_enabled) noexcept;
 
 } // namespace lg::compute

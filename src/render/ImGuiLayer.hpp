@@ -2,6 +2,7 @@
 
 #include "compute/BufferUpdate.hpp"
 #include "compute/ComputeImage.hpp"
+#include "compute/ParticleSim.hpp"
 #include "compute/SimulationControls.hpp"
 #include "render/Camera.hpp"
 #include "render/Lighting.hpp"
@@ -74,6 +75,8 @@ class ImGuiLayer {
         const compute::BufferUpdateStats& buffer_stats,
         compute::SimulationControls& simulation_controls,
         const compute::SimulationDebugCounters& simulation_counters,
+        compute::ParticleSimSettings& particle_settings,
+        const compute::ParticleRenderStats& particle_stats,
         EnvironmentSettings& environment_settings,
         ShadowSettings& shadow_settings,
         AdvancedRasterSettings& advanced_raster_settings,

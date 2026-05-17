@@ -219,4 +219,30 @@ void write_storage_image_descriptor(VkDevice device,
     vkUpdateDescriptorSets(device, 1, &write, 0, nullptr);
 }
 
+void write_storage_buffer_descriptor(VkDevice device,
+                                     VkDescriptorSet descriptor_set,
+                                     std::uint32_t binding,
+                                     VkBuffer buffer,
+                                     VkDeviceSize size)
+{
+    const VkDescriptorBufferInfo buffer_info{
+        .buffer = buffer,
+        .offset = 0,
+        .range = size,
+    };
+    const VkWriteDescriptorSet write{
+        .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+        .pNext = nullptr,
+        .dstSet = descriptor_set,
+        .dstBinding = binding,
+        .dstArrayElement = 0,
+        .descriptorCount = 1,
+        .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+        .pImageInfo = nullptr,
+        .pBufferInfo = &buffer_info,
+        .pTexelBufferView = nullptr,
+    };
+    vkUpdateDescriptorSets(device, 1, &write, 0, nullptr);
+}
+
 } // namespace lg::vk

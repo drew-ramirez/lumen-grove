@@ -282,6 +282,8 @@ void ImGuiLayer::build_debug_panel(
     const compute::BufferUpdateStats& buffer_stats,
     compute::SimulationControls& simulation_controls,
     const compute::SimulationDebugCounters& simulation_counters,
+    compute::ParticleSimSettings& particle_settings,
+    const compute::ParticleRenderStats& particle_stats,
     EnvironmentSettings& environment_settings,
     ShadowSettings& shadow_settings,
     AdvancedRasterSettings& advanced_raster_settings,
@@ -487,6 +489,28 @@ void ImGuiLayer::build_debug_panel(
                     simulation_counters.overflow_count,
                     simulation_counters.invalid_value_count,
                     simulation_counters.dispatch_group_count);
+
+        ImGui::SeparatorText("GPU particles");
+        int particle_count = static_cast<int>(particle_settings.particle_count);
+        ImGui::SliderInt("Particle count", &particle_count, 1, 65536);
+        particle_settings.particle_count =
+            static_cast<std::uint32_t>(std::max(particle_count, 1));
+        ImGui::SliderFloat(
+            "Lifetime", &particle_settings.lifetime_seconds, 0.25F, 16.0F);
+        ImGui::SliderFloat(
+            "Spawn radius", &particle_settings.spawn_radius, 0.0F, 8.0F);
+        ImGui::SliderFloat(
+            "Initial speed", &particle_settings.initial_speed, 0.0F, 8.0F);
+        particle_settings.seed = simulation_controls.seed;
+        particle_settings =
+            compute::clamp_particle_sim_settings(particle_settings);
+        ImGui::Text("Billboards %u, vertices %u",
+                    particle_stats.particle_count,
+                    particle_stats.billboard_vertex_count);
+        ImGui::Text("Particle groups %ux%ux%u",
+                    particle_stats.update_groups.x,
+                    particle_stats.update_groups.y,
+                    particle_stats.update_groups.z);
     }
 
     if (ImGui::CollapsingHeader("Shadows", ImGuiTreeNodeFlags_DefaultOpen)) {

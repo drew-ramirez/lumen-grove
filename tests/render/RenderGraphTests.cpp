@@ -146,6 +146,32 @@ TEST_CASE(
             std::string::npos);
 }
 
+TEST_CASE("Render graph compiles compute write to vertex storage read barrier",
+          "[render][graph][compute][particle-render]")
+{
+    lg::render::RenderGraph graph{};
+    const auto particles =
+        graph.add_buffer("gpu_particles", fake_buffer(7), 48U * 1024U);
+    const auto update = graph.add_pass("GPU Particle Update");
+    graph.use_buffer(
+        update, particles, lg::render::AccessKind::storage_buffer_write);
+    const auto render = graph.add_pass("GPU Particle Render");
+    graph.use_buffer(
+        render, particles, lg::render::AccessKind::vertex_storage_buffer_read);
+
+    const auto compiled = graph.compile();
+
+    REQUIRE(compiled.buffer_barriers.size() == 1);
+    REQUIRE(compiled.buffer_barriers[0].producer_pass == "GPU Particle Update");
+    REQUIRE(compiled.buffer_barriers[0].consumer_pass == "GPU Particle Render");
+    REQUIRE(compiled.buffer_barriers[0].src_stage ==
+            VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT);
+    REQUIRE(compiled.buffer_barriers[0].dst_stage ==
+            VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT);
+    REQUIRE(compiled.buffer_barriers[0].dst_access ==
+            VK_ACCESS_2_SHADER_STORAGE_READ_BIT);
+}
+
 TEST_CASE("Render graph compiles compute storage image to sampled read barrier",
           "[render][graph][compute]")
 {

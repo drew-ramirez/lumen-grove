@@ -686,4 +686,19 @@ ShaderInterfaceSpec make_particle_update_shader_spec()
     };
 }
 
+ShaderInterfaceSpec make_particle_billboard_shader_spec()
+{
+    return ShaderInterfaceSpec{
+        .name = "particle billboard",
+        .descriptors = {{0,
+                         0,
+                         VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                         VK_SHADER_STAGE_VERTEX_BIT,
+                         "ParticleBuffer"}},
+        .push_constants = {{VK_SHADER_STAGE_VERTEX_BIT,
+                            16,
+                            "ParticleRenderPushConstants"}},
+    };
+}
+
 } // namespace lg::vk

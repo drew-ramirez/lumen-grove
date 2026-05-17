@@ -81,3 +81,29 @@ TEST_CASE("Particle update shader matches storage buffer interface",
 
     REQUIRE(diagnostics.empty());
 }
+
+TEST_CASE("Particle render stats track billboard draw and update groups",
+          "[compute][particle-sim][particle-render]")
+{
+    const auto stats = lg::compute::make_particle_render_stats(
+        lg::compute::ParticleSimSettings{.particle_count = 129U}, true);
+
+    REQUIRE(stats.particle_count == 129U);
+    REQUIRE(stats.billboard_vertex_count == 129U * 6U);
+    REQUIRE(stats.update_groups.x == 3U);
+    REQUIRE(stats.update_groups.y == 1U);
+    REQUIRE(stats.update_groups.z == 1U);
+    REQUIRE(stats.render_enabled);
+}
+
+TEST_CASE("Particle billboard shader matches storage buffer interface",
+          "[compute][particle-sim][particle-render][shader-interface]")
+{
+    const auto shader_root = std::filesystem::path{LG_SOURCE_DIR} / "shaders";
+    const std::array sources{shader_root / "raster/particle_billboard.vert",
+                             shader_root / "raster/particle_billboard.frag"};
+    const auto diagnostics = lg::vk::validate_shader_sources(
+        lg::vk::make_particle_billboard_shader_spec(), sources, shader_root);
+
+    REQUIRE(diagnostics.empty());
+}

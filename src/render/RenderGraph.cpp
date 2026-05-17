@@ -348,6 +348,7 @@ VkImageLayout access_layout(AccessKind access,
         return VK_IMAGE_LAYOUT_GENERAL;
     case AccessKind::storage_buffer_write:
     case AccessKind::storage_buffer_read:
+    case AccessKind::vertex_storage_buffer_read:
         return VK_IMAGE_LAYOUT_UNDEFINED;
     case AccessKind::present:
         return VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
@@ -372,6 +373,8 @@ VkPipelineStageFlags2 access_stage(AccessKind access) noexcept
         return VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
     case AccessKind::storage_buffer_read:
         return VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
+    case AccessKind::vertex_storage_buffer_read:
+        return VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT;
     case AccessKind::present:
         return VK_PIPELINE_STAGE_2_NONE;
     }
@@ -394,6 +397,7 @@ VkAccessFlags2 access_mask(AccessKind access) noexcept
     case AccessKind::storage_buffer_write:
         return VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
     case AccessKind::storage_buffer_read:
+    case AccessKind::vertex_storage_buffer_read:
         return VK_ACCESS_2_SHADER_STORAGE_READ_BIT;
     case AccessKind::present:
         return VK_ACCESS_2_NONE;

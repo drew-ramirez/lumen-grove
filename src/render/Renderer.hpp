@@ -5,6 +5,7 @@
 #include "passes/ClearPass.hpp"
 #include "passes/ComputeImagePass.hpp"
 #include "passes/MeshPass.hpp"
+#include "passes/ParticlePass.hpp"
 #include "passes/ShadowPass.hpp"
 #include "passes/SkyboxPass.hpp"
 #include "passes/ToneMapPass.hpp"
@@ -69,6 +70,7 @@ class Renderer {
                                std::uint32_t image_index,
                                const vk::FrameContext& frame,
                                const render::ShadowGpuData& shadow_data,
+                               const compute::SimulationStep& simulation_step,
                                double elapsed_seconds);
 
     Window& window_;
@@ -91,6 +93,7 @@ class Renderer {
     passes::ToneMapPass tone_map_pass_;
     passes::BloomPass bloom_pass_;
     passes::ComputeImagePass compute_image_pass_;
+    passes::ParticlePass particle_pass_;
     std::unique_ptr<render::ImGuiLayer> imgui_layer_;
     std::array<vk::FrameContext, frames_in_flight> frames_{};
     std::vector<VkSemaphore> image_render_finished_{};
@@ -105,6 +108,7 @@ class Renderer {
     compute::BufferUpdateStats buffer_update_stats_{};
     compute::SimulationControls simulation_controls_{};
     compute::SimulationDebugCounters simulation_counters_{};
+    compute::ParticleSimSettings particle_settings_{};
     render::EnvironmentSettings environment_settings_{};
     render::AdvancedRasterSettings advanced_raster_settings_{};
     std::size_t current_frame_{0};

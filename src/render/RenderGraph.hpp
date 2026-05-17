@@ -18,6 +18,7 @@ enum class AccessKind {
     storage_image_read,
     storage_buffer_write,
     storage_buffer_read,
+    vertex_storage_buffer_read,
     present,
 };
 

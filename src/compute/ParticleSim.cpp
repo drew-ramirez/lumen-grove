@@ -69,6 +69,21 @@ make_particle_storage_desc(const ParticleSimSettings& settings) noexcept
                                     clamped.particle_count);
 }
 
+ParticleRenderStats
+make_particle_render_stats(const ParticleSimSettings& settings,
+                           bool render_enabled) noexcept
+{
+    const auto clamped = clamp_particle_sim_settings(settings);
+    return ParticleRenderStats{
+        .particle_count = clamped.particle_count,
+        .billboard_vertex_count = clamped.particle_count * 6U,
+        .update_groups =
+            make_dispatch_groups(DispatchExtent{.x = clamped.particle_count},
+                                 WorkgroupSize{.x = 64U, .y = 1U, .z = 1U}),
+        .render_enabled = render_enabled,
+    };
+}
+
 ParticleUpdateStats
 update_particle_reference(GpuParticle& particle,
                           float dt,
