@@ -252,6 +252,7 @@ if(MSVC)
 endif()
 
 set(LUMEN_GROVE_SHADERS
+    ${CMAKE_SOURCE_DIR}/shaders/compute/boids_update.comp
     ${CMAKE_SOURCE_DIR}/shaders/compute/buffer_update.comp
     ${CMAKE_SOURCE_DIR}/shaders/compute/cluster_build.comp
     ${CMAKE_SOURCE_DIR}/shaders/compute/cluster_light_cull.comp

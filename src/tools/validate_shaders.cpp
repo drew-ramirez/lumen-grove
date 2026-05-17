@@ -94,6 +94,10 @@ struct ShaderValidationCase {
             .spec = lg::vk::make_particle_collision_shader_spec(),
             .sources = {shader_path("compute/particle_collision.comp")},
         },
+        ShaderValidationCase{
+            .spec = lg::vk::make_boids_update_shader_spec(),
+            .sources = {shader_path("compute/boids_update.comp")},
+        },
     };
 }
 

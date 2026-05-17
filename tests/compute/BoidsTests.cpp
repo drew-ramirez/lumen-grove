@@ -1,10 +1,12 @@
 #include "compute/Boids.hpp"
+#include "vk/ShaderInterface.hpp"
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
 #include <array>
 #include <cstddef>
+#include <filesystem>
 #include <type_traits>
 
 TEST_CASE("Boid settings clamp debug-safe ranges", "[compute][boids]")
@@ -98,4 +100,15 @@ TEST_CASE("Boid reference update clamps speed and bounds",
     REQUIRE(result.stats.speed_clamped);
     REQUIRE(result.agent.position.x == Catch::Approx(1.0F));
     REQUIRE(result.agent.velocity.x == Catch::Approx(1.0F));
+}
+
+TEST_CASE("Boids update shader matches spatial hash interfaces",
+          "[compute][boids][boids-compute][shader-interface]")
+{
+    const auto shader_root = std::filesystem::path{LG_SOURCE_DIR} / "shaders";
+    const std::array sources{shader_root / "compute/boids_update.comp"};
+    const auto diagnostics = lg::vk::validate_shader_sources(
+        lg::vk::make_boids_update_shader_spec(), sources, shader_root);
+
+    REQUIRE(diagnostics.empty());
 }

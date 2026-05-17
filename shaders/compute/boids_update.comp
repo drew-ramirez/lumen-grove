@@ -1,0 +1,145 @@
+#version 450
+
+layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
+
+struct Boid {
+    vec4 position;
+    vec4 velocity;
+};
+
+struct CellHeader {
+    uint offset;
+    uint count;
+    uint overflow;
+    uint pad0;
+};
+
+layout(std430, set = 0, binding = 0) buffer BoidBuffer {
+    Boid boids[];
+} boidBuffer;
+
+layout(std430, set = 0, binding = 1) readonly buffer SpatialHashCells {
+    CellHeader cells[];
+} cellBuffer;
+
+layout(std430, set = 0, binding = 2) readonly buffer SpatialHashCellIndices {
+    uint boidIndices[];
+} indexBuffer;
+
+layout(push_constant) uniform BoidUpdatePushConstants {
+    uint boidCount;
+    uint cellCount;
+    uint maxItemsPerCell;
+    float cellSize;
+    float minX;
+    float minY;
+    float minZ;
+    float maxX;
+    float maxY;
+    float maxZ;
+    uint dimX;
+    uint dimY;
+    uint dimZ;
+    float neighborRadius;
+    float separationRadius;
+    float maxSpeed;
+    float maxForce;
+    float alignmentWeight;
+    float cohesionWeight;
+    float separationWeight;
+    float dt;
+    uint pad0;
+    uint pad1;
+    uint pad2;
+} params;
+
+vec3 limit_vector(vec3 value, float maxLength)
+{
+    const float lengthValue = length(value);
+    if (lengthValue <= maxLength || lengthValue <= 0.000001) {
+        return value;
+    }
+    return value * (maxLength / lengthValue);
+}
+
+uint flatten_cell(uvec3 cell)
+{
+    return cell.x + cell.y * params.dimX + cell.z * params.dimX * params.dimY;
+}
+
+uint boid_cell(vec3 position)
+{
+    const vec3 local =
+        max(position - vec3(params.minX, params.minY, params.minZ), vec3(0.0));
+    const uvec3 cell = min(uvec3(local / max(params.cellSize, 0.0001)),
+                           uvec3(params.dimX - 1U,
+                                 params.dimY - 1U,
+                                 params.dimZ - 1U));
+    return min(flatten_cell(cell), params.cellCount - 1U);
+}
+
+void main()
+{
+    const uint boidIndex = gl_GlobalInvocationID.x;
+    if (boidIndex >= params.boidCount) {
+        return;
+    }
+
+    Boid self = boidBuffer.boids[boidIndex];
+    const vec3 position = self.position.xyz;
+    vec3 velocity = self.velocity.xyz;
+    const uint cellIndex = boid_cell(position);
+    const CellHeader header = cellBuffer.cells[cellIndex];
+    const uint count = min(header.count, params.maxItemsPerCell);
+
+    vec3 alignment = vec3(0.0);
+    vec3 cohesion = vec3(0.0);
+    vec3 separation = vec3(0.0);
+    uint neighborCount = 0U;
+    uint separationCount = 0U;
+
+    for (uint slot = 0U; slot < count; ++slot) {
+        const uint otherIndex =
+            indexBuffer.boidIndices[cellIndex * params.maxItemsPerCell + slot];
+        if (otherIndex == boidIndex || otherIndex >= params.boidCount) {
+            continue;
+        }
+
+        const Boid other = boidBuffer.boids[otherIndex];
+        const vec3 delta = other.position.xyz - position;
+        const float distanceValue = length(delta);
+        if (distanceValue <= 0.000001 ||
+            distanceValue > params.neighborRadius) {
+            continue;
+        }
+
+        alignment += other.velocity.xyz;
+        cohesion += other.position.xyz;
+        neighborCount += 1U;
+        if (distanceValue < params.separationRadius) {
+            separation -= delta / distanceValue;
+            separationCount += 1U;
+        }
+    }
+
+    vec3 acceleration = vec3(0.0);
+    if (neighborCount > 0U) {
+        const float invCount = 1.0 / float(neighborCount);
+        acceleration +=
+            limit_vector(alignment * invCount, params.maxSpeed) *
+            params.alignmentWeight;
+        acceleration +=
+            ((cohesion * invCount) - position) * params.cohesionWeight;
+    }
+    if (separationCount > 0U) {
+        acceleration += separation * params.separationWeight;
+    }
+
+    velocity += limit_vector(acceleration, params.maxForce) * params.dt;
+    velocity = limit_vector(velocity, params.maxSpeed);
+    self.position.xyz = clamp(position + velocity * params.dt,
+                              vec3(params.minX, params.minY, params.minZ),
+                              vec3(params.maxX, params.maxY, params.maxZ));
+    self.velocity.xyz = velocity;
+    boidBuffer.boids[boidIndex] = self;
+}
