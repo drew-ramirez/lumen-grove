@@ -255,6 +255,7 @@ set(LUMEN_GROVE_SHADERS
     ${CMAKE_SOURCE_DIR}/shaders/compute/cluster_light_cull.comp
     ${CMAKE_SOURCE_DIR}/shaders/compute/first_image.comp
     ${CMAKE_SOURCE_DIR}/shaders/compute/light_cull.comp
+    ${CMAKE_SOURCE_DIR}/shaders/compute/particle_collision.comp
     ${CMAKE_SOURCE_DIR}/shaders/compute/particle_update.comp
     ${CMAKE_SOURCE_DIR}/shaders/compute/spatial_hash_build.comp
     ${CMAKE_SOURCE_DIR}/shaders/compute/spatial_hash_reset.comp

@@ -1,6 +1,7 @@
 #include "compute/ParticleSim.hpp"
 #include "vk/ShaderInterface.hpp"
 
+#include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
 #include <array>
@@ -104,6 +105,46 @@ TEST_CASE("Particle billboard shader matches storage buffer interface",
                              shader_root / "raster/particle_billboard.frag"};
     const auto diagnostics = lg::vk::validate_shader_sources(
         lg::vk::make_particle_billboard_shader_spec(), sources, shader_root);
+
+    REQUIRE(diagnostics.empty());
+}
+
+TEST_CASE("Particle collision reference clamps bounds and resolves overlap",
+          "[compute][particle-sim][particle-collision]")
+{
+    lg::compute::GpuParticle particle{
+        .position_lifetime = {2.0F, 0.0F, 0.0F, 1.0F},
+        .velocity_size = {0.0F, 0.0F, 0.0F, 0.08F},
+        .color = {1.0F, 1.0F, 1.0F, 1.0F},
+    };
+    const lg::compute::GpuParticle neighbor{
+        .position_lifetime = {0.95F, 0.0F, 0.0F, 1.0F},
+        .velocity_size = {0.0F, 0.0F, 0.0F, 0.08F},
+        .color = {1.0F, 1.0F, 1.0F, 1.0F},
+    };
+    const lg::compute::ParticleCollisionSettings settings{
+        .bounds_min = {-1.0F, -1.0F, -1.0F},
+        .bounds_max = {1.0F, 1.0F, 1.0F},
+        .particle_radius = 0.08F,
+        .repulsion_strength = 1.0F,
+    };
+
+    const auto stats = lg::compute::resolve_particle_collision_reference(
+        particle, neighbor, settings);
+
+    REQUIRE(stats.boundary_hit_count == 1U);
+    REQUIRE(stats.overlap_count == 1U);
+    REQUIRE(particle.position_lifetime.x > 1.0F);
+    REQUIRE(particle.velocity_size.x > 0.0F);
+}
+
+TEST_CASE("Particle collision shader matches spatial hash interfaces",
+          "[compute][particle-sim][particle-collision][shader-interface]")
+{
+    const auto shader_root = std::filesystem::path{LG_SOURCE_DIR} / "shaders";
+    const std::array sources{shader_root / "compute/particle_collision.comp"};
+    const auto diagnostics = lg::vk::validate_shader_sources(
+        lg::vk::make_particle_collision_shader_spec(), sources, shader_root);
 
     REQUIRE(diagnostics.empty());
 }

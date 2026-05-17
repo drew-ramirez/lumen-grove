@@ -31,6 +31,19 @@ struct ParticleRenderStats {
     bool render_enabled{false};
 };
 
+struct ParticleCollisionSettings {
+    glm::vec3 bounds_min{-4.0F};
+    glm::vec3 bounds_max{4.0F};
+    float particle_radius{0.08F};
+    float repulsion_strength{0.8F};
+};
+
+struct ParticleCollisionStats {
+    std::uint32_t boundary_hit_count{0U};
+    std::uint32_t overlap_count{0U};
+    std::uint32_t overflow_cell_count{0U};
+};
+
 [[nodiscard]] ParticleSimSettings
 clamp_particle_sim_settings(ParticleSimSettings settings) noexcept;
 [[nodiscard]] GpuParticle
@@ -45,5 +58,11 @@ make_particle_storage_desc(const ParticleSimSettings& settings) noexcept;
 [[nodiscard]] ParticleRenderStats
 make_particle_render_stats(const ParticleSimSettings& settings,
                            bool render_enabled) noexcept;
+[[nodiscard]] ParticleCollisionSettings
+clamp_particle_collision_settings(ParticleCollisionSettings settings) noexcept;
+[[nodiscard]] ParticleCollisionStats resolve_particle_collision_reference(
+    GpuParticle& particle,
+    const GpuParticle& neighbor,
+    const ParticleCollisionSettings& settings) noexcept;
 
 } // namespace lg::compute

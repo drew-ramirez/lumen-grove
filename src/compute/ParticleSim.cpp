@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cmath>
 
+#include <glm/geometric.hpp>
+
 namespace lg::compute {
 namespace {
 
@@ -82,6 +84,57 @@ make_particle_render_stats(const ParticleSimSettings& settings,
                                  WorkgroupSize{.x = 64U, .y = 1U, .z = 1U}),
         .render_enabled = render_enabled,
     };
+}
+
+ParticleCollisionSettings
+clamp_particle_collision_settings(ParticleCollisionSettings settings) noexcept
+{
+    const auto original_min = settings.bounds_min;
+    const auto original_max = settings.bounds_max;
+    settings.bounds_min = glm::min(original_min, original_max);
+    settings.bounds_max = glm::max(glm::max(original_min, original_max),
+                                   settings.bounds_min + glm::vec3{0.01F});
+    settings.particle_radius =
+        std::clamp(settings.particle_radius, 0.001F, 2.0F);
+    settings.repulsion_strength =
+        std::clamp(settings.repulsion_strength, 0.0F, 32.0F);
+    return settings;
+}
+
+ParticleCollisionStats resolve_particle_collision_reference(
+    GpuParticle& particle,
+    const GpuParticle& neighbor,
+    const ParticleCollisionSettings& settings) noexcept
+{
+    const auto clamped = clamp_particle_collision_settings(settings);
+    ParticleCollisionStats stats{};
+    auto position = glm::vec3{particle.position_lifetime};
+    const auto before = position;
+    position = glm::clamp(position, clamped.bounds_min, clamped.bounds_max);
+    if (position != before) {
+        ++stats.boundary_hit_count;
+    }
+
+    const auto neighbor_position = glm::vec3{neighbor.position_lifetime};
+    const auto delta = position - neighbor_position;
+    const float min_distance = clamped.particle_radius * 2.0F;
+    const float distance_sq = glm::dot(delta, delta);
+    if (distance_sq > 0.000001F && distance_sq < min_distance * min_distance) {
+        const float distance = std::sqrt(distance_sq);
+        const auto direction = delta / distance;
+        const float push =
+            (min_distance - distance) * clamped.repulsion_strength;
+        position += direction * push;
+        particle.velocity_size.x += direction.x * push;
+        particle.velocity_size.y += direction.y * push;
+        particle.velocity_size.z += direction.z * push;
+        ++stats.overlap_count;
+    }
+
+    particle.position_lifetime.x = position.x;
+    particle.position_lifetime.y = position.y;
+    particle.position_lifetime.z = position.z;
+    return stats;
 }
 
 ParticleUpdateStats

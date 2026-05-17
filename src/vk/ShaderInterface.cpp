@@ -741,4 +741,29 @@ ShaderInterfaceSpec make_spatial_hash_build_shader_spec()
     };
 }
 
+ShaderInterfaceSpec make_particle_collision_shader_spec()
+{
+    return ShaderInterfaceSpec{
+        .name = "particle collision",
+        .descriptors = {{0,
+                         0,
+                         VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                         VK_SHADER_STAGE_COMPUTE_BIT,
+                         "ParticleBuffer"},
+                        {0,
+                         1,
+                         VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                         VK_SHADER_STAGE_COMPUTE_BIT,
+                         "SpatialHashCells"},
+                        {0,
+                         2,
+                         VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                         VK_SHADER_STAGE_COMPUTE_BIT,
+                         "SpatialHashCellIndices"}},
+        .push_constants = {{VK_SHADER_STAGE_COMPUTE_BIT,
+                            64,
+                            "ParticleCollisionPushConstants"}},
+    };
+}
+
 } // namespace lg::vk
