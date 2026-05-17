@@ -34,6 +34,7 @@ set(LUMEN_GROVE_CORE_SOURCES
     src/assets/GltfLoader.cpp
     src/assets/ImageLoader.cpp
     src/assets/ObjLoader.cpp
+    src/compute/Boids.cpp
     src/compute/Dispatch.cpp
     src/compute/ComputePipeline.cpp
     src/compute/ComputeImage.cpp
@@ -115,6 +116,7 @@ set(LUMEN_GROVE_CORE_HEADERS
     src/assets/GltfLoader.hpp
     src/assets/ImageLoader.hpp
     src/assets/ObjLoader.hpp
+    src/compute/Boids.hpp
     src/compute/Dispatch.hpp
     src/compute/ComputePipeline.hpp
     src/compute/ComputeImage.hpp
@@ -346,6 +348,7 @@ add_executable(lumen_grove_tests
     tests/assets/GltfLoaderTests.cpp
     tests/assets/ImageLoaderTests.cpp
     tests/assets/ObjLoaderTests.cpp
+    tests/compute/BoidsTests.cpp
     tests/compute/DispatchTests.cpp
     tests/compute/ComputeImageTests.cpp
     tests/compute/BufferUpdateTests.cpp
@@ -407,6 +410,7 @@ set(LUMEN_GROVE_FORMAT_FILES
     tests/assets/GltfLoaderTests.cpp
     tests/assets/ImageLoaderTests.cpp
     tests/assets/ObjLoaderTests.cpp
+    tests/compute/BoidsTests.cpp
     tests/compute/DispatchTests.cpp
     tests/compute/ComputeImageTests.cpp
     tests/compute/BufferUpdateTests.cpp
