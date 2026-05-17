@@ -39,6 +39,7 @@ set(LUMEN_GROVE_CORE_SOURCES
     src/compute/ComputeImage.cpp
     src/compute/BufferUpdate.cpp
     src/compute/ParticleSim.cpp
+    src/compute/SpatialHash.cpp
     src/compute/StorageBuffer.cpp
     src/compute/SimulationControls.cpp
     src/compute/GpuCulling.cpp
@@ -119,6 +120,7 @@ set(LUMEN_GROVE_CORE_HEADERS
     src/compute/ComputeImage.hpp
     src/compute/BufferUpdate.hpp
     src/compute/ParticleSim.hpp
+    src/compute/SpatialHash.hpp
     src/compute/StorageBuffer.hpp
     src/compute/SimulationControls.hpp
     src/compute/GpuCulling.hpp
@@ -345,6 +347,7 @@ add_executable(lumen_grove_tests
     tests/compute/ComputeImageTests.cpp
     tests/compute/BufferUpdateTests.cpp
     tests/compute/ParticleSimTests.cpp
+    tests/compute/SpatialHashTests.cpp
     tests/compute/StorageBufferTests.cpp
     tests/compute/SimulationControlsTests.cpp
     tests/math/CameraTests.cpp
@@ -405,6 +408,7 @@ set(LUMEN_GROVE_FORMAT_FILES
     tests/compute/ComputeImageTests.cpp
     tests/compute/BufferUpdateTests.cpp
     tests/compute/ParticleSimTests.cpp
+    tests/compute/SpatialHashTests.cpp
     tests/compute/StorageBufferTests.cpp
     tests/compute/SimulationControlsTests.cpp
     tests/math/CameraTests.cpp
