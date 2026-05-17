@@ -42,10 +42,20 @@ struct SpatialHashItem {
     std::uint32_t pad0{0U};
 };
 
+struct SpatialHashDebugStats {
+    SpatialHashGridDesc grid{};
+    std::uint32_t estimated_items{0U};
+    float average_items_per_cell{0.0F};
+    float capacity_use{0.0F};
+};
+
 [[nodiscard]] SpatialHashSettings
 clamp_spatial_hash_settings(SpatialHashSettings settings) noexcept;
 [[nodiscard]] SpatialHashGridDesc
 make_spatial_hash_grid_desc(SpatialHashSettings settings) noexcept;
+[[nodiscard]] SpatialHashDebugStats
+make_spatial_hash_debug_stats(SpatialHashSettings settings,
+                              std::uint32_t estimated_items) noexcept;
 [[nodiscard]] std::uint32_t
 spatial_hash_cell_index(glm::vec3 position,
                         const SpatialHashSettings& settings) noexcept;

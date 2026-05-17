@@ -79,6 +79,23 @@ make_spatial_hash_grid_desc(SpatialHashSettings settings) noexcept
     };
 }
 
+SpatialHashDebugStats
+make_spatial_hash_debug_stats(SpatialHashSettings settings,
+                              std::uint32_t estimated_items) noexcept
+{
+    const auto grid = make_spatial_hash_grid_desc(settings);
+    const auto item_count = std::min(estimated_items, grid.max_items);
+    const float cell_count = static_cast<float>(std::max(grid.cell_count, 1U));
+    const float capacity = static_cast<float>(
+        std::max(saturating_mul(grid.cell_count, grid.max_items_per_cell), 1U));
+    return SpatialHashDebugStats{
+        .grid = grid,
+        .estimated_items = item_count,
+        .average_items_per_cell = static_cast<float>(item_count) / cell_count,
+        .capacity_use = static_cast<float>(item_count) / capacity,
+    };
+}
+
 std::uint32_t
 spatial_hash_cell_index(glm::vec3 position,
                         const SpatialHashSettings& settings) noexcept

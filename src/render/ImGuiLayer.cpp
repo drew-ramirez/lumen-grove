@@ -284,6 +284,8 @@ void ImGuiLayer::build_debug_panel(
     const compute::SimulationDebugCounters& simulation_counters,
     compute::ParticleSimSettings& particle_settings,
     const compute::ParticleRenderStats& particle_stats,
+    compute::SpatialHashSettings& spatial_hash_settings,
+    const compute::SpatialHashDebugStats& spatial_hash_stats,
     EnvironmentSettings& environment_settings,
     ShadowSettings& shadow_settings,
     AdvancedRasterSettings& advanced_raster_settings,
@@ -511,6 +513,26 @@ void ImGuiLayer::build_debug_panel(
                     particle_stats.update_groups.x,
                     particle_stats.update_groups.y,
                     particle_stats.update_groups.z);
+
+        ImGui::SeparatorText("Spatial hash");
+        spatial_hash_settings.max_items = particle_settings.particle_count;
+        ImGui::SliderFloat(
+            "Cell size", &spatial_hash_settings.cell_size, 0.05F, 4.0F);
+        int max_items_per_cell =
+            static_cast<int>(spatial_hash_settings.max_items_per_cell);
+        ImGui::SliderInt("Items/cell", &max_items_per_cell, 1, 256);
+        spatial_hash_settings.max_items_per_cell =
+            static_cast<std::uint32_t>(std::max(max_items_per_cell, 1));
+        spatial_hash_settings =
+            compute::clamp_spatial_hash_settings(spatial_hash_settings);
+        ImGui::Text("Grid %ux%ux%u, cells %u",
+                    spatial_hash_stats.grid.dimensions.x,
+                    spatial_hash_stats.grid.dimensions.y,
+                    spatial_hash_stats.grid.dimensions.z,
+                    spatial_hash_stats.grid.cell_count);
+        ImGui::Text("Occupancy %.2f items/cell, %.1f%% capacity",
+                    spatial_hash_stats.average_items_per_cell,
+                    spatial_hash_stats.capacity_use * 100.0F);
     }
 
     if (ImGui::CollapsingHeader("Shadows", ImGuiTreeNodeFlags_DefaultOpen)) {

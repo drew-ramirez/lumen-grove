@@ -109,6 +109,8 @@ class Renderer {
     compute::SimulationControls simulation_controls_{};
     compute::SimulationDebugCounters simulation_counters_{};
     compute::ParticleSimSettings particle_settings_{};
+    compute::SpatialHashSettings spatial_hash_settings_{};
+    compute::SpatialHashDebugStats spatial_hash_stats_{};
     render::EnvironmentSettings environment_settings_{};
     render::AdvancedRasterSettings advanced_raster_settings_{};
     std::size_t current_frame_{0};

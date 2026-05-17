@@ -1,8 +1,12 @@
 #include "compute/SpatialHash.hpp"
+#include "vk/ShaderInterface.hpp"
 
+#include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include <array>
 #include <cstddef>
+#include <filesystem>
 #include <type_traits>
 
 TEST_CASE("Spatial hash GPU structs have std430-friendly layout",
@@ -63,4 +67,45 @@ TEST_CASE("Spatial hash overflow flag is explicit", "[compute][spatial-hash]")
         lg::compute::SpatialHashCellHeader{}));
     REQUIRE(lg::compute::spatial_hash_cell_overflowed(
         lg::compute::SpatialHashCellHeader{.overflow = 1U}));
+}
+
+TEST_CASE("Spatial hash debug stats estimate occupancy pressure",
+          "[compute][spatial-hash][spatial-hash-build]")
+{
+    const auto stats = lg::compute::make_spatial_hash_debug_stats(
+        lg::compute::SpatialHashSettings{
+            .world_min = {0.0F, 0.0F, 0.0F},
+            .world_max = {2.0F, 2.0F, 2.0F},
+            .cell_size = 1.0F,
+            .max_items = 100U,
+            .max_items_per_cell = 4U,
+        },
+        16U);
+
+    REQUIRE(stats.grid.cell_count == 8U);
+    REQUIRE(stats.estimated_items == 16U);
+    REQUIRE(stats.average_items_per_cell == Catch::Approx(2.0F));
+    REQUIRE(stats.capacity_use == Catch::Approx(0.5F));
+}
+
+TEST_CASE("Spatial hash shaders match storage buffer interfaces",
+          "[compute][spatial-hash][spatial-hash-build][shader-interface]")
+{
+    const auto shader_root = std::filesystem::path{LG_SOURCE_DIR} / "shaders";
+    const std::array reset_sources{shader_root /
+                                   "compute/spatial_hash_reset.comp"};
+    const std::array build_sources{shader_root /
+                                   "compute/spatial_hash_build.comp"};
+
+    const auto reset_diagnostics = lg::vk::validate_shader_sources(
+        lg::vk::make_spatial_hash_reset_shader_spec(),
+        reset_sources,
+        shader_root);
+    const auto build_diagnostics = lg::vk::validate_shader_sources(
+        lg::vk::make_spatial_hash_build_shader_spec(),
+        build_sources,
+        shader_root);
+
+    REQUIRE(reset_diagnostics.empty());
+    REQUIRE(build_diagnostics.empty());
 }

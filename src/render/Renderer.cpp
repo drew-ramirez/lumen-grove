@@ -226,6 +226,9 @@ bool Renderer::draw_frame(double delta_seconds, double elapsed_seconds)
     buffer_update_stats_ = compute::make_buffer_update_stats(
         buffer_update_settings_, static_cast<float>(elapsed_seconds));
     const auto particle_stats = particle_pass_.stats();
+    spatial_hash_settings_.max_items = particle_settings_.particle_count;
+    spatial_hash_stats_ = compute::make_spatial_hash_debug_stats(
+        spatial_hash_settings_, particle_settings_.particle_count);
     simulation_counters_ = compute::make_simulation_debug_counters(
         particle_stats.particle_count, 0U, 0U, particle_stats.update_groups);
     imgui_layer_->build_debug_panel(stats_,
@@ -242,6 +245,8 @@ bool Renderer::draw_frame(double delta_seconds, double elapsed_seconds)
                                     simulation_counters_,
                                     particle_settings_,
                                     particle_stats,
+                                    spatial_hash_settings_,
+                                    spatial_hash_stats_,
                                     environment_settings_,
                                     shadow_settings_,
                                     advanced_raster_settings_,

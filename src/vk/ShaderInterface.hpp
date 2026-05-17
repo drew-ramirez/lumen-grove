@@ -101,5 +101,7 @@ void require_shader_sources(const ShaderInterfaceSpec& spec,
 [[nodiscard]] ShaderInterfaceSpec make_buffer_update_shader_spec();
 [[nodiscard]] ShaderInterfaceSpec make_particle_update_shader_spec();
 [[nodiscard]] ShaderInterfaceSpec make_particle_billboard_shader_spec();
+[[nodiscard]] ShaderInterfaceSpec make_spatial_hash_reset_shader_spec();
+[[nodiscard]] ShaderInterfaceSpec make_spatial_hash_build_shader_spec();
 
 } // namespace lg::vk

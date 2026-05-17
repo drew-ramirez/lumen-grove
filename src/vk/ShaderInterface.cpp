@@ -701,4 +701,44 @@ ShaderInterfaceSpec make_particle_billboard_shader_spec()
     };
 }
 
+ShaderInterfaceSpec make_spatial_hash_reset_shader_spec()
+{
+    return ShaderInterfaceSpec{
+        .name = "spatial hash reset",
+        .descriptors = {{0,
+                         0,
+                         VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                         VK_SHADER_STAGE_COMPUTE_BIT,
+                         "SpatialHashCells"}},
+        .push_constants = {{VK_SHADER_STAGE_COMPUTE_BIT,
+                            16,
+                            "SpatialHashResetPushConstants"}},
+    };
+}
+
+ShaderInterfaceSpec make_spatial_hash_build_shader_spec()
+{
+    return ShaderInterfaceSpec{
+        .name = "spatial hash build",
+        .descriptors = {{0,
+                         0,
+                         VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                         VK_SHADER_STAGE_COMPUTE_BIT,
+                         "ParticleBuffer"},
+                        {0,
+                         1,
+                         VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                         VK_SHADER_STAGE_COMPUTE_BIT,
+                         "SpatialHashCells"},
+                        {0,
+                         2,
+                         VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                         VK_SHADER_STAGE_COMPUTE_BIT,
+                         "SpatialHashCellIndices"}},
+        .push_constants = {{VK_SHADER_STAGE_COMPUTE_BIT,
+                            48,
+                            "SpatialHashBuildPushConstants"}},
+    };
+}
+
 } // namespace lg::vk

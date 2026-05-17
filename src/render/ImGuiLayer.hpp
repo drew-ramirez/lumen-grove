@@ -4,6 +4,7 @@
 #include "compute/ComputeImage.hpp"
 #include "compute/ParticleSim.hpp"
 #include "compute/SimulationControls.hpp"
+#include "compute/SpatialHash.hpp"
 #include "render/Camera.hpp"
 #include "render/Lighting.hpp"
 #include "render/Materials.hpp"
@@ -77,6 +78,8 @@ class ImGuiLayer {
         const compute::SimulationDebugCounters& simulation_counters,
         compute::ParticleSimSettings& particle_settings,
         const compute::ParticleRenderStats& particle_stats,
+        compute::SpatialHashSettings& spatial_hash_settings,
+        const compute::SpatialHashDebugStats& spatial_hash_stats,
         EnvironmentSettings& environment_settings,
         ShadowSettings& shadow_settings,
         AdvancedRasterSettings& advanced_raster_settings,

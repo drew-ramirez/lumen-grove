@@ -82,6 +82,14 @@ struct ShaderValidationCase {
             .sources = {shader_path("raster/particle_billboard.vert"),
                         shader_path("raster/particle_billboard.frag")},
         },
+        ShaderValidationCase{
+            .spec = lg::vk::make_spatial_hash_reset_shader_spec(),
+            .sources = {shader_path("compute/spatial_hash_reset.comp")},
+        },
+        ShaderValidationCase{
+            .spec = lg::vk::make_spatial_hash_build_shader_spec(),
+            .sources = {shader_path("compute/spatial_hash_build.comp")},
+        },
     };
 }
 
