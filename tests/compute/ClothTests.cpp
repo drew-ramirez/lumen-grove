@@ -1,0 +1,71 @@
+#include "compute/Cloth.hpp"
+
+#include <catch2/catch_approx.hpp>
+#include <catch2/catch_test_macros.hpp>
+
+#include <cstddef>
+#include <type_traits>
+
+TEST_CASE("Cloth settings clamp to solver-safe grid ranges", "[compute][cloth]")
+{
+    const auto settings =
+        lg::compute::clamp_cloth_settings(lg::compute::ClothSettings{
+            .columns = 0U,
+            .rows = 999U,
+            .spacing = 0.0F,
+            .stiffness = 3.0F,
+        });
+
+    REQUIRE(settings.columns == 2U);
+    REQUIRE(settings.rows == 256U);
+    REQUIRE(settings.spacing == Catch::Approx(0.001F));
+    REQUIRE(settings.stiffness == Catch::Approx(1.0F));
+}
+
+TEST_CASE("Cloth GPU layouts are std430-friendly", "[compute][cloth]")
+{
+    STATIC_REQUIRE(std::is_standard_layout_v<lg::compute::ClothParticle>);
+    STATIC_REQUIRE(sizeof(lg::compute::ClothParticle) == 32);
+    STATIC_REQUIRE(offsetof(lg::compute::ClothParticle, position_mass) == 0);
+    STATIC_REQUIRE(
+        offsetof(lg::compute::ClothParticle, previous_position_pin) == 16);
+
+    STATIC_REQUIRE(std::is_standard_layout_v<lg::compute::ClothConstraint>);
+    STATIC_REQUIRE(sizeof(lg::compute::ClothConstraint) == 16);
+
+    const auto desc = lg::compute::make_cloth_grid_desc(
+        lg::compute::ClothSettings{.columns = 4U, .rows = 3U});
+    REQUIRE(desc.particle_count == 12U);
+    REQUIRE(desc.structural_constraint_count == 17U);
+    REQUIRE(desc.particle_buffer.element_size ==
+            sizeof(lg::compute::ClothParticle));
+    REQUIRE(desc.constraint_buffer.element_size ==
+            sizeof(lg::compute::ClothConstraint));
+}
+
+TEST_CASE("Cloth grid builds pinned top corners and structural constraints",
+          "[compute][cloth][cloth-data]")
+{
+    const lg::compute::ClothSettings settings{
+        .columns = 3U,
+        .rows = 2U,
+        .spacing = 0.5F,
+        .origin = {1.0F, 2.0F, 0.0F},
+    };
+
+    const auto top_left = lg::compute::make_cloth_particle(0U, 0U, settings);
+    const auto top_right = lg::compute::make_cloth_particle(2U, 0U, settings);
+    const auto lower = lg::compute::make_cloth_particle(1U, 1U, settings);
+    const auto constraints =
+        lg::compute::make_structural_cloth_constraints(settings);
+
+    REQUIRE(top_left.previous_position_pin.w == Catch::Approx(1.0F));
+    REQUIRE(top_right.previous_position_pin.w == Catch::Approx(1.0F));
+    REQUIRE(lower.previous_position_pin.w == Catch::Approx(0.0F));
+    REQUIRE(lower.position_mass.x == Catch::Approx(1.5F));
+    REQUIRE(lower.position_mass.y == Catch::Approx(1.5F));
+    REQUIRE(constraints.size() == 7U);
+    REQUIRE(constraints.front().particle_a == 0U);
+    REQUIRE(constraints.front().particle_b == 1U);
+    REQUIRE(constraints.front().rest_length == Catch::Approx(0.5F));
+}
