@@ -121,6 +121,11 @@ class Renderer {
     compute::TerrainSettings terrain_settings_{};
     compute::TerrainRenderSettings terrain_render_settings_{};
     compute::TerrainRenderStats terrain_render_stats_{};
+    compute::FieldSettings field_settings_{};
+    compute::FieldSimulationSettings field_simulation_settings_{};
+    compute::FieldBrushSettings field_brush_settings_{};
+    compute::FieldDisplayStats field_display_stats_{};
+    compute::FieldBrushStats field_brush_stats_{};
     render::EnvironmentSettings environment_settings_{};
     render::AdvancedRasterSettings advanced_raster_settings_{};
     std::size_t current_frame_{0};

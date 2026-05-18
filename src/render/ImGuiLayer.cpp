@@ -296,6 +296,11 @@ void ImGuiLayer::build_debug_panel(
     compute::TerrainSettings& terrain_settings,
     compute::TerrainRenderSettings& terrain_render_settings,
     const compute::TerrainRenderStats& terrain_render_stats,
+    compute::FieldSettings& field_settings,
+    compute::FieldSimulationSettings& field_simulation_settings,
+    compute::FieldBrushSettings& field_brush_settings,
+    const compute::FieldDisplayStats& field_display_stats,
+    const compute::FieldBrushStats& field_brush_stats,
     EnvironmentSettings& environment_settings,
     ShadowSettings& shadow_settings,
     AdvancedRasterSettings& advanced_raster_settings,
@@ -625,6 +630,51 @@ void ImGuiLayer::build_debug_panel(
                     terrain_render_stats.vertex_count,
                     terrain_render_stats.quad_count,
                     terrain_render_stats.render_enabled ? "" : " disabled");
+
+        ImGui::SeparatorText("Field");
+        int field_size = static_cast<int>(field_settings.width);
+        ImGui::SliderInt("Field size", &field_size, 8, 2048);
+        field_settings.width =
+            static_cast<std::uint32_t>(std::max(field_size, 8));
+        field_settings.height = field_settings.width;
+        ImGui::SliderFloat(
+            "Field damping", &field_settings.damping, 0.0F, 1.0F);
+        ImGui::SliderFloat("Field dt",
+                           &field_simulation_settings.time_step,
+                           1.0F / 240.0F,
+                           1.0F / 15.0F);
+        ImGui::SliderFloat(
+            "Field wave", &field_simulation_settings.wave_speed, 0.0F, 4.0F);
+        ImGui::SliderFloat("Field diffusion",
+                           &field_simulation_settings.diffusion,
+                           0.0F,
+                           1.0F);
+        ImGui::Checkbox("Field paused", &simulation_controls.paused);
+        if (ImGui::Button("Field step")) {
+            simulation_controls.step_once = true;
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Field reset")) {
+            simulation_controls.reset_requested = true;
+        }
+        ImGui::Checkbox("Field brush", &field_brush_settings.enabled);
+        ImGui::SliderFloat2(
+            "Brush center", &field_brush_settings.center_uv.x, 0.0F, 1.0F);
+        ImGui::SliderFloat(
+            "Brush radius", &field_brush_settings.radius, 0.001F, 0.5F);
+        ImGui::SliderFloat(
+            "Brush strength", &field_brush_settings.strength, -8.0F, 8.0F);
+        field_settings = compute::clamp_field_settings(field_settings);
+        field_simulation_settings =
+            compute::clamp_field_simulation_settings(field_simulation_settings);
+        field_brush_settings =
+            compute::clamp_field_brush_settings(field_brush_settings);
+        ImGui::Text("Field cells %u, groups %ux%u, brush cells %u%s",
+                    field_display_stats.cell_count,
+                    field_display_stats.groups.x,
+                    field_display_stats.groups.y,
+                    field_brush_stats.affected_cell_count,
+                    field_brush_stats.enabled ? "" : " disabled");
     }
 
     if (ImGui::CollapsingHeader("Shadows", ImGuiTreeNodeFlags_DefaultOpen)) {

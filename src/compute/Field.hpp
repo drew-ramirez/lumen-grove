@@ -71,24 +71,60 @@ struct FieldDisplayStats {
     std::uint32_t cell_count{1U};
 };
 
+struct FieldBrushSettings {
+    bool enabled{true};
+    glm::vec2 center_uv{0.5F, 0.5F};
+    float radius{0.08F};
+    float strength{1.0F};
+};
+
+struct FieldBrushPushConstants {
+    glm::uvec2 extent{1U, 1U};
+    glm::vec2 center_uv{0.5F, 0.5F};
+    float radius{0.08F};
+    float strength{1.0F};
+    std::uint32_t mode{0U};
+    std::uint32_t pad0{0U};
+};
+
+struct FieldBrushStats {
+    bool enabled{false};
+    glm::vec2 center_uv{0.5F, 0.5F};
+    float radius{0.08F};
+    std::uint32_t affected_cell_count{0U};
+};
+
 [[nodiscard]] FieldSettings
 clamp_field_settings(FieldSettings settings) noexcept;
 [[nodiscard]] FieldSimulationSettings
 clamp_field_simulation_settings(FieldSimulationSettings settings) noexcept;
+[[nodiscard]] FieldBrushSettings
+clamp_field_brush_settings(FieldBrushSettings settings) noexcept;
 [[nodiscard]] FieldPingPongDesc
 make_field_ping_pong_desc(const FieldSettings& settings) noexcept;
 [[nodiscard]] FieldPingPongState
 make_field_ping_pong_state(const FieldSettings& settings) noexcept;
 [[nodiscard]] FieldDisplayStats
 make_field_display_stats(const FieldSettings& settings) noexcept;
+[[nodiscard]] FieldBrushStats
+make_field_brush_stats(const FieldSettings& settings,
+                       const FieldBrushSettings& brush) noexcept;
 [[nodiscard]] FieldUpdatePushConstants
 make_field_update_push_constants(const FieldSettings& settings,
                                  const FieldSimulationSettings& simulation,
                                  std::uint32_t display_mode) noexcept;
+[[nodiscard]] FieldBrushPushConstants
+make_field_brush_push_constants(const FieldSettings& settings,
+                                const FieldBrushSettings& brush,
+                                std::uint32_t mode) noexcept;
 [[nodiscard]] std::vector<FieldCell>
 step_field_reference(std::span<const FieldCell> read_cells,
                      const FieldSettings& settings,
                      const FieldSimulationSettings& simulation);
+[[nodiscard]] std::vector<FieldCell>
+apply_field_brush_reference(std::span<const FieldCell> read_cells,
+                            const FieldSettings& settings,
+                            const FieldBrushSettings& brush);
 [[nodiscard]] FieldPingPongState
 swap_field_ping_pong(FieldPingPongState state) noexcept;
 [[nodiscard]] FieldPingPongView

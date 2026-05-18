@@ -143,3 +143,59 @@ TEST_CASE(
 
     REQUIRE(diagnostics.empty());
 }
+
+TEST_CASE("Field brush settings clamp and report affected cells",
+          "[compute][field][field-brush]")
+{
+    const auto brush =
+        lg::compute::clamp_field_brush_settings(lg::compute::FieldBrushSettings{
+            .center_uv = {-1.0F, 2.0F},
+            .radius = 2.0F,
+            .strength = 99.0F,
+        });
+    const auto stats = lg::compute::make_field_brush_stats(
+        lg::compute::FieldSettings{.width = 16U, .height = 16U},
+        lg::compute::FieldBrushSettings{.radius = 0.2F});
+    const auto push_constants = lg::compute::make_field_brush_push_constants(
+        lg::compute::FieldSettings{.width = 16U, .height = 16U},
+        lg::compute::FieldBrushSettings{.enabled = false, .strength = 4.0F},
+        2U);
+
+    REQUIRE(brush.center_uv.x == Catch::Approx(0.0F));
+    REQUIRE(brush.center_uv.y == Catch::Approx(1.0F));
+    REQUIRE(brush.radius == Catch::Approx(1.0F));
+    REQUIRE(brush.strength == Catch::Approx(16.0F));
+    REQUIRE(stats.enabled);
+    REQUIRE(stats.affected_cell_count > 0U);
+    STATIC_REQUIRE(sizeof(lg::compute::FieldBrushPushConstants) == 32);
+    REQUIRE(push_constants.extent.x == 16U);
+    REQUIRE(push_constants.strength == Catch::Approx(0.0F));
+    REQUIRE(push_constants.mode == 2U);
+}
+
+TEST_CASE("Field brush reference injects source into a writable field",
+          "[compute][field][field-brush]")
+{
+    const lg::compute::FieldSettings settings{.width = 8U, .height = 8U};
+    const std::vector<lg::compute::FieldCell> read_cells(64U);
+
+    const auto write_cells = lg::compute::apply_field_brush_reference(
+        read_cells,
+        settings,
+        lg::compute::FieldBrushSettings{.radius = 0.25F, .strength = 2.0F});
+
+    REQUIRE(write_cells.size() == read_cells.size());
+    REQUIRE(write_cells[27U].value.z > 0.0F);
+    REQUIRE(write_cells.front().value.z == Catch::Approx(0.0F));
+}
+
+TEST_CASE("Field brush shader matches writable field buffer interface",
+          "[compute][field][field-brush][shader-interface]")
+{
+    const auto shader_root = std::filesystem::path{LG_SOURCE_DIR} / "shaders";
+    const std::array sources{shader_root / "compute/field_brush.comp"};
+    const auto diagnostics = lg::vk::validate_shader_sources(
+        lg::vk::make_field_brush_shader_spec(), sources, shader_root);
+
+    REQUIRE(diagnostics.empty());
+}

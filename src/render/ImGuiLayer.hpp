@@ -4,6 +4,7 @@
 #include "compute/BufferUpdate.hpp"
 #include "compute/Cloth.hpp"
 #include "compute/ComputeImage.hpp"
+#include "compute/Field.hpp"
 #include "compute/ParticleSim.hpp"
 #include "compute/SimulationControls.hpp"
 #include "compute/SpatialHash.hpp"
@@ -93,6 +94,11 @@ class ImGuiLayer {
         compute::TerrainSettings& terrain_settings,
         compute::TerrainRenderSettings& terrain_render_settings,
         const compute::TerrainRenderStats& terrain_render_stats,
+        compute::FieldSettings& field_settings,
+        compute::FieldSimulationSettings& field_simulation_settings,
+        compute::FieldBrushSettings& field_brush_settings,
+        const compute::FieldDisplayStats& field_display_stats,
+        const compute::FieldBrushStats& field_brush_stats,
         EnvironmentSettings& environment_settings,
         ShadowSettings& shadow_settings,
         AdvancedRasterSettings& advanced_raster_settings,

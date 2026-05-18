@@ -3,6 +3,9 @@
 #include <algorithm>
 #include <cmath>
 
+#include <glm/common.hpp>
+#include <glm/geometric.hpp>
+
 namespace lg::compute {
 
 FieldSettings clamp_field_settings(FieldSettings settings) noexcept
@@ -20,6 +23,16 @@ clamp_field_simulation_settings(FieldSimulationSettings settings) noexcept
     settings.time_step = std::clamp(settings.time_step, 0.0F, 0.1F);
     settings.wave_speed = std::clamp(settings.wave_speed, 0.0F, 8.0F);
     settings.diffusion = std::clamp(settings.diffusion, 0.0F, 1.0F);
+    return settings;
+}
+
+FieldBrushSettings
+clamp_field_brush_settings(FieldBrushSettings settings) noexcept
+{
+    settings.center_uv =
+        glm::clamp(settings.center_uv, glm::vec2{0.0F}, glm::vec2{1.0F});
+    settings.radius = std::clamp(settings.radius, 0.001F, 1.0F);
+    settings.strength = std::clamp(settings.strength, -16.0F, 16.0F);
     return settings;
 }
 
@@ -62,6 +75,29 @@ make_field_display_stats(const FieldSettings& settings) noexcept
     };
 }
 
+FieldBrushStats make_field_brush_stats(const FieldSettings& settings,
+                                       const FieldBrushSettings& brush) noexcept
+{
+    const auto clamped = clamp_field_settings(settings);
+    const auto brush_settings = clamp_field_brush_settings(brush);
+    const auto cell_count = clamped.width * clamped.height;
+    std::uint32_t affected_count = 0U;
+    if (brush_settings.enabled) {
+        const float area = 3.1415926F * brush_settings.radius *
+                           brush_settings.radius *
+                           static_cast<float>(cell_count);
+        affected_count = std::clamp(
+            static_cast<std::uint32_t>(std::ceil(area)), 1U, cell_count);
+    }
+
+    return FieldBrushStats{
+        .enabled = brush_settings.enabled,
+        .center_uv = brush_settings.center_uv,
+        .radius = brush_settings.radius,
+        .affected_cell_count = affected_count,
+    };
+}
+
 FieldUpdatePushConstants
 make_field_update_push_constants(const FieldSettings& settings,
                                  const FieldSimulationSettings& simulation,
@@ -76,6 +112,22 @@ make_field_update_push_constants(const FieldSettings& settings,
         .wave_speed = sim.wave_speed,
         .diffusion = sim.diffusion,
         .display_mode = display_mode,
+    };
+}
+
+FieldBrushPushConstants
+make_field_brush_push_constants(const FieldSettings& settings,
+                                const FieldBrushSettings& brush,
+                                std::uint32_t mode) noexcept
+{
+    const auto clamped = clamp_field_settings(settings);
+    const auto brush_settings = clamp_field_brush_settings(brush);
+    return FieldBrushPushConstants{
+        .extent = glm::uvec2{clamped.width, clamped.height},
+        .center_uv = brush_settings.center_uv,
+        .radius = brush_settings.radius,
+        .strength = brush_settings.enabled ? brush_settings.strength : 0.0F,
+        .mode = mode,
     };
 }
 
@@ -119,6 +171,49 @@ step_field_reference(std::span<const FieldCell> read_cells,
                                 laplacian * sim.diffusion * sim.time_step;
             write_cells[index].value =
                 glm::vec4{value, velocity, 0.0F, std::abs(laplacian)};
+        }
+    }
+
+    return write_cells;
+}
+
+std::vector<FieldCell>
+apply_field_brush_reference(std::span<const FieldCell> read_cells,
+                            const FieldSettings& settings,
+                            const FieldBrushSettings& brush)
+{
+    const auto clamped = clamp_field_settings(settings);
+    const auto brush_settings = clamp_field_brush_settings(brush);
+    const auto cell_count = clamped.width * clamped.height;
+    std::vector<FieldCell> write_cells(cell_count);
+    if (read_cells.size() < cell_count) {
+        return write_cells;
+    }
+
+    std::copy_n(read_cells.begin(), cell_count, write_cells.begin());
+    if (!brush_settings.enabled) {
+        return write_cells;
+    }
+
+    const auto index_of = [width = clamped.width](std::uint32_t x,
+                                                  std::uint32_t y) {
+        return static_cast<std::size_t>(y * width + x);
+    };
+    for (std::uint32_t y = 0U; y < clamped.height; ++y) {
+        for (std::uint32_t x = 0U; x < clamped.width; ++x) {
+            const glm::vec2 uv{
+                (static_cast<float>(x) + 0.5F) /
+                    static_cast<float>(clamped.width),
+                (static_cast<float>(y) + 0.5F) /
+                    static_cast<float>(clamped.height),
+            };
+            const float distance = glm::length(uv - brush_settings.center_uv);
+            if (distance > brush_settings.radius) {
+                continue;
+            }
+            const float falloff = 1.0F - distance / brush_settings.radius;
+            auto& cell = write_cells[index_of(x, y)].value;
+            cell.z += brush_settings.strength * falloff;
         }
     }
 

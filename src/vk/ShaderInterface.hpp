@@ -113,5 +113,6 @@ void require_shader_sources(const ShaderInterfaceSpec& spec,
 [[nodiscard]] ShaderInterfaceSpec make_terrain_heightmap_shader_spec();
 [[nodiscard]] ShaderInterfaceSpec make_terrain_grid_shader_spec();
 [[nodiscard]] ShaderInterfaceSpec make_field_update_shader_spec();
+[[nodiscard]] ShaderInterfaceSpec make_field_brush_shader_spec();
 
 } // namespace lg::vk

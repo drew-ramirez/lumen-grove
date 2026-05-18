@@ -133,6 +133,10 @@ struct ShaderValidationCase {
             .spec = lg::vk::make_field_update_shader_spec(),
             .sources = {shader_path("compute/field_update.comp")},
         },
+        ShaderValidationCase{
+            .spec = lg::vk::make_field_brush_shader_spec(),
+            .sources = {shader_path("compute/field_brush.comp")},
+        },
     };
 }
 

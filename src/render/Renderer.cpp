@@ -235,6 +235,9 @@ bool Renderer::draw_frame(double delta_seconds, double elapsed_seconds)
         cloth_settings_, cloth_render_settings_);
     terrain_render_stats_ =
         compute::make_terrain_render_stats(terrain_render_settings_);
+    field_display_stats_ = compute::make_field_display_stats(field_settings_);
+    field_brush_stats_ =
+        compute::make_field_brush_stats(field_settings_, field_brush_settings_);
     simulation_counters_ = compute::make_simulation_debug_counters(
         particle_stats.particle_count, 0U, 0U, particle_stats.update_groups);
     imgui_layer_->build_debug_panel(stats_,
@@ -263,6 +266,11 @@ bool Renderer::draw_frame(double delta_seconds, double elapsed_seconds)
                                     terrain_settings_,
                                     terrain_render_settings_,
                                     terrain_render_stats_,
+                                    field_settings_,
+                                    field_simulation_settings_,
+                                    field_brush_settings_,
+                                    field_display_stats_,
+                                    field_brush_stats_,
                                     environment_settings_,
                                     shadow_settings_,
                                     advanced_raster_settings_,

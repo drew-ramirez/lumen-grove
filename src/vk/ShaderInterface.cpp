@@ -936,4 +936,19 @@ ShaderInterfaceSpec make_field_update_shader_spec()
     };
 }
 
+ShaderInterfaceSpec make_field_brush_shader_spec()
+{
+    return ShaderInterfaceSpec{
+        .name = "field brush",
+        .descriptors = {{0,
+                         0,
+                         VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                         VK_SHADER_STAGE_COMPUTE_BIT,
+                         "FieldWrite"}},
+        .push_constants = {{VK_SHADER_STAGE_COMPUTE_BIT,
+                            32,
+                            "FieldBrushPushConstants"}},
+    };
+}
+
 } // namespace lg::vk
