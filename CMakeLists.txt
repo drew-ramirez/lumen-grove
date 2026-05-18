@@ -37,6 +37,7 @@ set(LUMEN_GROVE_CORE_SOURCES
     src/compute/Boids.cpp
     src/compute/Cloth.cpp
     src/compute/Dispatch.cpp
+    src/compute/Field.cpp
     src/compute/ComputePipeline.cpp
     src/compute/ComputeImage.cpp
     src/compute/BufferUpdate.cpp
@@ -122,6 +123,7 @@ set(LUMEN_GROVE_CORE_HEADERS
     src/compute/Boids.hpp
     src/compute/Cloth.hpp
     src/compute/Dispatch.hpp
+    src/compute/Field.hpp
     src/compute/ComputePipeline.hpp
     src/compute/ComputeImage.hpp
     src/compute/BufferUpdate.hpp
@@ -368,6 +370,7 @@ add_executable(lumen_grove_tests
     tests/compute/BoidsTests.cpp
     tests/compute/ClothTests.cpp
     tests/compute/DispatchTests.cpp
+    tests/compute/FieldTests.cpp
     tests/compute/ComputeImageTests.cpp
     tests/compute/BufferUpdateTests.cpp
     tests/compute/ParticleSimTests.cpp
@@ -433,6 +436,7 @@ set(LUMEN_GROVE_FORMAT_FILES
     tests/compute/BoidsTests.cpp
     tests/compute/ClothTests.cpp
     tests/compute/DispatchTests.cpp
+    tests/compute/FieldTests.cpp
     tests/compute/ComputeImageTests.cpp
     tests/compute/BufferUpdateTests.cpp
     tests/compute/ParticleSimTests.cpp
