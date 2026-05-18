@@ -56,6 +56,21 @@ struct ClothSolveStats {
     std::uint32_t iterations{0U};
 };
 
+struct ClothRenderSettings {
+    bool enabled{true};
+    bool wireframe{true};
+    float world_scale{3.0F};
+    float point_size{4.0F};
+};
+
+struct ClothRenderStats {
+    std::uint32_t particle_count{0U};
+    std::uint32_t structural_line_index_count{0U};
+    std::uint32_t point_vertex_count{0U};
+    float world_scale{1.0F};
+    bool render_enabled{false};
+};
+
 struct ClothConstraintSolveResult {
     ClothParticle particle_a{};
     ClothParticle particle_b{};
@@ -67,11 +82,16 @@ struct ClothConstraintSolveResult {
 clamp_cloth_settings(ClothSettings settings) noexcept;
 [[nodiscard]] ClothSolveSettings
 clamp_cloth_solve_settings(ClothSolveSettings settings) noexcept;
+[[nodiscard]] ClothRenderSettings
+clamp_cloth_render_settings(ClothRenderSettings settings) noexcept;
 [[nodiscard]] ClothGridDesc
 make_cloth_grid_desc(const ClothSettings& settings) noexcept;
 [[nodiscard]] ClothSolveStats
 make_cloth_solve_stats(const ClothSettings& settings,
                        const ClothSolveSettings& solve_settings) noexcept;
+[[nodiscard]] ClothRenderStats
+make_cloth_render_stats(const ClothSettings& settings,
+                        const ClothRenderSettings& render_settings) noexcept;
 [[nodiscard]] std::uint32_t cloth_particle_index(
     std::uint32_t x, std::uint32_t y, const ClothSettings& settings) noexcept;
 [[nodiscard]] ClothParticle make_cloth_particle(

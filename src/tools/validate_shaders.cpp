@@ -111,6 +111,11 @@ struct ShaderValidationCase {
             .spec = lg::vk::make_cloth_constraints_shader_spec(),
             .sources = {shader_path("compute/cloth_constraints.comp")},
         },
+        ShaderValidationCase{
+            .spec = lg::vk::make_cloth_points_shader_spec(),
+            .sources = {shader_path("raster/cloth_points.vert"),
+                        shader_path("raster/cloth_points.frag")},
+        },
     };
 }
 

@@ -25,6 +25,14 @@ clamp_cloth_solve_settings(ClothSolveSettings settings) noexcept
     return settings;
 }
 
+ClothRenderSettings
+clamp_cloth_render_settings(ClothRenderSettings settings) noexcept
+{
+    settings.world_scale = std::clamp(settings.world_scale, 0.1F, 128.0F);
+    settings.point_size = std::clamp(settings.point_size, 1.0F, 32.0F);
+    return settings;
+}
+
 ClothGridDesc make_cloth_grid_desc(const ClothSettings& settings) noexcept
 {
     const auto clamped = clamp_cloth_settings(settings);
@@ -41,6 +49,21 @@ ClothGridDesc make_cloth_grid_desc(const ClothSettings& settings) noexcept
             make_storage_buffer_desc(sizeof(ClothParticle), particle_count),
         .constraint_buffer =
             make_storage_buffer_desc(sizeof(ClothConstraint), constraint_count),
+    };
+}
+
+ClothRenderStats
+make_cloth_render_stats(const ClothSettings& settings,
+                        const ClothRenderSettings& render_settings) noexcept
+{
+    const auto grid = make_cloth_grid_desc(settings);
+    const auto render = clamp_cloth_render_settings(render_settings);
+    return ClothRenderStats{
+        .particle_count = grid.particle_count,
+        .structural_line_index_count = grid.structural_constraint_count * 2U,
+        .point_vertex_count = grid.particle_count,
+        .world_scale = render.world_scale,
+        .render_enabled = render.enabled,
     };
 }
 

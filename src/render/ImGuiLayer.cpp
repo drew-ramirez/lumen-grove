@@ -289,6 +289,10 @@ void ImGuiLayer::build_debug_panel(
     compute::BoidSettings& boid_settings,
     compute::BoidRenderSettings& boid_render_settings,
     const compute::BoidRenderStats& boid_render_stats,
+    compute::ClothSettings& cloth_settings,
+    compute::ClothSolveSettings& cloth_solve_settings,
+    compute::ClothRenderSettings& cloth_render_settings,
+    const compute::ClothRenderStats& cloth_render_stats,
     EnvironmentSettings& environment_settings,
     ShadowSettings& shadow_settings,
     AdvancedRasterSettings& advanced_raster_settings,
@@ -561,6 +565,38 @@ void ImGuiLayer::build_debug_panel(
         ImGui::Text("Boid vertices %u%s",
                     boid_render_stats.billboard_vertex_count,
                     boid_render_stats.render_enabled ? "" : " disabled");
+
+        ImGui::SeparatorText("Cloth");
+        ImGui::Checkbox("Cloth points", &cloth_render_settings.enabled);
+        ImGui::Checkbox("Cloth wire", &cloth_render_settings.wireframe);
+        int cloth_columns = static_cast<int>(cloth_settings.columns);
+        int cloth_rows = static_cast<int>(cloth_settings.rows);
+        ImGui::SliderInt("Cloth columns", &cloth_columns, 2, 128);
+        ImGui::SliderInt("Cloth rows", &cloth_rows, 2, 128);
+        cloth_settings.columns =
+            static_cast<std::uint32_t>(std::max(cloth_columns, 2));
+        cloth_settings.rows =
+            static_cast<std::uint32_t>(std::max(cloth_rows, 2));
+        ImGui::SliderFloat(
+            "Cloth spacing", &cloth_settings.spacing, 0.01F, 0.5F);
+        ImGui::SliderFloat(
+            "Cloth damping", &cloth_solve_settings.damping, 0.8F, 1.0F);
+        int cloth_iterations =
+            static_cast<int>(cloth_solve_settings.iterations);
+        ImGui::SliderInt("Cloth iterations", &cloth_iterations, 1, 16);
+        cloth_solve_settings.iterations =
+            static_cast<std::uint32_t>(std::max(cloth_iterations, 1));
+        ImGui::SliderFloat(
+            "Cloth scale", &cloth_render_settings.world_scale, 0.5F, 16.0F);
+        cloth_settings = compute::clamp_cloth_settings(cloth_settings);
+        cloth_solve_settings =
+            compute::clamp_cloth_solve_settings(cloth_solve_settings);
+        cloth_render_settings =
+            compute::clamp_cloth_render_settings(cloth_render_settings);
+        ImGui::Text("Cloth points %u, line indices %u%s",
+                    cloth_render_stats.point_vertex_count,
+                    cloth_render_stats.structural_line_index_count,
+                    cloth_render_stats.render_enabled ? "" : " disabled");
     }
 
     if (ImGui::CollapsingHeader("Shadows", ImGuiTreeNodeFlags_DefaultOpen)) {

@@ -108,5 +108,6 @@ void require_shader_sources(const ShaderInterfaceSpec& spec,
 [[nodiscard]] ShaderInterfaceSpec make_boid_billboard_shader_spec();
 [[nodiscard]] ShaderInterfaceSpec make_cloth_integrate_shader_spec();
 [[nodiscard]] ShaderInterfaceSpec make_cloth_constraints_shader_spec();
+[[nodiscard]] ShaderInterfaceSpec make_cloth_points_shader_spec();
 
 } // namespace lg::vk

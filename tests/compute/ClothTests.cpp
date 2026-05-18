@@ -148,3 +148,29 @@ TEST_CASE("Cloth compute shaders match particle and constraint interfaces",
                 shader_root)
                 .empty());
 }
+
+TEST_CASE("Cloth render stats describe point and wire workloads",
+          "[compute][cloth][cloth-render]")
+{
+    const auto stats = lg::compute::make_cloth_render_stats(
+        lg::compute::ClothSettings{.columns = 8U, .rows = 4U},
+        lg::compute::ClothRenderSettings{.world_scale = 5.0F});
+
+    REQUIRE(stats.particle_count == 32U);
+    REQUIRE(stats.point_vertex_count == 32U);
+    REQUIRE(stats.structural_line_index_count == 104U);
+    REQUIRE(stats.world_scale == Catch::Approx(5.0F));
+    REQUIRE(stats.render_enabled);
+}
+
+TEST_CASE("Cloth point shader matches render interface",
+          "[compute][cloth][cloth-render][shader-interface]")
+{
+    const auto shader_root = std::filesystem::path{LG_SOURCE_DIR} / "shaders";
+    const std::array sources{shader_root / "raster/cloth_points.vert",
+                             shader_root / "raster/cloth_points.frag"};
+    const auto diagnostics = lg::vk::validate_shader_sources(
+        lg::vk::make_cloth_points_shader_spec(), sources, shader_root);
+
+    REQUIRE(diagnostics.empty());
+}

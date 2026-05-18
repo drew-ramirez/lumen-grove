@@ -231,6 +231,8 @@ bool Renderer::draw_frame(double delta_seconds, double elapsed_seconds)
         spatial_hash_settings_, particle_settings_.particle_count);
     boid_render_stats_ =
         compute::make_boid_render_stats(boid_settings_, boid_render_settings_);
+    cloth_render_stats_ = compute::make_cloth_render_stats(
+        cloth_settings_, cloth_render_settings_);
     simulation_counters_ = compute::make_simulation_debug_counters(
         particle_stats.particle_count, 0U, 0U, particle_stats.update_groups);
     imgui_layer_->build_debug_panel(stats_,
@@ -252,6 +254,10 @@ bool Renderer::draw_frame(double delta_seconds, double elapsed_seconds)
                                     boid_settings_,
                                     boid_render_settings_,
                                     boid_render_stats_,
+                                    cloth_settings_,
+                                    cloth_solve_settings_,
+                                    cloth_render_settings_,
+                                    cloth_render_stats_,
                                     environment_settings_,
                                     shadow_settings_,
                                     advanced_raster_settings_,

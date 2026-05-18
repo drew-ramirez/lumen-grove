@@ -114,6 +114,10 @@ class Renderer {
     compute::BoidSettings boid_settings_{};
     compute::BoidRenderSettings boid_render_settings_{};
     compute::BoidRenderStats boid_render_stats_{};
+    compute::ClothSettings cloth_settings_{};
+    compute::ClothSolveSettings cloth_solve_settings_{};
+    compute::ClothRenderSettings cloth_render_settings_{};
+    compute::ClothRenderStats cloth_render_stats_{};
     render::EnvironmentSettings environment_settings_{};
     render::AdvancedRasterSettings advanced_raster_settings_{};
     std::size_t current_frame_{0};

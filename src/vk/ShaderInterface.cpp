@@ -841,4 +841,19 @@ ShaderInterfaceSpec make_cloth_constraints_shader_spec()
     };
 }
 
+ShaderInterfaceSpec make_cloth_points_shader_spec()
+{
+    return ShaderInterfaceSpec{
+        .name = "cloth points",
+        .descriptors = {{0,
+                         0,
+                         VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                         VK_SHADER_STAGE_VERTEX_BIT,
+                         "ClothParticles"}},
+        .push_constants = {{VK_SHADER_STAGE_VERTEX_BIT,
+                            16,
+                            "ClothRenderPushConstants"}},
+    };
+}
+
 } // namespace lg::vk

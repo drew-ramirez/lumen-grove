@@ -2,6 +2,7 @@
 
 #include "compute/Boids.hpp"
 #include "compute/BufferUpdate.hpp"
+#include "compute/Cloth.hpp"
 #include "compute/ComputeImage.hpp"
 #include "compute/ParticleSim.hpp"
 #include "compute/SimulationControls.hpp"
@@ -84,6 +85,10 @@ class ImGuiLayer {
         compute::BoidSettings& boid_settings,
         compute::BoidRenderSettings& boid_render_settings,
         const compute::BoidRenderStats& boid_render_stats,
+        compute::ClothSettings& cloth_settings,
+        compute::ClothSolveSettings& cloth_solve_settings,
+        compute::ClothRenderSettings& cloth_render_settings,
+        const compute::ClothRenderStats& cloth_render_stats,
         EnvironmentSettings& environment_settings,
         ShadowSettings& shadow_settings,
         AdvancedRasterSettings& advanced_raster_settings,
