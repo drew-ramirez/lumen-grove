@@ -120,6 +120,10 @@ struct ShaderValidationCase {
             .spec = lg::vk::make_sdf_preview_shader_spec(),
             .sources = {shader_path("compute/sdf_preview.comp")},
         },
+        ShaderValidationCase{
+            .spec = lg::vk::make_terrain_heightmap_shader_spec(),
+            .sources = {shader_path("compute/terrain_heightmap.comp")},
+        },
     };
 }
 

@@ -271,6 +271,7 @@ set(LUMEN_GROVE_SHADERS
     ${CMAKE_SOURCE_DIR}/shaders/compute/sdf_preview.comp
     ${CMAKE_SOURCE_DIR}/shaders/compute/spatial_hash_build.comp
     ${CMAKE_SOURCE_DIR}/shaders/compute/spatial_hash_reset.comp
+    ${CMAKE_SOURCE_DIR}/shaders/compute/terrain_heightmap.comp
     ${CMAKE_SOURCE_DIR}/shaders/deferred/gbuffer.frag
     ${CMAKE_SOURCE_DIR}/shaders/deferred/gbuffer.vert
     ${CMAKE_SOURCE_DIR}/shaders/deferred/lighting.frag

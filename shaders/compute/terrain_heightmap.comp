@@ -1,0 +1,47 @@
+#version 450
+
+layout(local_size_x = 16, local_size_y = 16, local_size_z = 1) in;
+
+layout(set = 0, binding = 0, r16f) uniform image2D heightImage;
+layout(set = 0, binding = 1, rgba16f) uniform image2D normalImage;
+
+layout(push_constant) uniform TerrainHeightmapPushConstants {
+    uvec2 extent;
+    float heightScale;
+    float noiseScale;
+    uint seed;
+    float worldSizeX;
+    float worldSizeY;
+    uint mode;
+} params;
+
+float terrainHeight(vec2 uv)
+{
+    const float seedPhase = float(params.seed % 1024U) * 0.013;
+    const vec2 p = uv * max(params.noiseScale, 0.001);
+    const float coarse =
+        sin(p.x * 6.283 + seedPhase) * cos(p.y * 6.283 - seedPhase);
+    const float ridge = 1.0 - abs(sin((p.x + p.y) * 3.141 + seedPhase));
+    return (coarse * 0.65 + ridge * 0.35) * params.heightScale;
+}
+
+void main()
+{
+    const uvec2 pixel = gl_GlobalInvocationID.xy;
+    if (pixel.x >= params.extent.x || pixel.y >= params.extent.y) {
+        return;
+    }
+
+    const vec2 extent = max(vec2(params.extent), vec2(1.0));
+    const vec2 uv = (vec2(pixel) + vec2(0.5)) / extent;
+    const vec2 texel = 1.0 / extent;
+    const float h = terrainHeight(uv);
+    const float hx0 = terrainHeight(uv - vec2(texel.x, 0.0));
+    const float hx1 = terrainHeight(uv + vec2(texel.x, 0.0));
+    const float hy0 = terrainHeight(uv - vec2(0.0, texel.y));
+    const float hy1 = terrainHeight(uv + vec2(0.0, texel.y));
+    const vec3 normal = normalize(vec3(hx0 - hx1, 2.0, hy0 - hy1));
+
+    imageStore(heightImage, ivec2(pixel), vec4(h, 0.0, 0.0, 1.0));
+    imageStore(normalImage, ivec2(pixel), vec4(normal * 0.5 + 0.5, 1.0));
+}

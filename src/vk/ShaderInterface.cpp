@@ -871,4 +871,24 @@ ShaderInterfaceSpec make_sdf_preview_shader_spec()
     };
 }
 
+ShaderInterfaceSpec make_terrain_heightmap_shader_spec()
+{
+    return ShaderInterfaceSpec{
+        .name = "terrain heightmap",
+        .descriptors = {{0,
+                         0,
+                         VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
+                         VK_SHADER_STAGE_COMPUTE_BIT,
+                         "heightImage"},
+                        {0,
+                         1,
+                         VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
+                         VK_SHADER_STAGE_COMPUTE_BIT,
+                         "normalImage"}},
+        .push_constants = {{VK_SHADER_STAGE_COMPUTE_BIT,
+                            32,
+                            "TerrainHeightmapPushConstants"}},
+    };
+}
+
 } // namespace lg::vk

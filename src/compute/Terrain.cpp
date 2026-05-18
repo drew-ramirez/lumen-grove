@@ -1,8 +1,10 @@
 #include "compute/Terrain.hpp"
 
 #include <algorithm>
+#include <cmath>
 
 #include <glm/common.hpp>
+#include <glm/geometric.hpp>
 
 namespace lg::compute {
 
@@ -31,6 +33,50 @@ make_terrain_resource_desc(const TerrainSettings& settings) noexcept
         .height_texel_count = texel_count,
         .normal_texel_count = texel_count,
     };
+}
+
+TerrainComputeStats
+make_terrain_compute_stats(const TerrainSettings& settings) noexcept
+{
+    const auto clamped = clamp_terrain_settings(settings);
+    const DispatchExtent extent{clamped.width, clamped.height, 1U};
+    return TerrainComputeStats{
+        .extent = VkExtent2D{clamped.width, clamped.height},
+        .local_size = terrain_heightmap_local_size,
+        .groups = make_dispatch_groups(extent, terrain_heightmap_local_size),
+        .seed = clamped.seed,
+    };
+}
+
+float sample_terrain_height(glm::vec2 uv,
+                            const TerrainSettings& settings) noexcept
+{
+    const auto clamped = clamp_terrain_settings(settings);
+    const float seed_phase = static_cast<float>(clamped.seed % 1024U) * 0.013F;
+    const auto p =
+        glm::clamp(uv, glm::vec2{}, glm::vec2{1.0F}) * clamped.noise_scale;
+    const float coarse = std::sin(p.x * 6.2831853F + seed_phase) *
+                         std::cos(p.y * 6.2831853F - seed_phase);
+    const float ridge =
+        1.0F - std::abs(std::sin((p.x + p.y) * 3.1415926F + seed_phase));
+    return (coarse * 0.65F + ridge * 0.35F) * clamped.height_scale;
+}
+
+glm::vec3 sample_terrain_normal(glm::vec2 uv,
+                                const TerrainSettings& settings) noexcept
+{
+    const auto clamped = clamp_terrain_settings(settings);
+    const glm::vec2 texel{1.0F / static_cast<float>(clamped.width),
+                          1.0F / static_cast<float>(clamped.height)};
+    const float hx0 =
+        sample_terrain_height(uv - glm::vec2{texel.x, 0.0F}, clamped);
+    const float hx1 =
+        sample_terrain_height(uv + glm::vec2{texel.x, 0.0F}, clamped);
+    const float hy0 =
+        sample_terrain_height(uv - glm::vec2{0.0F, texel.y}, clamped);
+    const float hy1 =
+        sample_terrain_height(uv + glm::vec2{0.0F, texel.y}, clamped);
+    return glm::normalize(glm::vec3{hx0 - hx1, 2.0F, hy0 - hy1});
 }
 
 bool terrain_resources_need_recreate(const TerrainResourceState& current,

@@ -1,10 +1,13 @@
 #pragma once
 
+#include "compute/Dispatch.hpp"
+
 #include <volk.h>
 
 #include <cstdint>
 
 #include <glm/vec2.hpp>
+#include <glm/vec3.hpp>
 
 namespace lg::compute {
 
@@ -30,10 +33,25 @@ struct TerrainResourceState {
     std::uint64_t generation{0U};
 };
 
+inline constexpr WorkgroupSize terrain_heightmap_local_size{16U, 16U, 1U};
+
+struct TerrainComputeStats {
+    VkExtent2D extent{1U, 1U};
+    WorkgroupSize local_size{terrain_heightmap_local_size};
+    DispatchGroups groups{1U, 1U, 1U};
+    std::uint32_t seed{1U};
+};
+
 [[nodiscard]] TerrainSettings
 clamp_terrain_settings(TerrainSettings settings) noexcept;
 [[nodiscard]] TerrainResourceDesc
 make_terrain_resource_desc(const TerrainSettings& settings) noexcept;
+[[nodiscard]] TerrainComputeStats
+make_terrain_compute_stats(const TerrainSettings& settings) noexcept;
+[[nodiscard]] float
+sample_terrain_height(glm::vec2 uv, const TerrainSettings& settings) noexcept;
+[[nodiscard]] glm::vec3
+sample_terrain_normal(glm::vec2 uv, const TerrainSettings& settings) noexcept;
 [[nodiscard]] bool
 terrain_resources_need_recreate(const TerrainResourceState& current,
                                 const TerrainSettings& requested) noexcept;
