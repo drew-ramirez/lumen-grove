@@ -118,6 +118,9 @@ class Renderer {
     compute::ClothSolveSettings cloth_solve_settings_{};
     compute::ClothRenderSettings cloth_render_settings_{};
     compute::ClothRenderStats cloth_render_stats_{};
+    compute::TerrainSettings terrain_settings_{};
+    compute::TerrainRenderSettings terrain_render_settings_{};
+    compute::TerrainRenderStats terrain_render_stats_{};
     render::EnvironmentSettings environment_settings_{};
     render::AdvancedRasterSettings advanced_raster_settings_{};
     std::size_t current_frame_{0};

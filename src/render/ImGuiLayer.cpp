@@ -293,6 +293,9 @@ void ImGuiLayer::build_debug_panel(
     compute::ClothSolveSettings& cloth_solve_settings,
     compute::ClothRenderSettings& cloth_render_settings,
     const compute::ClothRenderStats& cloth_render_stats,
+    compute::TerrainSettings& terrain_settings,
+    compute::TerrainRenderSettings& terrain_render_settings,
+    const compute::TerrainRenderStats& terrain_render_stats,
     EnvironmentSettings& environment_settings,
     ShadowSettings& shadow_settings,
     AdvancedRasterSettings& advanced_raster_settings,
@@ -597,6 +600,31 @@ void ImGuiLayer::build_debug_panel(
                     cloth_render_stats.point_vertex_count,
                     cloth_render_stats.structural_line_index_count,
                     cloth_render_stats.render_enabled ? "" : " disabled");
+
+        ImGui::SeparatorText("Terrain");
+        ImGui::Checkbox("Terrain grid", &terrain_render_settings.enabled);
+        ImGui::Checkbox("Terrain wire", &terrain_render_settings.wireframe);
+        int terrain_size = static_cast<int>(terrain_settings.width);
+        ImGui::SliderInt("Terrain size", &terrain_size, 16, 2048);
+        terrain_settings.width =
+            static_cast<std::uint32_t>(std::max(terrain_size, 16));
+        terrain_settings.height = terrain_settings.width;
+        ImGui::SliderFloat(
+            "Terrain height", &terrain_settings.height_scale, 0.0F, 16.0F);
+        ImGui::SliderFloat(
+            "Terrain noise", &terrain_settings.noise_scale, 0.1F, 16.0F);
+        int terrain_grid =
+            static_cast<int>(terrain_render_settings.grid_resolution);
+        ImGui::SliderInt("Terrain grid res", &terrain_grid, 2, 256);
+        terrain_render_settings.grid_resolution =
+            static_cast<std::uint32_t>(std::max(terrain_grid, 2));
+        terrain_settings = compute::clamp_terrain_settings(terrain_settings);
+        terrain_render_settings =
+            compute::clamp_terrain_render_settings(terrain_render_settings);
+        ImGui::Text("Terrain vertices %u, quads %u%s",
+                    terrain_render_stats.vertex_count,
+                    terrain_render_stats.quad_count,
+                    terrain_render_stats.render_enabled ? "" : " disabled");
     }
 
     if (ImGui::CollapsingHeader("Shadows", ImGuiTreeNodeFlags_DefaultOpen)) {

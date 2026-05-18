@@ -891,4 +891,24 @@ ShaderInterfaceSpec make_terrain_heightmap_shader_spec()
     };
 }
 
+ShaderInterfaceSpec make_terrain_grid_shader_spec()
+{
+    return ShaderInterfaceSpec{
+        .name = "terrain grid",
+        .descriptors = {{0,
+                         0,
+                         VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+                         VK_SHADER_STAGE_VERTEX_BIT,
+                         "heightMap"},
+                        {0,
+                         1,
+                         VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+                         VK_SHADER_STAGE_FRAGMENT_BIT,
+                         "normalMap"}},
+        .push_constants = {{VK_SHADER_STAGE_VERTEX_BIT,
+                            32,
+                            "TerrainRenderPushConstants"}},
+    };
+}
+
 } // namespace lg::vk

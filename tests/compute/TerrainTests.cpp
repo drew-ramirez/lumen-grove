@@ -104,3 +104,27 @@ TEST_CASE("Terrain heightmap shader matches storage image interfaces",
 
     REQUIRE(diagnostics.empty());
 }
+
+TEST_CASE("Terrain render stats describe grid workload",
+          "[compute][terrain][terrain-render]")
+{
+    const auto stats = lg::compute::make_terrain_render_stats(
+        lg::compute::TerrainRenderSettings{.grid_resolution = 33U});
+
+    REQUIRE(stats.grid_resolution == 33U);
+    REQUIRE(stats.vertex_count == 1089U);
+    REQUIRE(stats.quad_count == 1024U);
+    REQUIRE(stats.render_enabled);
+}
+
+TEST_CASE("Terrain grid shader matches sampled height and normal maps",
+          "[compute][terrain][terrain-render][shader-interface]")
+{
+    const auto shader_root = std::filesystem::path{LG_SOURCE_DIR} / "shaders";
+    const std::array sources{shader_root / "raster/terrain_grid.vert",
+                             shader_root / "raster/terrain_grid.frag"};
+    const auto diagnostics = lg::vk::validate_shader_sources(
+        lg::vk::make_terrain_grid_shader_spec(), sources, shader_root);
+
+    REQUIRE(diagnostics.empty());
+}

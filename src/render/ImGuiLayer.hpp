@@ -7,6 +7,7 @@
 #include "compute/ParticleSim.hpp"
 #include "compute/SimulationControls.hpp"
 #include "compute/SpatialHash.hpp"
+#include "compute/Terrain.hpp"
 #include "render/Camera.hpp"
 #include "render/Lighting.hpp"
 #include "render/Materials.hpp"
@@ -89,6 +90,9 @@ class ImGuiLayer {
         compute::ClothSolveSettings& cloth_solve_settings,
         compute::ClothRenderSettings& cloth_render_settings,
         const compute::ClothRenderStats& cloth_render_stats,
+        compute::TerrainSettings& terrain_settings,
+        compute::TerrainRenderSettings& terrain_render_settings,
+        const compute::TerrainRenderStats& terrain_render_stats,
         EnvironmentSettings& environment_settings,
         ShadowSettings& shadow_settings,
         AdvancedRasterSettings& advanced_raster_settings,

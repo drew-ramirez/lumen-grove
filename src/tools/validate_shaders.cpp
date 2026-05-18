@@ -124,6 +124,11 @@ struct ShaderValidationCase {
             .spec = lg::vk::make_terrain_heightmap_shader_spec(),
             .sources = {shader_path("compute/terrain_heightmap.comp")},
         },
+        ShaderValidationCase{
+            .spec = lg::vk::make_terrain_grid_shader_spec(),
+            .sources = {shader_path("raster/terrain_grid.vert"),
+                        shader_path("raster/terrain_grid.frag")},
+        },
     };
 }
 

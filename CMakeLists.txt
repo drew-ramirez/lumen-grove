@@ -302,6 +302,8 @@ set(LUMEN_GROVE_SHADERS
     ${CMAKE_SOURCE_DIR}/shaders/raster/shadow_depth.vert
     ${CMAKE_SOURCE_DIR}/shaders/raster/skybox.frag
     ${CMAKE_SOURCE_DIR}/shaders/raster/skybox.vert
+    ${CMAKE_SOURCE_DIR}/shaders/raster/terrain_grid.frag
+    ${CMAKE_SOURCE_DIR}/shaders/raster/terrain_grid.vert
     ${CMAKE_SOURCE_DIR}/shaders/raster/textured.frag
     ${CMAKE_SOURCE_DIR}/shaders/raster/textured.vert
     ${CMAKE_SOURCE_DIR}/shaders/raster/transparent_pbr.frag

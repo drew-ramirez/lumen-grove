@@ -42,12 +42,29 @@ struct TerrainComputeStats {
     std::uint32_t seed{1U};
 };
 
+struct TerrainRenderSettings {
+    bool enabled{true};
+    bool wireframe{false};
+    std::uint32_t grid_resolution{128U};
+};
+
+struct TerrainRenderStats {
+    std::uint32_t grid_resolution{2U};
+    std::uint32_t vertex_count{4U};
+    std::uint32_t quad_count{1U};
+    bool render_enabled{false};
+};
+
 [[nodiscard]] TerrainSettings
 clamp_terrain_settings(TerrainSettings settings) noexcept;
+[[nodiscard]] TerrainRenderSettings
+clamp_terrain_render_settings(TerrainRenderSettings settings) noexcept;
 [[nodiscard]] TerrainResourceDesc
 make_terrain_resource_desc(const TerrainSettings& settings) noexcept;
 [[nodiscard]] TerrainComputeStats
 make_terrain_compute_stats(const TerrainSettings& settings) noexcept;
+[[nodiscard]] TerrainRenderStats
+make_terrain_render_stats(const TerrainRenderSettings& settings) noexcept;
 [[nodiscard]] float
 sample_terrain_height(glm::vec2 uv, const TerrainSettings& settings) noexcept;
 [[nodiscard]] glm::vec3

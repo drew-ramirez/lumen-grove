@@ -20,6 +20,13 @@ TerrainSettings clamp_terrain_settings(TerrainSettings settings) noexcept
     return settings;
 }
 
+TerrainRenderSettings
+clamp_terrain_render_settings(TerrainRenderSettings settings) noexcept
+{
+    settings.grid_resolution = std::clamp(settings.grid_resolution, 2U, 512U);
+    return settings;
+}
+
 TerrainResourceDesc
 make_terrain_resource_desc(const TerrainSettings& settings) noexcept
 {
@@ -32,6 +39,19 @@ make_terrain_resource_desc(const TerrainSettings& settings) noexcept
         .normal_format = VK_FORMAT_R16G16B16A16_SFLOAT,
         .height_texel_count = texel_count,
         .normal_texel_count = texel_count,
+    };
+}
+
+TerrainRenderStats
+make_terrain_render_stats(const TerrainRenderSettings& settings) noexcept
+{
+    const auto clamped = clamp_terrain_render_settings(settings);
+    const auto quads_per_axis = clamped.grid_resolution - 1U;
+    return TerrainRenderStats{
+        .grid_resolution = clamped.grid_resolution,
+        .vertex_count = clamped.grid_resolution * clamped.grid_resolution,
+        .quad_count = quads_per_axis * quads_per_axis,
+        .render_enabled = clamped.enabled,
     };
 }
 
