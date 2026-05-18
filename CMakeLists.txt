@@ -44,6 +44,7 @@ set(LUMEN_GROVE_CORE_SOURCES
     src/compute/Sdf.cpp
     src/compute/SpatialHash.cpp
     src/compute/StorageBuffer.cpp
+    src/compute/Terrain.cpp
     src/compute/SimulationControls.cpp
     src/compute/GpuCulling.cpp
     src/core/Logger.cpp
@@ -128,6 +129,7 @@ set(LUMEN_GROVE_CORE_HEADERS
     src/compute/Sdf.hpp
     src/compute/SpatialHash.hpp
     src/compute/StorageBuffer.hpp
+    src/compute/Terrain.hpp
     src/compute/SimulationControls.hpp
     src/compute/GpuCulling.hpp
     src/core/Logger.hpp
@@ -369,6 +371,7 @@ add_executable(lumen_grove_tests
     tests/compute/SdfTests.cpp
     tests/compute/SpatialHashTests.cpp
     tests/compute/StorageBufferTests.cpp
+    tests/compute/TerrainTests.cpp
     tests/compute/SimulationControlsTests.cpp
     tests/math/CameraTests.cpp
     tests/render/BatcherTests.cpp
@@ -433,6 +436,7 @@ set(LUMEN_GROVE_FORMAT_FILES
     tests/compute/SdfTests.cpp
     tests/compute/SpatialHashTests.cpp
     tests/compute/StorageBufferTests.cpp
+    tests/compute/TerrainTests.cpp
     tests/compute/SimulationControlsTests.cpp
     tests/math/CameraTests.cpp
     tests/render/BatcherTests.cpp

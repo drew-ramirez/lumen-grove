@@ -1,0 +1,58 @@
+#include "compute/Terrain.hpp"
+
+#include <catch2/catch_approx.hpp>
+#include <catch2/catch_test_macros.hpp>
+
+TEST_CASE("Terrain settings clamp resource-safe ranges", "[compute][terrain]")
+{
+    const auto settings =
+        lg::compute::clamp_terrain_settings(lg::compute::TerrainSettings{
+            .width = 1U,
+            .height = 8192U,
+            .world_size = {0.0F, 2048.0F},
+            .height_scale = 999.0F,
+            .noise_scale = 0.0F,
+            .seed = 0U,
+        });
+
+    REQUIRE(settings.width == 16U);
+    REQUIRE(settings.height == 4096U);
+    REQUIRE(settings.world_size.x == Catch::Approx(0.25F));
+    REQUIRE(settings.world_size.y == Catch::Approx(1024.0F));
+    REQUIRE(settings.height_scale == Catch::Approx(256.0F));
+    REQUIRE(settings.noise_scale == Catch::Approx(0.001F));
+    REQUIRE(settings.seed == 1U);
+}
+
+TEST_CASE("Terrain resource descriptor tracks height and normal images",
+          "[compute][terrain][terrain-resources]")
+{
+    const auto desc = lg::compute::make_terrain_resource_desc(
+        lg::compute::TerrainSettings{.width = 128U, .height = 64U});
+
+    REQUIRE(desc.extent.width == 128U);
+    REQUIRE(desc.extent.height == 64U);
+    REQUIRE(desc.height_format == VK_FORMAT_R16_SFLOAT);
+    REQUIRE(desc.normal_format == VK_FORMAT_R16G16B16A16_SFLOAT);
+    REQUIRE(desc.height_texel_count == 8192U);
+    REQUIRE(desc.normal_texel_count == 8192U);
+}
+
+TEST_CASE("Terrain resource state increments only on recreate",
+          "[compute][terrain][terrain-resources]")
+{
+    const lg::compute::TerrainSettings settings{.width = 128U, .height = 64U};
+    const auto first =
+        lg::compute::make_next_terrain_resource_state({}, settings);
+    const auto stable =
+        lg::compute::make_next_terrain_resource_state(first, settings);
+    const auto resized = lg::compute::make_next_terrain_resource_state(
+        stable, lg::compute::TerrainSettings{.width = 256U, .height = 64U});
+
+    REQUIRE(first.generation == 1U);
+    REQUIRE_FALSE(
+        lg::compute::terrain_resources_need_recreate(first, settings));
+    REQUIRE(stable.generation == 1U);
+    REQUIRE(resized.generation == 2U);
+    REQUIRE(resized.desc.extent.width == 256U);
+}
