@@ -116,6 +116,10 @@ struct ShaderValidationCase {
             .sources = {shader_path("raster/cloth_points.vert"),
                         shader_path("raster/cloth_points.frag")},
         },
+        ShaderValidationCase{
+            .spec = lg::vk::make_sdf_preview_shader_spec(),
+            .sources = {shader_path("compute/sdf_preview.comp")},
+        },
     };
 }
 

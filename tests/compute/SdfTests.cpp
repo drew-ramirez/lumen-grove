@@ -1,7 +1,11 @@
 #include "compute/Sdf.hpp"
+#include "vk/ShaderInterface.hpp"
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
+
+#include <array>
+#include <filesystem>
 
 TEST_CASE("SDF raymarch settings clamp debug-safe bounds", "[compute][sdf]")
 {
@@ -65,4 +69,30 @@ TEST_CASE("SDF raymarch reference reports hit and miss",
     REQUIRE(hit.hit);
     REQUIRE(hit.distance == Catch::Approx(3.0F).margin(0.01F));
     REQUIRE_FALSE(miss.hit);
+}
+
+TEST_CASE("SDF preview stats size fullscreen dispatch",
+          "[compute][sdf][sdf-preview]")
+{
+    const auto stats = lg::compute::make_sdf_preview_stats(
+        VkExtent2D{1920U, 1080U},
+        lg::compute::SdfRaymarchSettings{.max_steps = 128U, .epsilon = 0.002F});
+
+    REQUIRE(stats.extent.width == 1920U);
+    REQUIRE(stats.extent.height == 1080U);
+    REQUIRE(stats.groups.x == 120U);
+    REQUIRE(stats.groups.y == 68U);
+    REQUIRE(stats.max_steps == 128U);
+    REQUIRE(stats.epsilon == Catch::Approx(0.002F));
+}
+
+TEST_CASE("SDF preview shader matches storage image interface",
+          "[compute][sdf][sdf-preview][shader-interface]")
+{
+    const auto shader_root = std::filesystem::path{LG_SOURCE_DIR} / "shaders";
+    const std::array sources{shader_root / "compute/sdf_preview.comp"};
+    const auto diagnostics = lg::vk::validate_shader_sources(
+        lg::vk::make_sdf_preview_shader_spec(), sources, shader_root);
+
+    REQUIRE(diagnostics.empty());
 }

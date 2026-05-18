@@ -19,6 +19,22 @@ clamp_sdf_raymarch_settings(SdfRaymarchSettings settings) noexcept
     return settings;
 }
 
+SdfPreviewStats
+make_sdf_preview_stats(VkExtent2D extent,
+                       const SdfRaymarchSettings& settings) noexcept
+{
+    const auto clamped = clamp_sdf_raymarch_settings(settings);
+    const DispatchExtent dispatch_extent{
+        std::max(extent.width, 1U), std::max(extent.height, 1U), 1U};
+    return SdfPreviewStats{
+        .extent = VkExtent2D{dispatch_extent.x, dispatch_extent.y},
+        .local_size = sdf_preview_local_size,
+        .groups = make_dispatch_groups(dispatch_extent, sdf_preview_local_size),
+        .max_steps = clamped.max_steps,
+        .epsilon = clamped.epsilon,
+    };
+}
+
 float sdf_sphere(glm::vec3 point, glm::vec3 center, float radius) noexcept
 {
     return glm::length(point - center) - std::max(radius, 0.0F);

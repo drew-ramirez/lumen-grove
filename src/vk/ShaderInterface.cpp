@@ -856,4 +856,19 @@ ShaderInterfaceSpec make_cloth_points_shader_spec()
     };
 }
 
+ShaderInterfaceSpec make_sdf_preview_shader_spec()
+{
+    return ShaderInterfaceSpec{
+        .name = "sdf preview",
+        .descriptors = {{0,
+                         0,
+                         VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
+                         VK_SHADER_STAGE_COMPUTE_BIT,
+                         "outImage"}},
+        .push_constants = {{VK_SHADER_STAGE_COMPUTE_BIT,
+                            32,
+                            "SdfPreviewPushConstants"}},
+    };
+}
+
 } // namespace lg::vk

@@ -1,5 +1,9 @@
 #pragma once
 
+#include "compute/Dispatch.hpp"
+
+#include <volk.h>
+
 #include <cstdint>
 
 #include <glm/vec3.hpp>
@@ -25,8 +29,21 @@ struct SdfHit {
     glm::vec3 position{};
 };
 
+inline constexpr WorkgroupSize sdf_preview_local_size{16U, 16U, 1U};
+
+struct SdfPreviewStats {
+    VkExtent2D extent{1U, 1U};
+    WorkgroupSize local_size{sdf_preview_local_size};
+    DispatchGroups groups{1U, 1U, 1U};
+    std::uint32_t max_steps{1U};
+    float epsilon{0.001F};
+};
+
 [[nodiscard]] SdfRaymarchSettings
 clamp_sdf_raymarch_settings(SdfRaymarchSettings settings) noexcept;
+[[nodiscard]] SdfPreviewStats
+make_sdf_preview_stats(VkExtent2D extent,
+                       const SdfRaymarchSettings& settings) noexcept;
 [[nodiscard]] float
 sdf_sphere(glm::vec3 point, glm::vec3 center, float radius) noexcept;
 [[nodiscard]] float

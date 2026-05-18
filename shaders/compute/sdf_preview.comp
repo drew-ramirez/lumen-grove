@@ -1,0 +1,67 @@
+#version 450
+
+layout(local_size_x = 16, local_size_y = 16, local_size_z = 1) in;
+
+layout(set = 0, binding = 0, rgba16f) uniform image2D outImage;
+
+layout(push_constant) uniform SdfPreviewPushConstants {
+    uvec2 extent;
+    float timeSeconds;
+    uint maxSteps;
+    float epsilon;
+    float maxDistance;
+    uint mode;
+    uint pad0;
+} params;
+
+float sdfSphere(vec3 point, vec3 center, float radius)
+{
+    return length(point - center) - radius;
+}
+
+float sdfBox(vec3 point, vec3 center, vec3 halfExtent)
+{
+    vec3 q = abs(point - center) - halfExtent;
+    return length(max(q, vec3(0.0))) + min(max(q.x, max(q.y, q.z)), 0.0);
+}
+
+float sceneDistance(vec3 point)
+{
+    float sphere = sdfSphere(point, vec3(sin(params.timeSeconds) * 0.35, 0.0, 0.0), 0.75);
+    float box = sdfBox(point, vec3(0.65, 0.0, 0.0), vec3(0.35));
+    return min(sphere, box);
+}
+
+void main()
+{
+    const uvec2 pixel = gl_GlobalInvocationID.xy;
+    if (pixel.x >= params.extent.x || pixel.y >= params.extent.y) {
+        return;
+    }
+
+    const vec2 uv = (vec2(pixel) + vec2(0.5)) / vec2(params.extent);
+    const vec2 screen = uv * 2.0 - 1.0;
+    const float aspect = float(params.extent.x) / max(float(params.extent.y), 1.0);
+    const vec3 origin = vec3(0.0, 0.0, 4.0);
+    const vec3 direction = normalize(vec3(screen.x * aspect, -screen.y, -2.2));
+    float traveled = 0.0;
+    uint steps = 0U;
+    bool hit = false;
+    for (uint step = 0U; step < params.maxSteps; ++step) {
+        steps = step + 1U;
+        vec3 position = origin + direction * traveled;
+        float distance = sceneDistance(position);
+        if (distance <= params.epsilon) {
+            hit = true;
+            break;
+        }
+        traveled += distance;
+        if (traveled > params.maxDistance) {
+            break;
+        }
+    }
+
+    const float shade = hit ? 1.0 - float(steps) / max(float(params.maxSteps), 1.0) : 0.0;
+    const vec3 color = hit ? vec3(shade, 0.45 + shade * 0.45, 1.0) : vec3(0.02, 0.025, 0.035);
+    imageStore(outImage, ivec2(pixel), vec4(color, 1.0));
+}
