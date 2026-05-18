@@ -1,0 +1,64 @@
+#version 450
+
+layout(local_size_x = 16, local_size_y = 16, local_size_z = 1) in;
+
+struct FieldCell {
+    vec4 value;
+};
+
+layout(std430, set = 0, binding = 0) readonly buffer FieldRead {
+    FieldCell cells[];
+} fieldRead;
+
+layout(std430, set = 0, binding = 1) buffer FieldWrite {
+    FieldCell cells[];
+} fieldWrite;
+
+layout(set = 0, binding = 2, rgba16f) uniform image2D outImage;
+
+layout(push_constant) uniform FieldUpdatePushConstants {
+    uvec2 extent;
+    float timeStep;
+    float damping;
+    float waveSpeed;
+    float diffusion;
+    uint displayMode;
+    uint pad0;
+} params;
+
+uint fieldIndex(uvec2 pixel)
+{
+    return pixel.y * params.extent.x + pixel.x;
+}
+
+float sampleField(uvec2 pixel)
+{
+    const uvec2 clamped = min(pixel, params.extent - uvec2(1));
+    return fieldRead.cells[fieldIndex(clamped)].value.x;
+}
+
+void main()
+{
+    const uvec2 pixel = gl_GlobalInvocationID.xy;
+    if (pixel.x >= params.extent.x || pixel.y >= params.extent.y) {
+        return;
+    }
+
+    const uint index = fieldIndex(pixel);
+    const vec4 current = fieldRead.cells[index].value;
+    const float left = sampleField(uvec2(pixel.x > 0 ? pixel.x - 1 : pixel.x, pixel.y));
+    const float right = sampleField(pixel + uvec2(1, 0));
+    const float up = sampleField(uvec2(pixel.x, pixel.y > 0 ? pixel.y - 1 : pixel.y));
+    const float down = sampleField(pixel + uvec2(0, 1));
+    const float laplacian = left + right + up + down - current.x * 4.0;
+    const float velocity =
+        (current.y + laplacian * params.waveSpeed + current.z) * params.damping;
+    const float value =
+        current.x + velocity * params.timeStep +
+        laplacian * params.diffusion * params.timeStep;
+    fieldWrite.cells[index].value = vec4(value, velocity, 0.0, abs(laplacian));
+
+    const float magnitude = params.displayMode == 0 ? value : velocity;
+    const vec3 color = vec3(max(magnitude, 0.0), abs(magnitude) * 0.35, max(-magnitude, 0.0));
+    imageStore(outImage, ivec2(pixel), vec4(color, 1.0));
+}

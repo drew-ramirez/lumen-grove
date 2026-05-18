@@ -129,6 +129,10 @@ struct ShaderValidationCase {
             .sources = {shader_path("raster/terrain_grid.vert"),
                         shader_path("raster/terrain_grid.frag")},
         },
+        ShaderValidationCase{
+            .spec = lg::vk::make_field_update_shader_spec(),
+            .sources = {shader_path("compute/field_update.comp")},
+        },
     };
 }
 

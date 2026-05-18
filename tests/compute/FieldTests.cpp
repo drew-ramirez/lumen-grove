@@ -1,10 +1,14 @@
 #include "compute/Field.hpp"
+#include "vk/ShaderInterface.hpp"
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include <array>
 #include <cstddef>
+#include <filesystem>
 #include <type_traits>
+#include <vector>
 
 TEST_CASE("Field settings clamp ping-pong-safe ranges", "[compute][field]")
 {
@@ -79,4 +83,63 @@ TEST_CASE("Field ping-pong state recreates only when extent changes",
     REQUIRE(stable.generation == 1U);
     REQUIRE(resized.generation == 2U);
     REQUIRE(resized.desc.extent.width == 128U);
+}
+
+TEST_CASE("Field simulation settings and dispatch stats are bounded",
+          "[compute][field][field-compute]")
+{
+    const auto simulation = lg::compute::clamp_field_simulation_settings(
+        lg::compute::FieldSimulationSettings{
+            .time_step = 1.0F,
+            .wave_speed = 99.0F,
+            .diffusion = -1.0F,
+        });
+    const auto stats = lg::compute::make_field_display_stats(
+        lg::compute::FieldSettings{.width = 257U, .height = 129U});
+    const auto push_constants = lg::compute::make_field_update_push_constants(
+        lg::compute::FieldSettings{.width = 257U, .height = 129U},
+        lg::compute::FieldSimulationSettings{.time_step = 0.02F},
+        1U);
+
+    REQUIRE(simulation.time_step == Catch::Approx(0.1F));
+    REQUIRE(simulation.wave_speed == Catch::Approx(8.0F));
+    REQUIRE(simulation.diffusion == Catch::Approx(0.0F));
+    REQUIRE(stats.groups.x == 17U);
+    REQUIRE(stats.groups.y == 9U);
+    REQUIRE(stats.cell_count == 33153U);
+    STATIC_REQUIRE(sizeof(lg::compute::FieldUpdatePushConstants) == 32);
+    REQUIRE(push_constants.extent.x == 257U);
+    REQUIRE(push_constants.extent.y == 129U);
+    REQUIRE(push_constants.display_mode == 1U);
+}
+
+TEST_CASE("Field reference step updates a ping-pong output buffer",
+          "[compute][field][field-compute]")
+{
+    const lg::compute::FieldSettings settings{.width = 8U, .height = 8U};
+    std::vector<lg::compute::FieldCell> read_cells(64U);
+    read_cells[27U].value = glm::vec4{1.0F, 0.0F, 0.25F, 0.0F};
+
+    const auto write_cells = lg::compute::step_field_reference(
+        read_cells,
+        settings,
+        lg::compute::FieldSimulationSettings{.time_step = 0.02F});
+
+    REQUIRE(write_cells.size() == read_cells.size());
+    REQUIRE(write_cells[27U].value.x < 1.0F);
+    REQUIRE(write_cells[27U].value.y < 0.0F);
+    REQUIRE(write_cells[27U].value.z == Catch::Approx(0.0F));
+    REQUIRE(write_cells[26U].value.w > 0.0F);
+}
+
+TEST_CASE(
+    "Field update shader matches ping-pong buffer and display image interfaces",
+    "[compute][field][field-compute][shader-interface]")
+{
+    const auto shader_root = std::filesystem::path{LG_SOURCE_DIR} / "shaders";
+    const std::array sources{shader_root / "compute/field_update.comp"};
+    const auto diagnostics = lg::vk::validate_shader_sources(
+        lg::vk::make_field_update_shader_spec(), sources, shader_root);
+
+    REQUIRE(diagnostics.empty());
 }

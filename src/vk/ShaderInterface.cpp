@@ -911,4 +911,29 @@ ShaderInterfaceSpec make_terrain_grid_shader_spec()
     };
 }
 
+ShaderInterfaceSpec make_field_update_shader_spec()
+{
+    return ShaderInterfaceSpec{
+        .name = "field update",
+        .descriptors = {{0,
+                         0,
+                         VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                         VK_SHADER_STAGE_COMPUTE_BIT,
+                         "FieldRead"},
+                        {0,
+                         1,
+                         VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                         VK_SHADER_STAGE_COMPUTE_BIT,
+                         "FieldWrite"},
+                        {0,
+                         2,
+                         VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
+                         VK_SHADER_STAGE_COMPUTE_BIT,
+                         "outImage"}},
+        .push_constants = {{VK_SHADER_STAGE_COMPUTE_BIT,
+                            32,
+                            "FieldUpdatePushConstants"}},
+    };
+}
+
 } // namespace lg::vk

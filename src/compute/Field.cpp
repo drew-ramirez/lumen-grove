@@ -1,6 +1,7 @@
 #include "compute/Field.hpp"
 
 #include <algorithm>
+#include <cmath>
 
 namespace lg::compute {
 
@@ -10,6 +11,15 @@ FieldSettings clamp_field_settings(FieldSettings settings) noexcept
     settings.height = std::clamp(settings.height, 8U, 4096U);
     settings.texel_size = std::clamp(settings.texel_size, 0.001F, 1024.0F);
     settings.damping = std::clamp(settings.damping, 0.0F, 1.0F);
+    return settings;
+}
+
+FieldSimulationSettings
+clamp_field_simulation_settings(FieldSimulationSettings settings) noexcept
+{
+    settings.time_step = std::clamp(settings.time_step, 0.0F, 0.1F);
+    settings.wave_speed = std::clamp(settings.wave_speed, 0.0F, 8.0F);
+    settings.diffusion = std::clamp(settings.diffusion, 0.0F, 1.0F);
     return settings;
 }
 
@@ -37,6 +47,82 @@ make_field_ping_pong_state(const FieldSettings& settings) noexcept
         .write_index = 1U,
         .generation = 1U,
     };
+}
+
+FieldDisplayStats
+make_field_display_stats(const FieldSettings& settings) noexcept
+{
+    const auto clamped = clamp_field_settings(settings);
+    const DispatchExtent extent{clamped.width, clamped.height, 1U};
+    return FieldDisplayStats{
+        .extent = VkExtent2D{clamped.width, clamped.height},
+        .local_size = field_update_local_size,
+        .groups = make_dispatch_groups(extent, field_update_local_size),
+        .cell_count = clamped.width * clamped.height,
+    };
+}
+
+FieldUpdatePushConstants
+make_field_update_push_constants(const FieldSettings& settings,
+                                 const FieldSimulationSettings& simulation,
+                                 std::uint32_t display_mode) noexcept
+{
+    const auto clamped = clamp_field_settings(settings);
+    const auto sim = clamp_field_simulation_settings(simulation);
+    return FieldUpdatePushConstants{
+        .extent = glm::uvec2{clamped.width, clamped.height},
+        .time_step = sim.time_step,
+        .damping = clamped.damping,
+        .wave_speed = sim.wave_speed,
+        .diffusion = sim.diffusion,
+        .display_mode = display_mode,
+    };
+}
+
+std::vector<FieldCell>
+step_field_reference(std::span<const FieldCell> read_cells,
+                     const FieldSettings& settings,
+                     const FieldSimulationSettings& simulation)
+{
+    const auto clamped = clamp_field_settings(settings);
+    const auto sim = clamp_field_simulation_settings(simulation);
+    const auto cell_count = clamped.width * clamped.height;
+    std::vector<FieldCell> write_cells(cell_count);
+    if (read_cells.size() < cell_count) {
+        return write_cells;
+    }
+
+    const auto index_of = [width = clamped.width](std::uint32_t x,
+                                                  std::uint32_t y) {
+        return static_cast<std::size_t>(y * width + x);
+    };
+    const auto sample = [&](std::uint32_t x, std::uint32_t y) {
+        const auto sx = std::min(x, clamped.width - 1U);
+        const auto sy = std::min(y, clamped.height - 1U);
+        return read_cells[index_of(sx, sy)].value.x;
+    };
+
+    for (std::uint32_t y = 0U; y < clamped.height; ++y) {
+        for (std::uint32_t x = 0U; x < clamped.width; ++x) {
+            const auto index = index_of(x, y);
+            const auto current = read_cells[index].value;
+            const float left = sample(x > 0U ? x - 1U : x, y);
+            const float right = sample(x + 1U, y);
+            const float up = sample(x, y > 0U ? y - 1U : y);
+            const float down = sample(x, y + 1U);
+            const float laplacian =
+                left + right + up + down - (4.0F * current.x);
+            const float velocity =
+                (current.y + laplacian * sim.wave_speed + current.z) *
+                clamped.damping;
+            const float value = current.x + velocity * sim.time_step +
+                                laplacian * sim.diffusion * sim.time_step;
+            write_cells[index].value =
+                glm::vec4{value, velocity, 0.0F, std::abs(laplacian)};
+        }
+    }
+
+    return write_cells;
 }
 
 FieldPingPongState swap_field_ping_pong(FieldPingPongState state) noexcept
