@@ -278,6 +278,7 @@ void ImGuiLayer::build_debug_panel(
     BloomSettings& bloom_settings,
     compute::ComputeImageSettings& compute_settings,
     const compute::ComputeImageStats& compute_stats,
+    const compute::ComputeQueueStats& compute_queue_stats,
     compute::BufferUpdateSettings& buffer_settings,
     const compute::BufferUpdateStats& buffer_stats,
     compute::SimulationControls& simulation_controls,
@@ -436,7 +437,13 @@ void ImGuiLayer::build_debug_panel(
             compute_settings.debug_mode =
                 static_cast<std::uint32_t>(std::max(debug_mode, 0));
         }
-        ImGui::Text("Queue graphics/compute shared");
+        const char* queue_mode = compute_queue_stats.dedicated_compute_available
+                                     ? "dedicated compute available"
+                                     : "graphics/compute shared";
+        ImGui::Text("Queue %s", queue_mode);
+        ImGui::Text("Queue families graphics %u, compute %u",
+                    compute_queue_stats.graphics_family,
+                    compute_queue_stats.compute_family);
         ImGui::Text("Image %ux%u format %d",
                     compute_stats.extent.width,
                     compute_stats.extent.height,

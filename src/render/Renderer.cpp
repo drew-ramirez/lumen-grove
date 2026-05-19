@@ -96,6 +96,11 @@ Renderer::Renderer(Window& window,
       particle_pass_{device_, allocator_, pipeline_cache_, swapchain_.format()}
 {
     try {
+        compute_queue_policy_ = compute::choose_compute_queue_policy(
+            compute::query_queue_family_support(device_.physical_device(),
+                                                context_.surface()));
+        compute_queue_stats_ =
+            compute::make_compute_queue_stats(compute_queue_policy_);
         material_viewer_assets_ = asset_manager_.load_material_viewer_assets();
         mesh_pass_.initialize(device_,
                               allocator_,
@@ -248,6 +253,7 @@ bool Renderer::draw_frame(double delta_seconds, double elapsed_seconds)
                                     bloom_settings_,
                                     compute_image_settings_,
                                     compute_image_pass_.stats(),
+                                    compute_queue_stats_,
                                     buffer_update_settings_,
                                     buffer_update_stats_,
                                     simulation_controls_,

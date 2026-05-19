@@ -104,6 +104,8 @@ class Renderer {
     render::ToneMapSettings tone_map_settings_{};
     render::BloomSettings bloom_settings_{};
     compute::ComputeImageSettings compute_image_settings_{};
+    compute::ComputeQueuePolicy compute_queue_policy_{};
+    compute::ComputeQueueStats compute_queue_stats_{};
     compute::BufferUpdateSettings buffer_update_settings_{};
     compute::BufferUpdateStats buffer_update_stats_{};
     compute::SimulationControls simulation_controls_{};

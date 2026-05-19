@@ -6,6 +6,7 @@
 #include "compute/ComputeImage.hpp"
 #include "compute/Field.hpp"
 #include "compute/ParticleSim.hpp"
+#include "compute/QueuePolicy.hpp"
 #include "compute/SimulationControls.hpp"
 #include "compute/SpatialHash.hpp"
 #include "compute/Terrain.hpp"
@@ -76,6 +77,7 @@ class ImGuiLayer {
         BloomSettings& bloom_settings,
         compute::ComputeImageSettings& compute_settings,
         const compute::ComputeImageStats& compute_stats,
+        const compute::ComputeQueueStats& compute_queue_stats,
         compute::BufferUpdateSettings& buffer_settings,
         const compute::BufferUpdateStats& buffer_stats,
         compute::SimulationControls& simulation_controls,

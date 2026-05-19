@@ -42,6 +42,7 @@ set(LUMEN_GROVE_CORE_SOURCES
     src/compute/ComputeImage.cpp
     src/compute/BufferUpdate.cpp
     src/compute/ParticleSim.cpp
+    src/compute/QueuePolicy.cpp
     src/compute/Sdf.cpp
     src/compute/SpatialHash.cpp
     src/compute/StorageBuffer.cpp
@@ -128,6 +129,7 @@ set(LUMEN_GROVE_CORE_HEADERS
     src/compute/ComputeImage.hpp
     src/compute/BufferUpdate.hpp
     src/compute/ParticleSim.hpp
+    src/compute/QueuePolicy.hpp
     src/compute/Sdf.hpp
     src/compute/SpatialHash.hpp
     src/compute/StorageBuffer.hpp
@@ -376,6 +378,7 @@ add_executable(lumen_grove_tests
     tests/compute/ComputeImageTests.cpp
     tests/compute/BufferUpdateTests.cpp
     tests/compute/ParticleSimTests.cpp
+    tests/compute/QueuePolicyTests.cpp
     tests/compute/SdfTests.cpp
     tests/compute/SpatialHashTests.cpp
     tests/compute/StorageBufferTests.cpp
@@ -442,6 +445,7 @@ set(LUMEN_GROVE_FORMAT_FILES
     tests/compute/ComputeImageTests.cpp
     tests/compute/BufferUpdateTests.cpp
     tests/compute/ParticleSimTests.cpp
+    tests/compute/QueuePolicyTests.cpp
     tests/compute/SdfTests.cpp
     tests/compute/SpatialHashTests.cpp
     tests/compute/StorageBufferTests.cpp
