@@ -75,6 +75,7 @@ set(LUMEN_GROVE_CORE_SOURCES
     src/raytracing_cpu/AnalyticGeometry.cpp
     src/raytracing_cpu/CpuRayTracer.cpp
     src/raytracing_cpu/Ray.cpp
+    src/raytracing_cpu/Triangle.cpp
     src/render/AdvancedRasterPipeline.cpp
     src/render/Batcher.cpp
     src/render/Bounds.cpp
@@ -166,6 +167,7 @@ set(LUMEN_GROVE_CORE_HEADERS
     src/raytracing_cpu/AnalyticGeometry.hpp
     src/raytracing_cpu/CpuRayTracer.hpp
     src/raytracing_cpu/Ray.hpp
+    src/raytracing_cpu/Triangle.hpp
     src/render/AdvancedRasterPipeline.hpp
     src/render/Batcher.hpp
     src/render/Bounds.hpp
@@ -396,6 +398,7 @@ add_executable(lumen_grove_tests
     tests/math/CameraTests.cpp
     tests/raytracing_cpu/CpuRayTracerTests.cpp
     tests/raytracing_cpu/RayPrimitivesTests.cpp
+    tests/raytracing_cpu/TriangleAabbTests.cpp
     tests/render/BatcherTests.cpp
     tests/render/AdvancedRasterPipelineTests.cpp
     tests/render/CullingTests.cpp
@@ -466,6 +469,7 @@ set(LUMEN_GROVE_FORMAT_FILES
     tests/math/CameraTests.cpp
     tests/raytracing_cpu/CpuRayTracerTests.cpp
     tests/raytracing_cpu/RayPrimitivesTests.cpp
+    tests/raytracing_cpu/TriangleAabbTests.cpp
     tests/render/BatcherTests.cpp
     tests/render/AdvancedRasterPipelineTests.cpp
     tests/render/CullingTests.cpp
