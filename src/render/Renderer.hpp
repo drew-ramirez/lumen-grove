@@ -3,7 +3,9 @@
 #include "assets/AssetManager.hpp"
 #include "passes/BloomPass.hpp"
 #include "passes/ClearPass.hpp"
+#include "passes/ComputeImagePass.hpp"
 #include "passes/MeshPass.hpp"
+#include "passes/ParticlePass.hpp"
 #include "passes/ShadowPass.hpp"
 #include "passes/SkyboxPass.hpp"
 #include "passes/ToneMapPass.hpp"
@@ -68,6 +70,7 @@ class Renderer {
                                std::uint32_t image_index,
                                const vk::FrameContext& frame,
                                const render::ShadowGpuData& shadow_data,
+                               const compute::SimulationStep& simulation_step,
                                double elapsed_seconds);
 
     Window& window_;
@@ -89,6 +92,8 @@ class Renderer {
     passes::SkyboxPass skybox_pass_;
     passes::ToneMapPass tone_map_pass_;
     passes::BloomPass bloom_pass_;
+    passes::ComputeImagePass compute_image_pass_;
+    passes::ParticlePass particle_pass_;
     std::unique_ptr<render::ImGuiLayer> imgui_layer_;
     std::array<vk::FrameContext, frames_in_flight> frames_{};
     std::vector<VkSemaphore> image_render_finished_{};
@@ -98,6 +103,33 @@ class Renderer {
     render::ShadowSettings shadow_settings_{};
     render::ToneMapSettings tone_map_settings_{};
     render::BloomSettings bloom_settings_{};
+    compute::ComputeImageSettings compute_image_settings_{};
+    compute::ComputeQueuePolicy compute_queue_policy_{};
+    compute::ComputeQueueStats compute_queue_stats_{};
+    compute::AsyncComputeSettings async_compute_settings_{};
+    compute::AsyncComputeDecision async_compute_decision_{};
+    compute::BufferUpdateSettings buffer_update_settings_{};
+    compute::BufferUpdateStats buffer_update_stats_{};
+    compute::SimulationControls simulation_controls_{};
+    compute::SimulationDebugCounters simulation_counters_{};
+    compute::ParticleSimSettings particle_settings_{};
+    compute::SpatialHashSettings spatial_hash_settings_{};
+    compute::SpatialHashDebugStats spatial_hash_stats_{};
+    compute::BoidSettings boid_settings_{};
+    compute::BoidRenderSettings boid_render_settings_{};
+    compute::BoidRenderStats boid_render_stats_{};
+    compute::ClothSettings cloth_settings_{};
+    compute::ClothSolveSettings cloth_solve_settings_{};
+    compute::ClothRenderSettings cloth_render_settings_{};
+    compute::ClothRenderStats cloth_render_stats_{};
+    compute::TerrainSettings terrain_settings_{};
+    compute::TerrainRenderSettings terrain_render_settings_{};
+    compute::TerrainRenderStats terrain_render_stats_{};
+    compute::FieldSettings field_settings_{};
+    compute::FieldSimulationSettings field_simulation_settings_{};
+    compute::FieldBrushSettings field_brush_settings_{};
+    compute::FieldDisplayStats field_display_stats_{};
+    compute::FieldBrushStats field_brush_stats_{};
     render::EnvironmentSettings environment_settings_{};
     render::AdvancedRasterSettings advanced_raster_settings_{};
     std::size_t current_frame_{0};

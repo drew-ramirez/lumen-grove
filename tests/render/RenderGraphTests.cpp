@@ -145,3 +145,92 @@ TEST_CASE(
                                        "forward_plus_tile_headers") !=
             std::string::npos);
 }
+
+TEST_CASE("Render graph compiles compute write to vertex storage read barrier",
+          "[render][graph][compute][particle-render]")
+{
+    lg::render::RenderGraph graph{};
+    const auto particles =
+        graph.add_buffer("gpu_particles", fake_buffer(7), 48U * 1024U);
+    const auto update = graph.add_pass("GPU Particle Update");
+    graph.use_buffer(
+        update, particles, lg::render::AccessKind::storage_buffer_write);
+    const auto render = graph.add_pass("GPU Particle Render");
+    graph.use_buffer(
+        render, particles, lg::render::AccessKind::vertex_storage_buffer_read);
+
+    const auto compiled = graph.compile();
+
+    REQUIRE(compiled.buffer_barriers.size() == 1);
+    REQUIRE(compiled.buffer_barriers[0].producer_pass == "GPU Particle Update");
+    REQUIRE(compiled.buffer_barriers[0].consumer_pass == "GPU Particle Render");
+    REQUIRE(compiled.buffer_barriers[0].src_stage ==
+            VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT);
+    REQUIRE(compiled.buffer_barriers[0].dst_stage ==
+            VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT);
+    REQUIRE(compiled.buffer_barriers[0].dst_access ==
+            VK_ACCESS_2_SHADER_STORAGE_READ_BIT);
+}
+
+TEST_CASE("Render graph compiles compute storage image to sampled read barrier",
+          "[render][graph][compute]")
+{
+    lg::render::RenderGraph graph{};
+    const auto output = graph.add_image("compute_output",
+                                        fake_image(7),
+                                        VK_IMAGE_ASPECT_COLOR_BIT,
+                                        VK_IMAGE_LAYOUT_UNDEFINED);
+    const auto compute = graph.add_pass("Compute Image");
+    graph.use_image(
+        compute, output, lg::render::AccessKind::storage_image_write);
+    const auto display = graph.add_pass("Fullscreen Display");
+    graph.use_image(display, output, lg::render::AccessKind::sampled_read);
+
+    const auto compiled = graph.compile();
+
+    REQUIRE(compiled.barriers.size() == 2);
+    REQUIRE(compiled.barriers[0].producer_pass == "external");
+    REQUIRE(compiled.barriers[0].consumer_pass == "Compute Image");
+    REQUIRE(compiled.barriers[0].new_layout == VK_IMAGE_LAYOUT_GENERAL);
+    REQUIRE(compiled.barriers[0].dst_stage ==
+            VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT);
+    REQUIRE(compiled.barriers[0].dst_access ==
+            VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
+    REQUIRE(compiled.barriers[1].producer_pass == "Compute Image");
+    REQUIRE(compiled.barriers[1].consumer_pass == "Fullscreen Display");
+    REQUIRE(compiled.barriers[1].old_layout == VK_IMAGE_LAYOUT_GENERAL);
+    REQUIRE(compiled.barriers[1].new_layout ==
+            VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    REQUIRE(compiled.barriers[1].src_access ==
+            VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
+    REQUIRE(compiled.barriers[1].dst_access ==
+            VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+}
+
+TEST_CASE(
+    "Render graph preserves storage image write hazards in general layout",
+    "[render][graph][compute]")
+{
+    lg::render::RenderGraph graph{};
+    const auto output = graph.add_image("compute_ping_pong",
+                                        fake_image(8),
+                                        VK_IMAGE_ASPECT_COLOR_BIT,
+                                        VK_IMAGE_LAYOUT_GENERAL);
+    const auto first = graph.add_pass("First Compute");
+    graph.use_image(first, output, lg::render::AccessKind::storage_image_write);
+    const auto second = graph.add_pass("Second Compute");
+    graph.use_image(
+        second, output, lg::render::AccessKind::storage_image_write);
+
+    const auto compiled = graph.compile();
+
+    REQUIRE(compiled.barriers.size() == 1);
+    REQUIRE(compiled.barriers[0].producer_pass == "First Compute");
+    REQUIRE(compiled.barriers[0].consumer_pass == "Second Compute");
+    REQUIRE(compiled.barriers[0].old_layout == VK_IMAGE_LAYOUT_GENERAL);
+    REQUIRE(compiled.barriers[0].new_layout == VK_IMAGE_LAYOUT_GENERAL);
+    REQUIRE(compiled.barriers[0].src_access ==
+            VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
+    REQUIRE(compiled.barriers[0].dst_access ==
+            VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
+}

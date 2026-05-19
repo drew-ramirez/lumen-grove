@@ -1,0 +1,45 @@
+#version 450
+
+layout(local_size_x = 16, local_size_y = 16, local_size_z = 1) in;
+
+struct FieldCell {
+    vec4 value;
+};
+
+layout(std430, set = 0, binding = 0) buffer FieldWrite {
+    FieldCell cells[];
+} fieldWrite;
+
+layout(push_constant) uniform FieldBrushPushConstants {
+    uvec2 extent;
+    vec2 centerUv;
+    float radius;
+    float strength;
+    uint mode;
+    uint pad0;
+} params;
+
+uint fieldIndex(uvec2 pixel)
+{
+    return pixel.y * params.extent.x + pixel.x;
+}
+
+void main()
+{
+    const uvec2 pixel = gl_GlobalInvocationID.xy;
+    if (pixel.x >= params.extent.x || pixel.y >= params.extent.y) {
+        return;
+    }
+
+    const vec2 extent = max(vec2(params.extent), vec2(1.0));
+    const vec2 uv = (vec2(pixel) + vec2(0.5)) / extent;
+    const float radius = max(params.radius, 0.001);
+    const float distanceToBrush = distance(uv, params.centerUv);
+    if (distanceToBrush > radius) {
+        return;
+    }
+
+    const float falloff = 1.0 - distanceToBrush / radius;
+    const uint index = fieldIndex(pixel);
+    fieldWrite.cells[index].value.z += params.strength * falloff;
+}

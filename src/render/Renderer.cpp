@@ -91,9 +91,16 @@ Renderer::Renderer(Window& window,
       bloom_pass_{device_,
                   allocator_,
                   swapchain_.extent(),
-                  render::hdr_scene_color_format}
+                  render::hdr_scene_color_format},
+      compute_image_pass_{device_, allocator_, swapchain_.extent()},
+      particle_pass_{device_, allocator_, pipeline_cache_, swapchain_.format()}
 {
     try {
+        compute_queue_policy_ = compute::choose_compute_queue_policy(
+            compute::query_queue_family_support(device_.physical_device(),
+                                                context_.surface()));
+        compute_queue_stats_ =
+            compute::make_compute_queue_stats(compute_queue_policy_);
         material_viewer_assets_ = asset_manager_.load_material_viewer_assets();
         mesh_pass_.initialize(device_,
                               allocator_,
@@ -153,6 +160,10 @@ Renderer::Renderer(Window& window,
         imgui_layer_->set_bloom_debug_image(bloom_pass_.sampler(),
                                             bloom_pass_.bloom_view(),
                                             bloom_pass_.descriptor_layout());
+        imgui_layer_->set_compute_debug_image(
+            compute_image_pass_.sampler(),
+            compute_image_pass_.image_view(),
+            compute_image_pass_.descriptor_layout());
         update_post_process_descriptors();
         log().info("Renderer initialized");
     } catch (...) {
@@ -217,16 +228,66 @@ bool Renderer::draw_frame(double delta_seconds, double elapsed_seconds)
     auto& scene = active_scene();
     const auto asset_snapshot = asset_manager_.debug_snapshot();
     imgui_layer_->begin_frame();
+    async_compute_decision_ = compute::choose_async_compute_decision(
+        compute_queue_policy_, async_compute_settings_);
+    buffer_update_stats_ = compute::make_buffer_update_stats(
+        buffer_update_settings_, static_cast<float>(elapsed_seconds));
+    const auto particle_stats = particle_pass_.stats();
+    spatial_hash_settings_.max_items = particle_settings_.particle_count;
+    spatial_hash_stats_ = compute::make_spatial_hash_debug_stats(
+        spatial_hash_settings_, particle_settings_.particle_count);
+    boid_render_stats_ =
+        compute::make_boid_render_stats(boid_settings_, boid_render_settings_);
+    cloth_render_stats_ = compute::make_cloth_render_stats(
+        cloth_settings_, cloth_render_settings_);
+    terrain_render_stats_ =
+        compute::make_terrain_render_stats(terrain_render_settings_);
+    field_display_stats_ = compute::make_field_display_stats(field_settings_);
+    field_brush_stats_ =
+        compute::make_field_brush_stats(field_settings_, field_brush_settings_);
+    simulation_counters_ = compute::make_simulation_debug_counters(
+        particle_stats.particle_count, 0U, 0U, particle_stats.update_groups);
     imgui_layer_->build_debug_panel(stats_,
                                     scene.directional_lights(),
                                     scene.point_lights(),
                                     mesh_pass_.material_data(),
                                     tone_map_settings_,
                                     bloom_settings_,
+                                    compute_image_settings_,
+                                    compute_image_pass_.stats(),
+                                    compute_queue_stats_,
+                                    async_compute_settings_,
+                                    async_compute_decision_,
+                                    buffer_update_settings_,
+                                    buffer_update_stats_,
+                                    simulation_controls_,
+                                    simulation_counters_,
+                                    particle_settings_,
+                                    particle_stats,
+                                    spatial_hash_settings_,
+                                    spatial_hash_stats_,
+                                    boid_settings_,
+                                    boid_render_settings_,
+                                    boid_render_stats_,
+                                    cloth_settings_,
+                                    cloth_solve_settings_,
+                                    cloth_render_settings_,
+                                    cloth_render_stats_,
+                                    terrain_settings_,
+                                    terrain_render_settings_,
+                                    terrain_render_stats_,
+                                    field_settings_,
+                                    field_simulation_settings_,
+                                    field_brush_settings_,
+                                    field_display_stats_,
+                                    field_brush_stats_,
                                     environment_settings_,
                                     shadow_settings_,
                                     advanced_raster_settings_,
                                     asset_snapshot);
+    auto simulation_step = compute::make_simulation_step(simulation_controls_);
+    particle_settings_.seed = simulation_step.seed;
+    particle_pass_.prepare(particle_settings_, simulation_step);
     const auto camera_data = update_camera_buffer(frame, delta_seconds);
     update_lighting_buffer(frame);
     const auto shadow_data = update_shadow_buffer(frame);
@@ -242,8 +303,12 @@ bool Renderer::draw_frame(double delta_seconds, double elapsed_seconds)
                                      swapchain_.extent(),
                                      scene.directional_lights(),
                                      scene.point_lights());
-    record_command_buffer(
-        frame.command_buffer, image_index, frame, shadow_data, elapsed_seconds);
+    record_command_buffer(frame.command_buffer,
+                          image_index,
+                          frame,
+                          shadow_data,
+                          simulation_step,
+                          elapsed_seconds);
 
     const VkSemaphoreSubmitInfo wait_semaphore{
         .sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO,
@@ -489,6 +554,8 @@ void Renderer::recreate_swapchain()
     create_depth_resources();
     create_hdr_resources();
     bloom_pass_.recreate(swapchain_.extent(), render::hdr_scene_color_format);
+    compute_image_pass_.recreate(swapchain_.extent());
+    particle_pass_.recreate(swapchain_.format());
     create_swapchain_sync();
     triangle_pass_.recreate(swapchain_.format(), depth_format_);
     mesh_pass_.recreate(render::hdr_scene_color_format, depth_format_);
@@ -505,6 +572,10 @@ void Renderer::recreate_swapchain()
     imgui_layer_->set_bloom_debug_image(bloom_pass_.sampler(),
                                         bloom_pass_.bloom_view(),
                                         bloom_pass_.descriptor_layout());
+    imgui_layer_->set_compute_debug_image(
+        compute_image_pass_.sampler(),
+        compute_image_pass_.image_view(),
+        compute_image_pass_.descriptor_layout());
 }
 
 void Renderer::update_stats(double delta_seconds)
@@ -613,11 +684,13 @@ render::ShadowGpuData Renderer::update_shadow_buffer(vk::FrameContext& frame)
     return shadow_data;
 }
 
-void Renderer::record_command_buffer(VkCommandBuffer command_buffer,
-                                     std::uint32_t image_index,
-                                     const vk::FrameContext& frame,
-                                     const render::ShadowGpuData& shadow_data,
-                                     double elapsed_seconds)
+void Renderer::record_command_buffer(
+    VkCommandBuffer command_buffer,
+    std::uint32_t image_index,
+    const vk::FrameContext& frame,
+    const render::ShadowGpuData& shadow_data,
+    const compute::SimulationStep& simulation_step,
+    double elapsed_seconds)
 {
     const VkCommandBufferBeginInfo begin_info{
         .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
@@ -657,6 +730,14 @@ void Renderer::record_command_buffer(VkCommandBuffer command_buffer,
                                             bloom_pass_.blur_image(),
                                             VK_IMAGE_ASPECT_COLOR_BIT,
                                             VK_IMAGE_LAYOUT_UNDEFINED);
+    const auto compute_output = graph.add_image("compute_output",
+                                                compute_image_pass_.image(),
+                                                VK_IMAGE_ASPECT_COLOR_BIT,
+                                                VK_IMAGE_LAYOUT_UNDEFINED);
+    const auto gpu_particles =
+        graph.add_buffer("gpu_particles",
+                         particle_pass_.particle_buffer(),
+                         particle_pass_.particle_buffer_size());
     const auto swapchain_image = graph.add_image("swapchain",
                                                  image,
                                                  VK_IMAGE_ASPECT_COLOR_BIT,
@@ -703,10 +784,27 @@ void Renderer::record_command_buffer(VkCommandBuffer command_buffer,
     graph.use_image(tone_map_pass,
                     swapchain_image,
                     render::AccessKind::color_attachment_write);
+    const auto particle_update_pass = graph.add_pass("GPU Particle Update");
+    graph.use_buffer(particle_update_pass,
+                     gpu_particles,
+                     render::AccessKind::storage_buffer_write);
+    const auto particle_render_pass = graph.add_pass("GPU Particle Render");
+    graph.use_buffer(particle_render_pass,
+                     gpu_particles,
+                     render::AccessKind::vertex_storage_buffer_read);
+    graph.use_image(particle_render_pass,
+                    swapchain_image,
+                    render::AccessKind::color_attachment_write);
+    const auto compute_image_pass = graph.add_pass("Compute Image Pass");
+    graph.use_image(compute_image_pass,
+                    compute_output,
+                    render::AccessKind::storage_image_write);
     const auto imgui_pass = graph.add_pass("Dear ImGui Overlay");
     graph.use_image(imgui_pass,
                     swapchain_image,
                     render::AccessKind::color_attachment_write);
+    graph.use_image(
+        imgui_pass, compute_output, render::AccessKind::sampled_read);
     const auto present_pass = graph.add_pass("Present");
     graph.use_image(present_pass, swapchain_image, render::AccessKind::present);
     const auto compiled_graph = graph.compile();
@@ -809,6 +907,33 @@ void Renderer::record_command_buffer(VkCommandBuffer command_buffer,
                                   extent,
                                   tone_map_settings_,
                                   bloom_intensity);
+        }
+
+        {
+            compiled_graph.emit_barriers_for_pass(command_buffer,
+                                                  "GPU Particle Update");
+            const vk::ScopedCommandLabel particle_update_label{
+                command_buffer, "GPU Particle Update", 1.0F, 0.45F, 0.1F};
+            particle_pass_.record_update(
+                command_buffer, particle_settings_, simulation_step);
+        }
+
+        {
+            compiled_graph.emit_barriers_for_pass(command_buffer,
+                                                  "GPU Particle Render");
+            const vk::ScopedCommandLabel particle_render_label{
+                command_buffer, "GPU Particle Render", 1.0F, 0.55F, 0.15F};
+            particle_pass_.record_render(
+                command_buffer, image_view, extent, particle_settings_);
+        }
+
+        {
+            compiled_graph.emit_barriers_for_pass(command_buffer,
+                                                  "Compute Image Pass");
+            const vk::ScopedCommandLabel compute_label{
+                command_buffer, "Compute Image Pass", 0.1F, 0.7F, 0.95F};
+            compute_image_pass_.record(
+                command_buffer, elapsed_seconds, compute_image_settings_);
         }
 
         {

@@ -65,6 +65,78 @@ struct ShaderValidationCase {
             .sources = {shader_path("post/fullscreen.vert"),
                         shader_path("post/blur.frag")},
         },
+        ShaderValidationCase{
+            .spec = lg::vk::make_compute_image_shader_spec(),
+            .sources = {shader_path("compute/first_image.comp")},
+        },
+        ShaderValidationCase{
+            .spec = lg::vk::make_buffer_update_shader_spec(),
+            .sources = {shader_path("compute/buffer_update.comp")},
+        },
+        ShaderValidationCase{
+            .spec = lg::vk::make_particle_update_shader_spec(),
+            .sources = {shader_path("compute/particle_update.comp")},
+        },
+        ShaderValidationCase{
+            .spec = lg::vk::make_particle_billboard_shader_spec(),
+            .sources = {shader_path("raster/particle_billboard.vert"),
+                        shader_path("raster/particle_billboard.frag")},
+        },
+        ShaderValidationCase{
+            .spec = lg::vk::make_spatial_hash_reset_shader_spec(),
+            .sources = {shader_path("compute/spatial_hash_reset.comp")},
+        },
+        ShaderValidationCase{
+            .spec = lg::vk::make_spatial_hash_build_shader_spec(),
+            .sources = {shader_path("compute/spatial_hash_build.comp")},
+        },
+        ShaderValidationCase{
+            .spec = lg::vk::make_particle_collision_shader_spec(),
+            .sources = {shader_path("compute/particle_collision.comp")},
+        },
+        ShaderValidationCase{
+            .spec = lg::vk::make_boids_update_shader_spec(),
+            .sources = {shader_path("compute/boids_update.comp")},
+        },
+        ShaderValidationCase{
+            .spec = lg::vk::make_boid_billboard_shader_spec(),
+            .sources = {shader_path("raster/boid_billboard.vert"),
+                        shader_path("raster/boid_billboard.frag")},
+        },
+        ShaderValidationCase{
+            .spec = lg::vk::make_cloth_integrate_shader_spec(),
+            .sources = {shader_path("compute/cloth_integrate.comp")},
+        },
+        ShaderValidationCase{
+            .spec = lg::vk::make_cloth_constraints_shader_spec(),
+            .sources = {shader_path("compute/cloth_constraints.comp")},
+        },
+        ShaderValidationCase{
+            .spec = lg::vk::make_cloth_points_shader_spec(),
+            .sources = {shader_path("raster/cloth_points.vert"),
+                        shader_path("raster/cloth_points.frag")},
+        },
+        ShaderValidationCase{
+            .spec = lg::vk::make_sdf_preview_shader_spec(),
+            .sources = {shader_path("compute/sdf_preview.comp")},
+        },
+        ShaderValidationCase{
+            .spec = lg::vk::make_terrain_heightmap_shader_spec(),
+            .sources = {shader_path("compute/terrain_heightmap.comp")},
+        },
+        ShaderValidationCase{
+            .spec = lg::vk::make_terrain_grid_shader_spec(),
+            .sources = {shader_path("raster/terrain_grid.vert"),
+                        shader_path("raster/terrain_grid.frag")},
+        },
+        ShaderValidationCase{
+            .spec = lg::vk::make_field_update_shader_spec(),
+            .sources = {shader_path("compute/field_update.comp")},
+        },
+        ShaderValidationCase{
+            .spec = lg::vk::make_field_brush_shader_spec(),
+            .sources = {shader_path("compute/field_brush.comp")},
+        },
     };
 }
 

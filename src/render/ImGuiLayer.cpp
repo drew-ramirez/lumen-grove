@@ -254,6 +254,21 @@ void ImGuiLayer::set_bloom_debug_image(VkSampler sampler,
         ImGui_ImplVulkan_AddTexture(sampler, image_view, image_layout);
 }
 
+void ImGuiLayer::set_compute_debug_image(VkSampler sampler,
+                                         VkImageView image_view,
+                                         VkImageLayout image_layout)
+{
+    if (!initialized_) {
+        return;
+    }
+    if (compute_debug_descriptor_ != VK_NULL_HANDLE) {
+        ImGui_ImplVulkan_RemoveTexture(compute_debug_descriptor_);
+        compute_debug_descriptor_ = VK_NULL_HANDLE;
+    }
+    compute_debug_descriptor_ =
+        ImGui_ImplVulkan_AddTexture(sampler, image_view, image_layout);
+}
+
 void ImGuiLayer::build_debug_panel(
     const RendererStats& stats,
     std::span<DirectionalLight> directional_lights,
@@ -261,6 +276,34 @@ void ImGuiLayer::build_debug_panel(
     MaterialGpuData& material_data,
     ToneMapSettings& tone_map_settings,
     BloomSettings& bloom_settings,
+    compute::ComputeImageSettings& compute_settings,
+    const compute::ComputeImageStats& compute_stats,
+    const compute::ComputeQueueStats& compute_queue_stats,
+    compute::AsyncComputeSettings& async_compute_settings,
+    const compute::AsyncComputeDecision& async_compute_decision,
+    compute::BufferUpdateSettings& buffer_settings,
+    const compute::BufferUpdateStats& buffer_stats,
+    compute::SimulationControls& simulation_controls,
+    const compute::SimulationDebugCounters& simulation_counters,
+    compute::ParticleSimSettings& particle_settings,
+    const compute::ParticleRenderStats& particle_stats,
+    compute::SpatialHashSettings& spatial_hash_settings,
+    const compute::SpatialHashDebugStats& spatial_hash_stats,
+    compute::BoidSettings& boid_settings,
+    compute::BoidRenderSettings& boid_render_settings,
+    const compute::BoidRenderStats& boid_render_stats,
+    compute::ClothSettings& cloth_settings,
+    compute::ClothSolveSettings& cloth_solve_settings,
+    compute::ClothRenderSettings& cloth_render_settings,
+    const compute::ClothRenderStats& cloth_render_stats,
+    compute::TerrainSettings& terrain_settings,
+    compute::TerrainRenderSettings& terrain_render_settings,
+    const compute::TerrainRenderStats& terrain_render_stats,
+    compute::FieldSettings& field_settings,
+    compute::FieldSimulationSettings& field_simulation_settings,
+    compute::FieldBrushSettings& field_brush_settings,
+    const compute::FieldDisplayStats& field_display_stats,
+    const compute::FieldBrushStats& field_brush_stats,
     EnvironmentSettings& environment_settings,
     ShadowSettings& shadow_settings,
     AdvancedRasterSettings& advanced_raster_settings,
@@ -386,6 +429,271 @@ void ImGuiLayer::build_debug_panel(
         ImGui::Checkbox("IBL", &environment_settings.ibl_enabled);
         ImGui::SliderFloat(
             "IBL intensity", &environment_settings.ibl_intensity, 0.0F, 2.0F);
+    }
+
+    if (ImGui::CollapsingHeader("Compute", ImGuiTreeNodeFlags_DefaultOpen)) {
+        ImGui::Checkbox("First image dispatch", &compute_settings.enabled);
+        int debug_mode = static_cast<int>(compute_settings.debug_mode);
+        const char* compute_modes[] = {"Gradient", "Difference"};
+        if (ImGui::Combo("Image mode", &debug_mode, compute_modes, 2)) {
+            compute_settings.debug_mode =
+                static_cast<std::uint32_t>(std::max(debug_mode, 0));
+        }
+        const char* queue_mode = compute_queue_stats.dedicated_compute_available
+                                     ? "dedicated compute available"
+                                     : "graphics/compute shared";
+        ImGui::Text("Queue %s", queue_mode);
+        ImGui::Text("Queue families graphics %u, compute %u",
+                    compute_queue_stats.graphics_family,
+                    compute_queue_stats.compute_family);
+        ImGui::Checkbox("Async compute", &async_compute_settings.requested);
+        const char* async_mode = async_compute_decision.enabled
+                                     ? "enabled"
+                                     : "single-queue fallback";
+        const char* sync_plan =
+            async_compute_decision.sync_plan ==
+                    compute::AsyncComputeSyncPlan::timeline_semaphore_handoff
+                ? "timeline semaphore"
+                : "queue ordering";
+        ImGui::Text("Async %s, sync %s", async_mode, sync_plan);
+        ImGui::Text("Image %ux%u format %d",
+                    compute_stats.extent.width,
+                    compute_stats.extent.height,
+                    static_cast<int>(compute_stats.format));
+        ImGui::Text("Local %ux%ux%u, groups %ux%ux%u",
+                    compute_stats.local_size.x,
+                    compute_stats.local_size.y,
+                    compute_stats.local_size.z,
+                    compute_stats.groups.x,
+                    compute_stats.groups.y,
+                    compute_stats.groups.z);
+        ImGui::Text("Storage format %s",
+                    compute_stats.storage_format_supported ? "supported"
+                                                           : "unsupported");
+        ImGui::Checkbox("Compute debug image", &show_compute_debug_);
+        if (show_compute_debug_ &&
+            compute_debug_descriptor_ != VK_NULL_HANDLE) {
+            const auto texture_id = static_cast<ImTextureID>(
+                reinterpret_cast<std::uintptr_t>(compute_debug_descriptor_));
+            ImGui::Image(texture_id, ImVec2{192.0F, 108.0F});
+        }
+
+        ImGui::SeparatorText("Structured buffer");
+        int element_count = static_cast<int>(buffer_settings.element_count);
+        ImGui::SliderInt("Elements", &element_count, 1, 4096);
+        buffer_settings.element_count =
+            static_cast<std::uint32_t>(std::max(element_count, 1));
+        ImGui::SliderFloat("Amplitude", &buffer_settings.amplitude, 0.0F, 8.0F);
+        ImGui::SliderFloat(
+            "Frequency", &buffer_settings.frequency, 0.0F, 16.0F);
+        buffer_settings =
+            compute::clamp_buffer_update_settings(buffer_settings);
+        ImGui::Text("Buffer groups %ux%ux%u",
+                    buffer_stats.groups.x,
+                    buffer_stats.groups.y,
+                    buffer_stats.groups.z);
+        for (const auto& sample : buffer_stats.samples) {
+            ImGui::Text("Sample %u: %.3f %.3f %.1f %.1f",
+                        sample.index,
+                        sample.element.value.x,
+                        sample.element.value.y,
+                        sample.element.value.z,
+                        sample.element.value.w);
+        }
+
+        ImGui::SeparatorText("Simulation controls");
+        ImGui::Checkbox("Paused", &simulation_controls.paused);
+        if (ImGui::Button("Step")) {
+            simulation_controls.step_once = true;
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Reset")) {
+            simulation_controls.reset_requested = true;
+        }
+        int seed = static_cast<int>(simulation_controls.seed);
+        ImGui::InputInt("Seed", &seed);
+        simulation_controls.seed =
+            static_cast<std::uint32_t>(std::max(seed, 1));
+        ImGui::SliderFloat("Fixed dt",
+                           &simulation_controls.fixed_dt,
+                           1.0F / 240.0F,
+                           1.0F / 15.0F);
+        simulation_controls =
+            compute::clamp_simulation_controls(simulation_controls);
+        ImGui::Text("Counters active %u overflow %u invalid %u groups %u",
+                    simulation_counters.active_count,
+                    simulation_counters.overflow_count,
+                    simulation_counters.invalid_value_count,
+                    simulation_counters.dispatch_group_count);
+
+        ImGui::SeparatorText("GPU particles");
+        int particle_count = static_cast<int>(particle_settings.particle_count);
+        ImGui::SliderInt("Particle count", &particle_count, 1, 65536);
+        particle_settings.particle_count =
+            static_cast<std::uint32_t>(std::max(particle_count, 1));
+        ImGui::SliderFloat(
+            "Lifetime", &particle_settings.lifetime_seconds, 0.25F, 16.0F);
+        ImGui::SliderFloat(
+            "Spawn radius", &particle_settings.spawn_radius, 0.0F, 8.0F);
+        ImGui::SliderFloat(
+            "Initial speed", &particle_settings.initial_speed, 0.0F, 8.0F);
+        particle_settings.seed = simulation_controls.seed;
+        particle_settings =
+            compute::clamp_particle_sim_settings(particle_settings);
+        ImGui::Text("Billboards %u, vertices %u",
+                    particle_stats.particle_count,
+                    particle_stats.billboard_vertex_count);
+        ImGui::Text("Particle groups %ux%ux%u",
+                    particle_stats.update_groups.x,
+                    particle_stats.update_groups.y,
+                    particle_stats.update_groups.z);
+
+        ImGui::SeparatorText("Spatial hash");
+        spatial_hash_settings.max_items = particle_settings.particle_count;
+        ImGui::SliderFloat(
+            "Cell size", &spatial_hash_settings.cell_size, 0.05F, 4.0F);
+        int max_items_per_cell =
+            static_cast<int>(spatial_hash_settings.max_items_per_cell);
+        ImGui::SliderInt("Items/cell", &max_items_per_cell, 1, 256);
+        spatial_hash_settings.max_items_per_cell =
+            static_cast<std::uint32_t>(std::max(max_items_per_cell, 1));
+        spatial_hash_settings =
+            compute::clamp_spatial_hash_settings(spatial_hash_settings);
+        ImGui::Text("Grid %ux%ux%u, cells %u",
+                    spatial_hash_stats.grid.dimensions.x,
+                    spatial_hash_stats.grid.dimensions.y,
+                    spatial_hash_stats.grid.dimensions.z,
+                    spatial_hash_stats.grid.cell_count);
+        ImGui::Text("Occupancy %.2f items/cell, %.1f%% capacity",
+                    spatial_hash_stats.average_items_per_cell,
+                    spatial_hash_stats.capacity_use * 100.0F);
+
+        ImGui::SeparatorText("Boids");
+        ImGui::Checkbox("Boid billboards", &boid_render_settings.enabled);
+        int boid_count = static_cast<int>(boid_settings.boid_count);
+        ImGui::SliderInt("Boid count", &boid_count, 1, 32768);
+        boid_settings.boid_count =
+            static_cast<std::uint32_t>(std::max(boid_count, 1));
+        ImGui::SliderFloat(
+            "Neighbor radius", &boid_settings.neighbor_radius, 0.05F, 8.0F);
+        ImGui::SliderFloat("Separation radius",
+                           &boid_settings.separation_radius,
+                           0.01F,
+                           boid_settings.neighbor_radius);
+        ImGui::SliderFloat(
+            "Boid max speed", &boid_settings.max_speed, 0.01F, 16.0F);
+        ImGui::SliderFloat(
+            "Boid size", &boid_render_settings.size_scale, 0.001F, 0.1F);
+        ImGui::SliderFloat(
+            "Boid world scale", &boid_render_settings.world_scale, 0.5F, 32.0F);
+        boid_settings = compute::clamp_boid_settings(boid_settings);
+        boid_render_settings =
+            compute::clamp_boid_render_settings(boid_render_settings);
+        ImGui::Text("Boid vertices %u%s",
+                    boid_render_stats.billboard_vertex_count,
+                    boid_render_stats.render_enabled ? "" : " disabled");
+
+        ImGui::SeparatorText("Cloth");
+        ImGui::Checkbox("Cloth points", &cloth_render_settings.enabled);
+        ImGui::Checkbox("Cloth wire", &cloth_render_settings.wireframe);
+        int cloth_columns = static_cast<int>(cloth_settings.columns);
+        int cloth_rows = static_cast<int>(cloth_settings.rows);
+        ImGui::SliderInt("Cloth columns", &cloth_columns, 2, 128);
+        ImGui::SliderInt("Cloth rows", &cloth_rows, 2, 128);
+        cloth_settings.columns =
+            static_cast<std::uint32_t>(std::max(cloth_columns, 2));
+        cloth_settings.rows =
+            static_cast<std::uint32_t>(std::max(cloth_rows, 2));
+        ImGui::SliderFloat(
+            "Cloth spacing", &cloth_settings.spacing, 0.01F, 0.5F);
+        ImGui::SliderFloat(
+            "Cloth damping", &cloth_solve_settings.damping, 0.8F, 1.0F);
+        int cloth_iterations =
+            static_cast<int>(cloth_solve_settings.iterations);
+        ImGui::SliderInt("Cloth iterations", &cloth_iterations, 1, 16);
+        cloth_solve_settings.iterations =
+            static_cast<std::uint32_t>(std::max(cloth_iterations, 1));
+        ImGui::SliderFloat(
+            "Cloth scale", &cloth_render_settings.world_scale, 0.5F, 16.0F);
+        cloth_settings = compute::clamp_cloth_settings(cloth_settings);
+        cloth_solve_settings =
+            compute::clamp_cloth_solve_settings(cloth_solve_settings);
+        cloth_render_settings =
+            compute::clamp_cloth_render_settings(cloth_render_settings);
+        ImGui::Text("Cloth points %u, line indices %u%s",
+                    cloth_render_stats.point_vertex_count,
+                    cloth_render_stats.structural_line_index_count,
+                    cloth_render_stats.render_enabled ? "" : " disabled");
+
+        ImGui::SeparatorText("Terrain");
+        ImGui::Checkbox("Terrain grid", &terrain_render_settings.enabled);
+        ImGui::Checkbox("Terrain wire", &terrain_render_settings.wireframe);
+        int terrain_size = static_cast<int>(terrain_settings.width);
+        ImGui::SliderInt("Terrain size", &terrain_size, 16, 2048);
+        terrain_settings.width =
+            static_cast<std::uint32_t>(std::max(terrain_size, 16));
+        terrain_settings.height = terrain_settings.width;
+        ImGui::SliderFloat(
+            "Terrain height", &terrain_settings.height_scale, 0.0F, 16.0F);
+        ImGui::SliderFloat(
+            "Terrain noise", &terrain_settings.noise_scale, 0.1F, 16.0F);
+        int terrain_grid =
+            static_cast<int>(terrain_render_settings.grid_resolution);
+        ImGui::SliderInt("Terrain grid res", &terrain_grid, 2, 256);
+        terrain_render_settings.grid_resolution =
+            static_cast<std::uint32_t>(std::max(terrain_grid, 2));
+        terrain_settings = compute::clamp_terrain_settings(terrain_settings);
+        terrain_render_settings =
+            compute::clamp_terrain_render_settings(terrain_render_settings);
+        ImGui::Text("Terrain vertices %u, quads %u%s",
+                    terrain_render_stats.vertex_count,
+                    terrain_render_stats.quad_count,
+                    terrain_render_stats.render_enabled ? "" : " disabled");
+
+        ImGui::SeparatorText("Field");
+        int field_size = static_cast<int>(field_settings.width);
+        ImGui::SliderInt("Field size", &field_size, 8, 2048);
+        field_settings.width =
+            static_cast<std::uint32_t>(std::max(field_size, 8));
+        field_settings.height = field_settings.width;
+        ImGui::SliderFloat(
+            "Field damping", &field_settings.damping, 0.0F, 1.0F);
+        ImGui::SliderFloat("Field dt",
+                           &field_simulation_settings.time_step,
+                           1.0F / 240.0F,
+                           1.0F / 15.0F);
+        ImGui::SliderFloat(
+            "Field wave", &field_simulation_settings.wave_speed, 0.0F, 4.0F);
+        ImGui::SliderFloat("Field diffusion",
+                           &field_simulation_settings.diffusion,
+                           0.0F,
+                           1.0F);
+        ImGui::Checkbox("Field paused", &simulation_controls.paused);
+        if (ImGui::Button("Field step")) {
+            simulation_controls.step_once = true;
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Field reset")) {
+            simulation_controls.reset_requested = true;
+        }
+        ImGui::Checkbox("Field brush", &field_brush_settings.enabled);
+        ImGui::SliderFloat2(
+            "Brush center", &field_brush_settings.center_uv.x, 0.0F, 1.0F);
+        ImGui::SliderFloat(
+            "Brush radius", &field_brush_settings.radius, 0.001F, 0.5F);
+        ImGui::SliderFloat(
+            "Brush strength", &field_brush_settings.strength, -8.0F, 8.0F);
+        field_settings = compute::clamp_field_settings(field_settings);
+        field_simulation_settings =
+            compute::clamp_field_simulation_settings(field_simulation_settings);
+        field_brush_settings =
+            compute::clamp_field_brush_settings(field_brush_settings);
+        ImGui::Text("Field cells %u, groups %ux%u, brush cells %u%s",
+                    field_display_stats.cell_count,
+                    field_display_stats.groups.x,
+                    field_display_stats.groups.y,
+                    field_brush_stats.affected_cell_count,
+                    field_brush_stats.enabled ? "" : " disabled");
     }
 
     if (ImGui::CollapsingHeader("Shadows", ImGuiTreeNodeFlags_DefaultOpen)) {

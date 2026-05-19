@@ -1,5 +1,15 @@
 #pragma once
 
+#include "compute/Boids.hpp"
+#include "compute/BufferUpdate.hpp"
+#include "compute/Cloth.hpp"
+#include "compute/ComputeImage.hpp"
+#include "compute/Field.hpp"
+#include "compute/ParticleSim.hpp"
+#include "compute/QueuePolicy.hpp"
+#include "compute/SimulationControls.hpp"
+#include "compute/SpatialHash.hpp"
+#include "compute/Terrain.hpp"
 #include "render/Camera.hpp"
 #include "render/Lighting.hpp"
 #include "render/Materials.hpp"
@@ -55,16 +65,48 @@ class ImGuiLayer {
     void set_bloom_debug_image(VkSampler sampler,
                                VkImageView image_view,
                                VkImageLayout image_layout);
-    void build_debug_panel(const RendererStats& stats,
-                           std::span<DirectionalLight> directional_lights,
-                           std::span<PointLight> point_lights,
-                           MaterialGpuData& material_data,
-                           ToneMapSettings& tone_map_settings,
-                           BloomSettings& bloom_settings,
-                           EnvironmentSettings& environment_settings,
-                           ShadowSettings& shadow_settings,
-                           AdvancedRasterSettings& advanced_raster_settings,
-                           const assets::AssetDebugSnapshot& asset_snapshot);
+    void set_compute_debug_image(VkSampler sampler,
+                                 VkImageView image_view,
+                                 VkImageLayout image_layout);
+    void build_debug_panel(
+        const RendererStats& stats,
+        std::span<DirectionalLight> directional_lights,
+        std::span<PointLight> point_lights,
+        MaterialGpuData& material_data,
+        ToneMapSettings& tone_map_settings,
+        BloomSettings& bloom_settings,
+        compute::ComputeImageSettings& compute_settings,
+        const compute::ComputeImageStats& compute_stats,
+        const compute::ComputeQueueStats& compute_queue_stats,
+        compute::AsyncComputeSettings& async_compute_settings,
+        const compute::AsyncComputeDecision& async_compute_decision,
+        compute::BufferUpdateSettings& buffer_settings,
+        const compute::BufferUpdateStats& buffer_stats,
+        compute::SimulationControls& simulation_controls,
+        const compute::SimulationDebugCounters& simulation_counters,
+        compute::ParticleSimSettings& particle_settings,
+        const compute::ParticleRenderStats& particle_stats,
+        compute::SpatialHashSettings& spatial_hash_settings,
+        const compute::SpatialHashDebugStats& spatial_hash_stats,
+        compute::BoidSettings& boid_settings,
+        compute::BoidRenderSettings& boid_render_settings,
+        const compute::BoidRenderStats& boid_render_stats,
+        compute::ClothSettings& cloth_settings,
+        compute::ClothSolveSettings& cloth_solve_settings,
+        compute::ClothRenderSettings& cloth_render_settings,
+        const compute::ClothRenderStats& cloth_render_stats,
+        compute::TerrainSettings& terrain_settings,
+        compute::TerrainRenderSettings& terrain_render_settings,
+        const compute::TerrainRenderStats& terrain_render_stats,
+        compute::FieldSettings& field_settings,
+        compute::FieldSimulationSettings& field_simulation_settings,
+        compute::FieldBrushSettings& field_brush_settings,
+        const compute::FieldDisplayStats& field_display_stats,
+        const compute::FieldBrushStats& field_brush_stats,
+        EnvironmentSettings& environment_settings,
+        ShadowSettings& shadow_settings,
+        AdvancedRasterSettings& advanced_raster_settings,
+        const assets::AssetDebugSnapshot& asset_snapshot);
     void
     build_light_gizmos(const CameraGpuData& camera_data,
                        VkExtent2D extent,
@@ -103,6 +145,7 @@ class ImGuiLayer {
     VkDescriptorPool descriptor_pool_{VK_NULL_HANDLE};
     VkDescriptorSet shadow_debug_descriptor_{VK_NULL_HANDLE};
     VkDescriptorSet bloom_debug_descriptor_{VK_NULL_HANDLE};
+    VkDescriptorSet compute_debug_descriptor_{VK_NULL_HANDLE};
     std::vector<VkFramebuffer> framebuffers_{};
     VkExtent2D extent_{};
     VkFormat color_format_{VK_FORMAT_UNDEFINED};
@@ -110,6 +153,7 @@ class ImGuiLayer {
     bool show_stats_{true};
     bool show_shadow_debug_{false};
     bool show_bloom_debug_{false};
+    bool show_compute_debug_{true};
     bool use_debug_clear_color_{false};
     std::array<float, 4> debug_clear_color_{0.03F, 0.08F, 0.12F, 1.0F};
 };

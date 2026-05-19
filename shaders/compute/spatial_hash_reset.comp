@@ -1,0 +1,34 @@
+#version 450
+
+layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
+
+struct CellHeader {
+    uint offset;
+    uint count;
+    uint overflow;
+    uint pad0;
+};
+
+layout(std430, set = 0, binding = 0) buffer SpatialHashCells {
+    CellHeader cells[];
+} cellBuffer;
+
+layout(push_constant) uniform SpatialHashResetPushConstants {
+    uint cellCount;
+    uint pad0;
+    uint pad1;
+    uint pad2;
+} params;
+
+void main()
+{
+    const uint index = gl_GlobalInvocationID.x;
+    if (index >= params.cellCount) {
+        return;
+    }
+
+    cellBuffer.cells[index].offset = 0U;
+    cellBuffer.cells[index].count = 0U;
+    cellBuffer.cells[index].overflow = 0U;
+    cellBuffer.cells[index].pad0 = 0U;
+}

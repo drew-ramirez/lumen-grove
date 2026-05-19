@@ -1,0 +1,46 @@
+#version 450
+
+layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
+
+struct ClothParticle {
+    vec4 positionMass;
+    vec4 previousPositionPin;
+};
+
+layout(std430, set = 0, binding = 0) buffer ClothParticles {
+    ClothParticle particles[];
+} clothParticles;
+
+layout(push_constant) uniform ClothIntegratePushConstants {
+    uint particleCount;
+    float dt;
+    float damping;
+    float gravityX;
+    float gravityY;
+    float gravityZ;
+    uint reset;
+    uint pad0;
+} params;
+
+void main()
+{
+    const uint index = gl_GlobalInvocationID.x;
+    if (index >= params.particleCount) {
+        return;
+    }
+
+    ClothParticle particle = clothParticles.particles[index];
+    if (particle.previousPositionPin.w > 0.5) {
+        clothParticles.particles[index] = particle;
+        return;
+    }
+
+    const vec3 position = particle.positionMass.xyz;
+    const vec3 previous = particle.previousPositionPin.xyz;
+    const vec3 velocity = (position - previous) * max(params.damping, 0.0);
+    const vec3 gravity = vec3(params.gravityX, params.gravityY, params.gravityZ);
+    const vec3 next = position + velocity + gravity * params.dt * params.dt;
+    particle.previousPositionPin.xyz = position;
+    particle.positionMass.xyz = next;
+    clothParticles.particles[index] = particle;
+}

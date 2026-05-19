@@ -97,5 +97,22 @@ void require_shader_sources(const ShaderInterfaceSpec& spec,
 [[nodiscard]] ShaderInterfaceSpec make_bloom_extract_shader_spec();
 [[nodiscard]] ShaderInterfaceSpec make_bloom_blur_shader_spec();
 [[nodiscard]] ShaderInterfaceSpec make_triangle_shader_spec();
+[[nodiscard]] ShaderInterfaceSpec make_compute_image_shader_spec();
+[[nodiscard]] ShaderInterfaceSpec make_buffer_update_shader_spec();
+[[nodiscard]] ShaderInterfaceSpec make_particle_update_shader_spec();
+[[nodiscard]] ShaderInterfaceSpec make_particle_billboard_shader_spec();
+[[nodiscard]] ShaderInterfaceSpec make_spatial_hash_reset_shader_spec();
+[[nodiscard]] ShaderInterfaceSpec make_spatial_hash_build_shader_spec();
+[[nodiscard]] ShaderInterfaceSpec make_particle_collision_shader_spec();
+[[nodiscard]] ShaderInterfaceSpec make_boids_update_shader_spec();
+[[nodiscard]] ShaderInterfaceSpec make_boid_billboard_shader_spec();
+[[nodiscard]] ShaderInterfaceSpec make_cloth_integrate_shader_spec();
+[[nodiscard]] ShaderInterfaceSpec make_cloth_constraints_shader_spec();
+[[nodiscard]] ShaderInterfaceSpec make_cloth_points_shader_spec();
+[[nodiscard]] ShaderInterfaceSpec make_sdf_preview_shader_spec();
+[[nodiscard]] ShaderInterfaceSpec make_terrain_heightmap_shader_spec();
+[[nodiscard]] ShaderInterfaceSpec make_terrain_grid_shader_spec();
+[[nodiscard]] ShaderInterfaceSpec make_field_update_shader_spec();
+[[nodiscard]] ShaderInterfaceSpec make_field_brush_shader_spec();
 
 } // namespace lg::vk

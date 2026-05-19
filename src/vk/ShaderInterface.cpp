@@ -111,8 +111,15 @@ resolve_layout_value(std::string token, const MacroTable& macros)
 }
 
 [[nodiscard]] VkDescriptorType
-descriptor_type_for_uniform(std::string_view declaration)
+descriptor_type_for_declaration(std::string_view qualifier,
+                                std::string_view declaration)
 {
+    if (qualifier == "buffer") {
+        return VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+    }
+    if (declaration.find("image") != std::string_view::npos) {
+        return VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+    }
     if (declaration.find("sampler") != std::string_view::npos) {
         return VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
     }
@@ -144,6 +151,20 @@ descriptor_type_for_uniform(std::string_view declaration)
                                          std::uint32_t binding)
 {
     return std::to_string(set) + ":" + std::to_string(binding);
+}
+
+[[nodiscard]] std::optional<std::uint32_t> layout_assignment(
+    std::string_view layout, std::string_view name, const MacroTable& macros)
+{
+    const std::regex assignment_pattern{
+        std::string{name} + R"(\s*=\s*([A-Za-z0-9_]+))",
+    };
+    const std::string text{layout};
+    std::smatch match{};
+    if (!std::regex_search(text, match, assignment_pattern)) {
+        return std::nullopt;
+    }
+    return resolve_layout_value(match[1].str(), macros);
 }
 
 [[nodiscard]] const ScannedDescriptorBinding*
@@ -267,13 +288,15 @@ ShaderSourceScan scan_shader_source_text(std::string_view source,
     };
 
     const std::regex descriptor_pattern{
-        R"(layout\s*\(\s*set\s*=\s*([A-Za-z0-9_]+)\s*,\s*binding\s*=\s*([A-Za-z0-9_]+)\s*\)\s*uniform\s+([^;]+?)(?:;|\{))",
+        R"(layout\s*\(([^)]*)\)\s*(?:(?:readonly|writeonly|coherent|restrict|volatile)\s+)*(uniform|buffer)\s+([^;{]+?)(?:;|\{))",
     };
     for (std::sregex_iterator it{text.begin(), text.end(), descriptor_pattern};
          it != std::sregex_iterator{};
          ++it) {
-        const auto set = resolve_layout_value((*it)[1].str(), macros);
-        const auto binding = resolve_layout_value((*it)[2].str(), macros);
+        const auto layout = (*it)[1].str();
+        const auto qualifier = (*it)[2].str();
+        const auto set = layout_assignment(layout, "set", macros);
+        const auto binding = layout_assignment(layout, "binding", macros);
         if (!set || !binding) {
             continue;
         }
@@ -281,7 +304,8 @@ ShaderSourceScan scan_shader_source_text(std::string_view source,
         scan.descriptors.push_back(ScannedDescriptorBinding{
             .set = *set,
             .binding = *binding,
-            .descriptor_type = descriptor_type_for_uniform(declaration),
+            .descriptor_type =
+                descriptor_type_for_declaration(qualifier, declaration),
             .stages = stage,
             .name = uniform_name(declaration),
         });
@@ -393,9 +417,12 @@ validate_shader_sources(const ShaderInterfaceSpec& spec,
     scans.reserve(sources.size());
     for (const auto& source : sources) {
         const auto extension = source.extension().string();
-        const VkShaderStageFlags stage = extension == ".vert"
-                                             ? VK_SHADER_STAGE_VERTEX_BIT
-                                             : VK_SHADER_STAGE_FRAGMENT_BIT;
+        VkShaderStageFlags stage = VK_SHADER_STAGE_FRAGMENT_BIT;
+        if (extension == ".vert") {
+            stage = VK_SHADER_STAGE_VERTEX_BIT;
+        } else if (extension == ".comp") {
+            stage = VK_SHADER_STAGE_COMPUTE_BIT;
+        }
         scans.push_back(scan_shader_source(source, stage, include_root));
     }
     return validate_shader_interface(spec, scans);
@@ -612,6 +639,316 @@ ShaderInterfaceSpec make_bloom_blur_shader_spec()
 ShaderInterfaceSpec make_triangle_shader_spec()
 {
     return ShaderInterfaceSpec{.name = "triangle"};
+}
+
+ShaderInterfaceSpec make_compute_image_shader_spec()
+{
+    return ShaderInterfaceSpec{
+        .name = "compute image",
+        .descriptors = {{0,
+                         0,
+                         VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
+                         VK_SHADER_STAGE_COMPUTE_BIT,
+                         "outImage"}},
+        .push_constants = {{VK_SHADER_STAGE_COMPUTE_BIT,
+                            16,
+                            "ComputeImagePushConstants"}},
+    };
+}
+
+ShaderInterfaceSpec make_buffer_update_shader_spec()
+{
+    return ShaderInterfaceSpec{
+        .name = "buffer update",
+        .descriptors = {{0,
+                         0,
+                         VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                         VK_SHADER_STAGE_COMPUTE_BIT,
+                         "BufferUpdateData"}},
+        .push_constants = {{VK_SHADER_STAGE_COMPUTE_BIT,
+                            16,
+                            "BufferUpdatePushConstants"}},
+    };
+}
+
+ShaderInterfaceSpec make_particle_update_shader_spec()
+{
+    return ShaderInterfaceSpec{
+        .name = "particle update",
+        .descriptors = {{0,
+                         0,
+                         VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                         VK_SHADER_STAGE_COMPUTE_BIT,
+                         "ParticleBuffer"}},
+        .push_constants = {{VK_SHADER_STAGE_COMPUTE_BIT,
+                            32,
+                            "ParticleUpdatePushConstants"}},
+    };
+}
+
+ShaderInterfaceSpec make_particle_billboard_shader_spec()
+{
+    return ShaderInterfaceSpec{
+        .name = "particle billboard",
+        .descriptors = {{0,
+                         0,
+                         VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                         VK_SHADER_STAGE_VERTEX_BIT,
+                         "ParticleBuffer"}},
+        .push_constants = {{VK_SHADER_STAGE_VERTEX_BIT,
+                            16,
+                            "ParticleRenderPushConstants"}},
+    };
+}
+
+ShaderInterfaceSpec make_spatial_hash_reset_shader_spec()
+{
+    return ShaderInterfaceSpec{
+        .name = "spatial hash reset",
+        .descriptors = {{0,
+                         0,
+                         VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                         VK_SHADER_STAGE_COMPUTE_BIT,
+                         "SpatialHashCells"}},
+        .push_constants = {{VK_SHADER_STAGE_COMPUTE_BIT,
+                            16,
+                            "SpatialHashResetPushConstants"}},
+    };
+}
+
+ShaderInterfaceSpec make_spatial_hash_build_shader_spec()
+{
+    return ShaderInterfaceSpec{
+        .name = "spatial hash build",
+        .descriptors = {{0,
+                         0,
+                         VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                         VK_SHADER_STAGE_COMPUTE_BIT,
+                         "ParticleBuffer"},
+                        {0,
+                         1,
+                         VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                         VK_SHADER_STAGE_COMPUTE_BIT,
+                         "SpatialHashCells"},
+                        {0,
+                         2,
+                         VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                         VK_SHADER_STAGE_COMPUTE_BIT,
+                         "SpatialHashCellIndices"}},
+        .push_constants = {{VK_SHADER_STAGE_COMPUTE_BIT,
+                            48,
+                            "SpatialHashBuildPushConstants"}},
+    };
+}
+
+ShaderInterfaceSpec make_particle_collision_shader_spec()
+{
+    return ShaderInterfaceSpec{
+        .name = "particle collision",
+        .descriptors = {{0,
+                         0,
+                         VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                         VK_SHADER_STAGE_COMPUTE_BIT,
+                         "ParticleBuffer"},
+                        {0,
+                         1,
+                         VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                         VK_SHADER_STAGE_COMPUTE_BIT,
+                         "SpatialHashCells"},
+                        {0,
+                         2,
+                         VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                         VK_SHADER_STAGE_COMPUTE_BIT,
+                         "SpatialHashCellIndices"}},
+        .push_constants = {{VK_SHADER_STAGE_COMPUTE_BIT,
+                            64,
+                            "ParticleCollisionPushConstants"}},
+    };
+}
+
+ShaderInterfaceSpec make_boids_update_shader_spec()
+{
+    return ShaderInterfaceSpec{
+        .name = "boids update",
+        .descriptors = {{0,
+                         0,
+                         VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                         VK_SHADER_STAGE_COMPUTE_BIT,
+                         "BoidBuffer"},
+                        {0,
+                         1,
+                         VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                         VK_SHADER_STAGE_COMPUTE_BIT,
+                         "SpatialHashCells"},
+                        {0,
+                         2,
+                         VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                         VK_SHADER_STAGE_COMPUTE_BIT,
+                         "SpatialHashCellIndices"}},
+        .push_constants = {{VK_SHADER_STAGE_COMPUTE_BIT,
+                            96,
+                            "BoidUpdatePushConstants"}},
+    };
+}
+
+ShaderInterfaceSpec make_boid_billboard_shader_spec()
+{
+    return ShaderInterfaceSpec{
+        .name = "boid billboard",
+        .descriptors = {{0,
+                         0,
+                         VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                         VK_SHADER_STAGE_VERTEX_BIT,
+                         "BoidBuffer"}},
+        .push_constants = {{VK_SHADER_STAGE_VERTEX_BIT,
+                            16,
+                            "BoidRenderPushConstants"}},
+    };
+}
+
+ShaderInterfaceSpec make_cloth_integrate_shader_spec()
+{
+    return ShaderInterfaceSpec{
+        .name = "cloth integrate",
+        .descriptors = {{0,
+                         0,
+                         VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                         VK_SHADER_STAGE_COMPUTE_BIT,
+                         "ClothParticles"}},
+        .push_constants = {{VK_SHADER_STAGE_COMPUTE_BIT,
+                            32,
+                            "ClothIntegratePushConstants"}},
+    };
+}
+
+ShaderInterfaceSpec make_cloth_constraints_shader_spec()
+{
+    return ShaderInterfaceSpec{
+        .name = "cloth constraints",
+        .descriptors = {{0,
+                         0,
+                         VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                         VK_SHADER_STAGE_COMPUTE_BIT,
+                         "ClothParticles"},
+                        {0,
+                         1,
+                         VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                         VK_SHADER_STAGE_COMPUTE_BIT,
+                         "ClothConstraints"}},
+        .push_constants = {{VK_SHADER_STAGE_COMPUTE_BIT,
+                            16,
+                            "ClothConstraintPushConstants"}},
+    };
+}
+
+ShaderInterfaceSpec make_cloth_points_shader_spec()
+{
+    return ShaderInterfaceSpec{
+        .name = "cloth points",
+        .descriptors = {{0,
+                         0,
+                         VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                         VK_SHADER_STAGE_VERTEX_BIT,
+                         "ClothParticles"}},
+        .push_constants = {{VK_SHADER_STAGE_VERTEX_BIT,
+                            16,
+                            "ClothRenderPushConstants"}},
+    };
+}
+
+ShaderInterfaceSpec make_sdf_preview_shader_spec()
+{
+    return ShaderInterfaceSpec{
+        .name = "sdf preview",
+        .descriptors = {{0,
+                         0,
+                         VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
+                         VK_SHADER_STAGE_COMPUTE_BIT,
+                         "outImage"}},
+        .push_constants = {{VK_SHADER_STAGE_COMPUTE_BIT,
+                            32,
+                            "SdfPreviewPushConstants"}},
+    };
+}
+
+ShaderInterfaceSpec make_terrain_heightmap_shader_spec()
+{
+    return ShaderInterfaceSpec{
+        .name = "terrain heightmap",
+        .descriptors = {{0,
+                         0,
+                         VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
+                         VK_SHADER_STAGE_COMPUTE_BIT,
+                         "heightImage"},
+                        {0,
+                         1,
+                         VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
+                         VK_SHADER_STAGE_COMPUTE_BIT,
+                         "normalImage"}},
+        .push_constants = {{VK_SHADER_STAGE_COMPUTE_BIT,
+                            32,
+                            "TerrainHeightmapPushConstants"}},
+    };
+}
+
+ShaderInterfaceSpec make_terrain_grid_shader_spec()
+{
+    return ShaderInterfaceSpec{
+        .name = "terrain grid",
+        .descriptors = {{0,
+                         0,
+                         VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+                         VK_SHADER_STAGE_VERTEX_BIT,
+                         "heightMap"},
+                        {0,
+                         1,
+                         VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+                         VK_SHADER_STAGE_FRAGMENT_BIT,
+                         "normalMap"}},
+        .push_constants = {{VK_SHADER_STAGE_VERTEX_BIT,
+                            32,
+                            "TerrainRenderPushConstants"}},
+    };
+}
+
+ShaderInterfaceSpec make_field_update_shader_spec()
+{
+    return ShaderInterfaceSpec{
+        .name = "field update",
+        .descriptors = {{0,
+                         0,
+                         VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                         VK_SHADER_STAGE_COMPUTE_BIT,
+                         "FieldRead"},
+                        {0,
+                         1,
+                         VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                         VK_SHADER_STAGE_COMPUTE_BIT,
+                         "FieldWrite"},
+                        {0,
+                         2,
+                         VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
+                         VK_SHADER_STAGE_COMPUTE_BIT,
+                         "outImage"}},
+        .push_constants = {{VK_SHADER_STAGE_COMPUTE_BIT,
+                            32,
+                            "FieldUpdatePushConstants"}},
+    };
+}
+
+ShaderInterfaceSpec make_field_brush_shader_spec()
+{
+    return ShaderInterfaceSpec{
+        .name = "field brush",
+        .descriptors = {{0,
+                         0,
+                         VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                         VK_SHADER_STAGE_COMPUTE_BIT,
+                         "FieldWrite"}},
+        .push_constants = {{VK_SHADER_STAGE_COMPUTE_BIT,
+                            32,
+                            "FieldBrushPushConstants"}},
+    };
 }
 
 } // namespace lg::vk

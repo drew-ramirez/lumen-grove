@@ -1,0 +1,75 @@
+#version 450
+
+layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
+
+struct Particle {
+    vec4 positionLifetime;
+    vec4 velocitySize;
+    vec4 color;
+};
+
+struct CellHeader {
+    uint offset;
+    uint count;
+    uint overflow;
+    uint pad0;
+};
+
+layout(std430, set = 0, binding = 0) readonly buffer ParticleBuffer {
+    Particle particles[];
+} particleBuffer;
+
+layout(std430, set = 0, binding = 1) buffer SpatialHashCells {
+    CellHeader cells[];
+} cellBuffer;
+
+layout(std430, set = 0, binding = 2) buffer SpatialHashCellIndices {
+    uint particleIndices[];
+} indexBuffer;
+
+layout(push_constant) uniform SpatialHashBuildPushConstants {
+    uint particleCount;
+    uint cellCount;
+    uint maxItemsPerCell;
+    float cellSize;
+    float minX;
+    float minY;
+    float minZ;
+    uint dimX;
+    uint dimY;
+    uint dimZ;
+    uint pad0;
+    uint pad1;
+} params;
+
+uint flatten_cell(uvec3 cell)
+{
+    return cell.x + cell.y * params.dimX + cell.z * params.dimX * params.dimY;
+}
+
+void main()
+{
+    const uint particleIndex = gl_GlobalInvocationID.x;
+    if (particleIndex >= params.particleCount) {
+        return;
+    }
+
+    const vec3 local = max(
+        particleBuffer.particles[particleIndex].positionLifetime.xyz -
+            vec3(params.minX, params.minY, params.minZ),
+        vec3(0.0));
+    const uvec3 cell = min(uvec3(local / max(params.cellSize, 0.0001)),
+                           uvec3(params.dimX - 1U,
+                                 params.dimY - 1U,
+                                 params.dimZ - 1U));
+    const uint cellIndex = min(flatten_cell(cell), params.cellCount - 1U);
+    const uint slot = atomicAdd(cellBuffer.cells[cellIndex].count, 1U);
+    if (slot >= params.maxItemsPerCell) {
+        atomicExchange(cellBuffer.cells[cellIndex].overflow, 1U);
+        return;
+    }
+
+    const uint writeIndex =
+        cellIndex * params.maxItemsPerCell + min(slot, params.maxItemsPerCell - 1U);
+    indexBuffer.particleIndices[writeIndex] = particleIndex;
+}

@@ -1,0 +1,51 @@
+#version 450
+
+layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
+
+// std430 GpuParticle:
+// vec4 position_lifetime, vec4 velocity_size, vec4 color, 48-byte stride.
+struct Particle {
+    vec4 positionLifetime;
+    vec4 velocitySize;
+    vec4 color;
+};
+
+layout(std430, set = 0, binding = 0) buffer ParticleBuffer {
+    Particle particles[];
+} particleBuffer;
+
+layout(push_constant) uniform ParticleUpdatePushConstants {
+    uint particleCount;
+    float dt;
+    float gravityX;
+    float gravityY;
+    float gravityZ;
+    float maxLifetime;
+    uint seed;
+    uint _pad0;
+} params;
+
+void main()
+{
+    const uint index = gl_GlobalInvocationID.x;
+    if (index >= params.particleCount) {
+        return;
+    }
+
+    Particle particle = particleBuffer.particles[index];
+    const vec3 gravity =
+        vec3(params.gravityX, params.gravityY, params.gravityZ);
+    particle.velocitySize.xyz += gravity * params.dt;
+    particle.positionLifetime.xyz += particle.velocitySize.xyz * params.dt;
+    particle.positionLifetime.w =
+        max(0.0, particle.positionLifetime.w - params.dt);
+
+    if (any(isnan(particle.positionLifetime)) ||
+        any(isnan(particle.velocitySize))) {
+        particle.positionLifetime = vec4(0.0, 0.0, 0.0, params.maxLifetime);
+        particle.velocitySize = vec4(0.0, 1.0, 0.0, particle.velocitySize.w);
+        particle.color = vec4(1.0, 0.25, 0.1, 1.0);
+    }
+
+    particleBuffer.particles[index] = particle;
+}

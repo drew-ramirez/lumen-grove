@@ -1,0 +1,28 @@
+#version 450
+
+layout(local_size_x = 16, local_size_y = 16, local_size_z = 1) in;
+
+layout(set = 0, binding = 0, rgba16f) uniform image2D outImage;
+
+layout(push_constant) uniform ComputeImagePushConstants {
+    uvec2 extent;
+    float timeSeconds;
+    uint mode;
+} params;
+
+void main()
+{
+    const uvec2 pixel = gl_GlobalInvocationID.xy;
+    if (pixel.x >= params.extent.x || pixel.y >= params.extent.y) {
+        return;
+    }
+
+    const vec2 uv = (vec2(pixel) + vec2(0.5)) / vec2(params.extent);
+    const float wave = 0.5 + 0.5 * sin(params.timeSeconds + uv.x * 12.0);
+    const vec3 gradient = vec3(uv.x, uv.y, wave);
+    const vec3 rings =
+        vec3(0.25 + 0.75 * smoothstep(0.46, 0.47, length(uv - 0.5)));
+    const vec3 color = params.mode == 0 ? gradient : abs(gradient - rings);
+
+    imageStore(outImage, ivec2(pixel), vec4(color, 1.0));
+}

@@ -34,10 +34,25 @@ set(LUMEN_GROVE_CORE_SOURCES
     src/assets/GltfLoader.cpp
     src/assets/ImageLoader.cpp
     src/assets/ObjLoader.cpp
+    src/compute/Boids.cpp
+    src/compute/Cloth.cpp
+    src/compute/Dispatch.cpp
+    src/compute/Field.cpp
+    src/compute/ComputePipeline.cpp
+    src/compute/ComputeImage.cpp
+    src/compute/BufferUpdate.cpp
+    src/compute/ParticleSim.cpp
+    src/compute/QueuePolicy.cpp
+    src/compute/Sdf.cpp
+    src/compute/SpatialHash.cpp
+    src/compute/StorageBuffer.cpp
+    src/compute/Terrain.cpp
+    src/compute/SimulationControls.cpp
     src/compute/GpuCulling.cpp
     src/core/Logger.cpp
     src/passes/CascadedShadowPass.cpp
     src/passes/BloomPass.cpp
+    src/passes/ComputeImagePass.cpp
     src/passes/ClearPass.cpp
     src/passes/ClusteredLightingPass.cpp
     src/passes/DeferredLightingPass.cpp
@@ -106,11 +121,26 @@ set(LUMEN_GROVE_CORE_HEADERS
     src/assets/GltfLoader.hpp
     src/assets/ImageLoader.hpp
     src/assets/ObjLoader.hpp
+    src/compute/Boids.hpp
+    src/compute/Cloth.hpp
+    src/compute/Dispatch.hpp
+    src/compute/Field.hpp
+    src/compute/ComputePipeline.hpp
+    src/compute/ComputeImage.hpp
+    src/compute/BufferUpdate.hpp
+    src/compute/ParticleSim.hpp
+    src/compute/QueuePolicy.hpp
+    src/compute/Sdf.hpp
+    src/compute/SpatialHash.hpp
+    src/compute/StorageBuffer.hpp
+    src/compute/Terrain.hpp
+    src/compute/SimulationControls.hpp
     src/compute/GpuCulling.hpp
     src/core/Logger.hpp
     src/core/Math.hpp
     src/passes/CascadedShadowPass.hpp
     src/passes/BloomPass.hpp
+    src/passes/ComputeImagePass.hpp
     src/passes/ClearPass.hpp
     src/passes/ClusteredLightingPass.hpp
     src/passes/DeferredLightingPass.hpp
@@ -232,9 +262,22 @@ if(MSVC)
 endif()
 
 set(LUMEN_GROVE_SHADERS
+    ${CMAKE_SOURCE_DIR}/shaders/compute/boids_update.comp
+    ${CMAKE_SOURCE_DIR}/shaders/compute/buffer_update.comp
+    ${CMAKE_SOURCE_DIR}/shaders/compute/cloth_constraints.comp
+    ${CMAKE_SOURCE_DIR}/shaders/compute/cloth_integrate.comp
     ${CMAKE_SOURCE_DIR}/shaders/compute/cluster_build.comp
     ${CMAKE_SOURCE_DIR}/shaders/compute/cluster_light_cull.comp
+    ${CMAKE_SOURCE_DIR}/shaders/compute/field_brush.comp
+    ${CMAKE_SOURCE_DIR}/shaders/compute/field_update.comp
+    ${CMAKE_SOURCE_DIR}/shaders/compute/first_image.comp
     ${CMAKE_SOURCE_DIR}/shaders/compute/light_cull.comp
+    ${CMAKE_SOURCE_DIR}/shaders/compute/particle_collision.comp
+    ${CMAKE_SOURCE_DIR}/shaders/compute/particle_update.comp
+    ${CMAKE_SOURCE_DIR}/shaders/compute/sdf_preview.comp
+    ${CMAKE_SOURCE_DIR}/shaders/compute/spatial_hash_build.comp
+    ${CMAKE_SOURCE_DIR}/shaders/compute/spatial_hash_reset.comp
+    ${CMAKE_SOURCE_DIR}/shaders/compute/terrain_heightmap.comp
     ${CMAKE_SOURCE_DIR}/shaders/deferred/gbuffer.frag
     ${CMAKE_SOURCE_DIR}/shaders/deferred/gbuffer.vert
     ${CMAKE_SOURCE_DIR}/shaders/deferred/lighting.frag
@@ -250,6 +293,10 @@ set(LUMEN_GROVE_SHADERS
     ${CMAKE_SOURCE_DIR}/shaders/post/velocity.frag
     ${CMAKE_SOURCE_DIR}/shaders/raster/clustered_pbr.frag
     ${CMAKE_SOURCE_DIR}/shaders/raster/clustered_pbr.vert
+    ${CMAKE_SOURCE_DIR}/shaders/raster/boid_billboard.frag
+    ${CMAKE_SOURCE_DIR}/shaders/raster/boid_billboard.vert
+    ${CMAKE_SOURCE_DIR}/shaders/raster/cloth_points.frag
+    ${CMAKE_SOURCE_DIR}/shaders/raster/cloth_points.vert
     ${CMAKE_SOURCE_DIR}/shaders/raster/csm_depth.vert
     ${CMAKE_SOURCE_DIR}/shaders/raster/depth_only.vert
     ${CMAKE_SOURCE_DIR}/shaders/raster/forward_plus.frag
@@ -261,6 +308,8 @@ set(LUMEN_GROVE_SHADERS
     ${CMAKE_SOURCE_DIR}/shaders/raster/shadow_depth.vert
     ${CMAKE_SOURCE_DIR}/shaders/raster/skybox.frag
     ${CMAKE_SOURCE_DIR}/shaders/raster/skybox.vert
+    ${CMAKE_SOURCE_DIR}/shaders/raster/terrain_grid.frag
+    ${CMAKE_SOURCE_DIR}/shaders/raster/terrain_grid.vert
     ${CMAKE_SOURCE_DIR}/shaders/raster/textured.frag
     ${CMAKE_SOURCE_DIR}/shaders/raster/textured.vert
     ${CMAKE_SOURCE_DIR}/shaders/raster/transparent_pbr.frag
@@ -322,6 +371,19 @@ add_executable(lumen_grove_tests
     tests/assets/GltfLoaderTests.cpp
     tests/assets/ImageLoaderTests.cpp
     tests/assets/ObjLoaderTests.cpp
+    tests/compute/BoidsTests.cpp
+    tests/compute/ClothTests.cpp
+    tests/compute/DispatchTests.cpp
+    tests/compute/FieldTests.cpp
+    tests/compute/ComputeImageTests.cpp
+    tests/compute/BufferUpdateTests.cpp
+    tests/compute/ParticleSimTests.cpp
+    tests/compute/QueuePolicyTests.cpp
+    tests/compute/SdfTests.cpp
+    tests/compute/SpatialHashTests.cpp
+    tests/compute/StorageBufferTests.cpp
+    tests/compute/TerrainTests.cpp
+    tests/compute/SimulationControlsTests.cpp
     tests/math/CameraTests.cpp
     tests/render/BatcherTests.cpp
     tests/render/AdvancedRasterPipelineTests.cpp
@@ -376,6 +438,19 @@ set(LUMEN_GROVE_FORMAT_FILES
     tests/assets/GltfLoaderTests.cpp
     tests/assets/ImageLoaderTests.cpp
     tests/assets/ObjLoaderTests.cpp
+    tests/compute/BoidsTests.cpp
+    tests/compute/ClothTests.cpp
+    tests/compute/DispatchTests.cpp
+    tests/compute/FieldTests.cpp
+    tests/compute/ComputeImageTests.cpp
+    tests/compute/BufferUpdateTests.cpp
+    tests/compute/ParticleSimTests.cpp
+    tests/compute/QueuePolicyTests.cpp
+    tests/compute/SdfTests.cpp
+    tests/compute/SpatialHashTests.cpp
+    tests/compute/StorageBufferTests.cpp
+    tests/compute/TerrainTests.cpp
+    tests/compute/SimulationControlsTests.cpp
     tests/math/CameraTests.cpp
     tests/render/BatcherTests.cpp
     tests/render/AdvancedRasterPipelineTests.cpp

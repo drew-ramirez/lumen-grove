@@ -1,0 +1,105 @@
+#version 450
+
+layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
+
+struct Particle {
+    vec4 positionLifetime;
+    vec4 velocitySize;
+    vec4 color;
+};
+
+struct CellHeader {
+    uint offset;
+    uint count;
+    uint overflow;
+    uint pad0;
+};
+
+layout(std430, set = 0, binding = 0) buffer ParticleBuffer {
+    Particle particles[];
+} particleBuffer;
+
+layout(std430, set = 0, binding = 1) readonly buffer SpatialHashCells {
+    CellHeader cells[];
+} cellBuffer;
+
+layout(std430, set = 0, binding = 2) readonly buffer SpatialHashCellIndices {
+    uint particleIndices[];
+} indexBuffer;
+
+layout(push_constant) uniform ParticleCollisionPushConstants {
+    uint particleCount;
+    uint cellCount;
+    uint maxItemsPerCell;
+    float cellSize;
+    float minX;
+    float minY;
+    float minZ;
+    float maxX;
+    float maxY;
+    float maxZ;
+    uint dimX;
+    uint dimY;
+    uint dimZ;
+    float particleRadius;
+    float repulsionStrength;
+    float dt;
+} params;
+
+uint flatten_cell(uvec3 cell)
+{
+    return cell.x + cell.y * params.dimX + cell.z * params.dimX * params.dimY;
+}
+
+uint particle_cell(vec3 position)
+{
+    const vec3 local =
+        max(position - vec3(params.minX, params.minY, params.minZ), vec3(0.0));
+    const uvec3 cell = min(uvec3(local / max(params.cellSize, 0.0001)),
+                           uvec3(params.dimX - 1U,
+                                 params.dimY - 1U,
+                                 params.dimZ - 1U));
+    return min(flatten_cell(cell), params.cellCount - 1U);
+}
+
+void main()
+{
+    const uint particleIndex = gl_GlobalInvocationID.x;
+    if (particleIndex >= params.particleCount) {
+        return;
+    }
+
+    Particle particle = particleBuffer.particles[particleIndex];
+    vec3 position = clamp(particle.positionLifetime.xyz,
+                          vec3(params.minX, params.minY, params.minZ),
+                          vec3(params.maxX, params.maxY, params.maxZ));
+    vec3 velocity = particle.velocitySize.xyz;
+    const uint cellIndex = particle_cell(position);
+    const CellHeader header = cellBuffer.cells[cellIndex];
+    const uint count = min(header.count, params.maxItemsPerCell);
+
+    for (uint slot = 0U; slot < count; ++slot) {
+        const uint neighborIndex =
+            indexBuffer.particleIndices[cellIndex * params.maxItemsPerCell + slot];
+        if (neighborIndex == particleIndex || neighborIndex >= params.particleCount) {
+            continue;
+        }
+
+        const vec3 delta =
+            position - particleBuffer.particles[neighborIndex].positionLifetime.xyz;
+        const float minDistance = params.particleRadius * 2.0;
+        const float distanceSq = dot(delta, delta);
+        if (distanceSq > 0.000001 && distanceSq < minDistance * minDistance) {
+            const float distance = sqrt(distanceSq);
+            const vec3 direction = delta / distance;
+            const float push =
+                (minDistance - distance) * params.repulsionStrength * params.dt;
+            position += direction * push;
+            velocity += direction * push;
+        }
+    }
+
+    particle.positionLifetime.xyz = position;
+    particle.velocitySize.xyz = velocity;
+    particleBuffer.particles[particleIndex] = particle;
+}

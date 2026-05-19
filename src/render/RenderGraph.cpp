@@ -103,7 +103,16 @@ void emit_buffer_barrier(VkCommandBuffer command_buffer,
         (next_access & (VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT |
                         VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT |
                         VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT)) != 0;
-    return previous_write && !next_write;
+    const bool previous_storage_image =
+        (previous.access & (VK_ACCESS_2_SHADER_STORAGE_READ_BIT |
+                            VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT)) != 0;
+    const bool next_storage_image =
+        (next_access & (VK_ACCESS_2_SHADER_STORAGE_READ_BIT |
+                        VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT)) != 0;
+    const bool storage_image_write_hazard = previous_storage_image &&
+                                            next_storage_image &&
+                                            (previous_write || next_write);
+    return (previous_write && !next_write) || storage_image_write_hazard;
 }
 
 [[nodiscard]] bool should_emit_buffer_barrier(const BufferState& previous,
@@ -334,8 +343,12 @@ VkImageLayout access_layout(AccessKind access,
         return (aspect & VK_IMAGE_ASPECT_DEPTH_BIT) != 0U
                    ? VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL
                    : VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    case AccessKind::storage_image_write:
+    case AccessKind::storage_image_read:
+        return VK_IMAGE_LAYOUT_GENERAL;
     case AccessKind::storage_buffer_write:
     case AccessKind::storage_buffer_read:
+    case AccessKind::vertex_storage_buffer_read:
         return VK_IMAGE_LAYOUT_UNDEFINED;
     case AccessKind::present:
         return VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
@@ -353,10 +366,15 @@ VkPipelineStageFlags2 access_stage(AccessKind access) noexcept
                VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT;
     case AccessKind::sampled_read:
         return VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
+    case AccessKind::storage_image_write:
+    case AccessKind::storage_image_read:
+        return VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
     case AccessKind::storage_buffer_write:
         return VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
     case AccessKind::storage_buffer_read:
         return VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
+    case AccessKind::vertex_storage_buffer_read:
+        return VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT;
     case AccessKind::present:
         return VK_PIPELINE_STAGE_2_NONE;
     }
@@ -372,9 +390,14 @@ VkAccessFlags2 access_mask(AccessKind access) noexcept
         return VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
     case AccessKind::sampled_read:
         return VK_ACCESS_2_SHADER_SAMPLED_READ_BIT;
+    case AccessKind::storage_image_write:
+        return VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
+    case AccessKind::storage_image_read:
+        return VK_ACCESS_2_SHADER_STORAGE_READ_BIT;
     case AccessKind::storage_buffer_write:
         return VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
     case AccessKind::storage_buffer_read:
+    case AccessKind::vertex_storage_buffer_read:
         return VK_ACCESS_2_SHADER_STORAGE_READ_BIT;
     case AccessKind::present:
         return VK_ACCESS_2_NONE;

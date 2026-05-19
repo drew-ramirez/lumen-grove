@@ -1,0 +1,59 @@
+#version 450
+
+layout(local_size_x = 64, local_size_y = 1, local_size_z = 1) in;
+
+struct ClothParticle {
+    vec4 positionMass;
+    vec4 previousPositionPin;
+};
+
+struct ClothConstraint {
+    uint particleA;
+    uint particleB;
+    float restLength;
+    float stiffness;
+};
+
+layout(std430, set = 0, binding = 0) buffer ClothParticles {
+    ClothParticle particles[];
+} clothParticles;
+
+layout(std430, set = 0, binding = 1) readonly buffer ClothConstraints {
+    ClothConstraint constraints[];
+} clothConstraints;
+
+layout(push_constant) uniform ClothConstraintPushConstants {
+    uint constraintCount;
+    uint iteration;
+    float relaxation;
+    uint pad0;
+} params;
+
+void main()
+{
+    const uint index = gl_GlobalInvocationID.x;
+    if (index >= params.constraintCount) {
+        return;
+    }
+
+    const ClothConstraint constraint = clothConstraints.constraints[index];
+    ClothParticle a = clothParticles.particles[constraint.particleA];
+    ClothParticle b = clothParticles.particles[constraint.particleB];
+    const vec3 delta = b.positionMass.xyz - a.positionMass.xyz;
+    const float distance = max(length(delta), 0.000001);
+    const vec3 correction = delta * ((distance - constraint.restLength) /
+                                     distance) *
+                            constraint.stiffness * params.relaxation;
+    const bool pinA = a.previousPositionPin.w > 0.5;
+    const bool pinB = b.previousPositionPin.w > 0.5;
+    if (!pinA && !pinB) {
+        a.positionMass.xyz += correction * 0.5;
+        b.positionMass.xyz -= correction * 0.5;
+    } else if (pinA && !pinB) {
+        b.positionMass.xyz -= correction;
+    } else if (!pinA && pinB) {
+        a.positionMass.xyz += correction;
+    }
+    clothParticles.particles[constraint.particleA] = a;
+    clothParticles.particles[constraint.particleB] = b;
+}
