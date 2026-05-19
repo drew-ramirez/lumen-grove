@@ -73,6 +73,7 @@ set(LUMEN_GROVE_CORE_SOURCES
     src/passes/VolumetricFogPass.cpp
     src/platform/Window.cpp
     src/raytracing_cpu/AnalyticGeometry.cpp
+    src/raytracing_cpu/CpuRayTracer.cpp
     src/raytracing_cpu/Ray.cpp
     src/render/AdvancedRasterPipeline.cpp
     src/render/Batcher.cpp
@@ -163,6 +164,7 @@ set(LUMEN_GROVE_CORE_HEADERS
     src/passes/VolumetricFogPass.hpp
     src/platform/Window.hpp
     src/raytracing_cpu/AnalyticGeometry.hpp
+    src/raytracing_cpu/CpuRayTracer.hpp
     src/raytracing_cpu/Ray.hpp
     src/render/AdvancedRasterPipeline.hpp
     src/render/Batcher.hpp
@@ -260,9 +262,12 @@ target_link_libraries(lumen_grove PRIVATE lumen_grove::core)
 
 add_executable(lumen_grove_shader_validator src/tools/validate_shaders.cpp)
 target_link_libraries(lumen_grove_shader_validator PRIVATE lumen_grove::core)
+add_executable(cpu_raytrace tools/cpu_raytrace.cpp)
+target_link_libraries(cpu_raytrace PRIVATE lumen_grove::core)
 if(MSVC)
     target_compile_options(lumen_grove PRIVATE /EHsc)
     target_compile_options(lumen_grove_shader_validator PRIVATE /EHsc)
+    target_compile_options(cpu_raytrace PRIVATE /EHsc)
 endif()
 
 set(LUMEN_GROVE_SHADERS
@@ -389,6 +394,7 @@ add_executable(lumen_grove_tests
     tests/compute/TerrainTests.cpp
     tests/compute/SimulationControlsTests.cpp
     tests/math/CameraTests.cpp
+    tests/raytracing_cpu/CpuRayTracerTests.cpp
     tests/raytracing_cpu/RayPrimitivesTests.cpp
     tests/render/BatcherTests.cpp
     tests/render/AdvancedRasterPipelineTests.cpp
@@ -435,6 +441,7 @@ set(LUMEN_GROVE_FORMAT_FILES
     ${LUMEN_GROVE_CORE_HEADERS}
     src/main.cpp
     src/tools/validate_shaders.cpp
+    tools/cpu_raytrace.cpp
     tests/app/ApplicationTests.cpp
     tests/app/InputTests.cpp
     tests/app/MaterialViewerTests.cpp
@@ -457,6 +464,7 @@ set(LUMEN_GROVE_FORMAT_FILES
     tests/compute/TerrainTests.cpp
     tests/compute/SimulationControlsTests.cpp
     tests/math/CameraTests.cpp
+    tests/raytracing_cpu/CpuRayTracerTests.cpp
     tests/raytracing_cpu/RayPrimitivesTests.cpp
     tests/render/BatcherTests.cpp
     tests/render/AdvancedRasterPipelineTests.cpp
