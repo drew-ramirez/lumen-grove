@@ -72,6 +72,8 @@ set(LUMEN_GROVE_CORE_SOURCES
     src/passes/VelocityPass.cpp
     src/passes/VolumetricFogPass.cpp
     src/platform/Window.cpp
+    src/raytracing_cpu/AnalyticGeometry.cpp
+    src/raytracing_cpu/Ray.cpp
     src/render/AdvancedRasterPipeline.cpp
     src/render/Batcher.cpp
     src/render/Bounds.cpp
@@ -160,6 +162,8 @@ set(LUMEN_GROVE_CORE_HEADERS
     src/passes/VelocityPass.hpp
     src/passes/VolumetricFogPass.hpp
     src/platform/Window.hpp
+    src/raytracing_cpu/AnalyticGeometry.hpp
+    src/raytracing_cpu/Ray.hpp
     src/render/AdvancedRasterPipeline.hpp
     src/render/Batcher.hpp
     src/render/Bounds.hpp
@@ -385,6 +389,7 @@ add_executable(lumen_grove_tests
     tests/compute/TerrainTests.cpp
     tests/compute/SimulationControlsTests.cpp
     tests/math/CameraTests.cpp
+    tests/raytracing_cpu/RayPrimitivesTests.cpp
     tests/render/BatcherTests.cpp
     tests/render/AdvancedRasterPipelineTests.cpp
     tests/render/CullingTests.cpp
@@ -452,6 +457,7 @@ set(LUMEN_GROVE_FORMAT_FILES
     tests/compute/TerrainTests.cpp
     tests/compute/SimulationControlsTests.cpp
     tests/math/CameraTests.cpp
+    tests/raytracing_cpu/RayPrimitivesTests.cpp
     tests/render/BatcherTests.cpp
     tests/render/AdvancedRasterPipelineTests.cpp
     tests/render/CullingTests.cpp
