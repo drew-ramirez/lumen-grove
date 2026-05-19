@@ -1,0 +1,39 @@
+{
+  "objects": [
+    {
+      "name": "compute_showcase_anchor",
+      "mesh": "cube",
+      "translation": [0.0, 0.0, -1.5],
+      "scale": [0.2, 0.2, 0.2]
+    },
+    {
+      "name": "particle_volume_reference",
+      "mesh": "sphere",
+      "parent": "compute_showcase_anchor",
+      "translation": [-1.5, 0.0, 0.0],
+      "scale": [0.25, 0.25, 0.25]
+    },
+    {
+      "name": "terrain_reference",
+      "mesh": "cube",
+      "parent": "compute_showcase_anchor",
+      "translation": [1.5, -0.5, 0.0],
+      "scale": [0.8, 0.05, 0.8]
+    }
+  ],
+  "computeShowcase": {
+    "enabledDemos": [
+      "first_image",
+      "buffer_update",
+      "particles",
+      "spatial_hash_collision",
+      "boids",
+      "cloth",
+      "sdf_preview",
+      "terrain_heightmap",
+      "field_pingpong"
+    ],
+    "queueMode": "graphics_shared",
+    "asyncComputeDefault": false
+  }
+}
