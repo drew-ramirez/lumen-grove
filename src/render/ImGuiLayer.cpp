@@ -279,6 +279,8 @@ void ImGuiLayer::build_debug_panel(
     compute::ComputeImageSettings& compute_settings,
     const compute::ComputeImageStats& compute_stats,
     const compute::ComputeQueueStats& compute_queue_stats,
+    compute::AsyncComputeSettings& async_compute_settings,
+    const compute::AsyncComputeDecision& async_compute_decision,
     compute::BufferUpdateSettings& buffer_settings,
     const compute::BufferUpdateStats& buffer_stats,
     compute::SimulationControls& simulation_controls,
@@ -444,6 +446,16 @@ void ImGuiLayer::build_debug_panel(
         ImGui::Text("Queue families graphics %u, compute %u",
                     compute_queue_stats.graphics_family,
                     compute_queue_stats.compute_family);
+        ImGui::Checkbox("Async compute", &async_compute_settings.requested);
+        const char* async_mode = async_compute_decision.enabled
+                                     ? "enabled"
+                                     : "single-queue fallback";
+        const char* sync_plan =
+            async_compute_decision.sync_plan ==
+                    compute::AsyncComputeSyncPlan::timeline_semaphore_handoff
+                ? "timeline semaphore"
+                : "queue ordering";
+        ImGui::Text("Async %s, sync %s", async_mode, sync_plan);
         ImGui::Text("Image %ux%u format %d",
                     compute_stats.extent.width,
                     compute_stats.extent.height,

@@ -106,6 +106,8 @@ class Renderer {
     compute::ComputeImageSettings compute_image_settings_{};
     compute::ComputeQueuePolicy compute_queue_policy_{};
     compute::ComputeQueueStats compute_queue_stats_{};
+    compute::AsyncComputeSettings async_compute_settings_{};
+    compute::AsyncComputeDecision async_compute_decision_{};
     compute::BufferUpdateSettings buffer_update_settings_{};
     compute::BufferUpdateStats buffer_update_stats_{};
     compute::SimulationControls simulation_controls_{};

@@ -96,4 +96,23 @@ make_compute_queue_stats(const ComputeQueuePolicy& policy) noexcept
     };
 }
 
+AsyncComputeDecision
+choose_async_compute_decision(const ComputeQueuePolicy& policy,
+                              const AsyncComputeSettings& settings) noexcept
+{
+    const bool requested = settings.requested || settings.enabled_by_default;
+    const bool can_enable =
+        requested && policy.async_supported &&
+        policy.mode == ComputeQueueMode::dedicated_compute_available;
+    return AsyncComputeDecision{
+        .enabled = can_enable,
+        .fallback_to_single_queue = !can_enable,
+        .sync_plan = can_enable
+                         ? AsyncComputeSyncPlan::timeline_semaphore_handoff
+                         : AsyncComputeSyncPlan::single_queue_ordering,
+        .graphics_family = policy.graphics_family,
+        .compute_family = policy.compute_family,
+    };
+}
+
 } // namespace lg::compute

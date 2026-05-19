@@ -41,6 +41,24 @@ struct ComputeQueueStats {
     bool single_queue_baseline{true};
 };
 
+enum class AsyncComputeSyncPlan {
+    single_queue_ordering,
+    timeline_semaphore_handoff,
+};
+
+struct AsyncComputeSettings {
+    bool requested{false};
+    bool enabled_by_default{false};
+};
+
+struct AsyncComputeDecision {
+    bool enabled{false};
+    bool fallback_to_single_queue{true};
+    AsyncComputeSyncPlan sync_plan{AsyncComputeSyncPlan::single_queue_ordering};
+    std::uint32_t graphics_family{invalid_queue_family};
+    std::uint32_t compute_family{invalid_queue_family};
+};
+
 [[nodiscard]] std::vector<QueueFamilySupport>
 query_queue_family_support(VkPhysicalDevice physical_device,
                            VkSurfaceKHR surface);
@@ -48,5 +66,8 @@ query_queue_family_support(VkPhysicalDevice physical_device,
 choose_compute_queue_policy(std::span<const QueueFamilySupport> families);
 [[nodiscard]] ComputeQueueStats
 make_compute_queue_stats(const ComputeQueuePolicy& policy) noexcept;
+[[nodiscard]] AsyncComputeDecision
+choose_async_compute_decision(const ComputeQueuePolicy& policy,
+                              const AsyncComputeSettings& settings) noexcept;
 
 } // namespace lg::compute

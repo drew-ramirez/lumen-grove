@@ -78,6 +78,8 @@ class ImGuiLayer {
         compute::ComputeImageSettings& compute_settings,
         const compute::ComputeImageStats& compute_stats,
         const compute::ComputeQueueStats& compute_queue_stats,
+        compute::AsyncComputeSettings& async_compute_settings,
+        const compute::AsyncComputeDecision& async_compute_decision,
         compute::BufferUpdateSettings& buffer_settings,
         const compute::BufferUpdateStats& buffer_stats,
         compute::SimulationControls& simulation_controls,

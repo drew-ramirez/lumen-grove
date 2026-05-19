@@ -228,6 +228,8 @@ bool Renderer::draw_frame(double delta_seconds, double elapsed_seconds)
     auto& scene = active_scene();
     const auto asset_snapshot = asset_manager_.debug_snapshot();
     imgui_layer_->begin_frame();
+    async_compute_decision_ = compute::choose_async_compute_decision(
+        compute_queue_policy_, async_compute_settings_);
     buffer_update_stats_ = compute::make_buffer_update_stats(
         buffer_update_settings_, static_cast<float>(elapsed_seconds));
     const auto particle_stats = particle_pass_.stats();
@@ -254,6 +256,8 @@ bool Renderer::draw_frame(double delta_seconds, double elapsed_seconds)
                                     compute_image_settings_,
                                     compute_image_pass_.stats(),
                                     compute_queue_stats_,
+                                    async_compute_settings_,
+                                    async_compute_decision_,
                                     buffer_update_settings_,
                                     buffer_update_stats_,
                                     simulation_controls_,

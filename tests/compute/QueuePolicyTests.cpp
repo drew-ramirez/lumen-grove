@@ -79,3 +79,64 @@ TEST_CASE("Compute queue policy reports unavailable without compute support",
     REQUIRE(policy.compute_family == lg::compute::invalid_queue_family);
     REQUIRE_FALSE(policy.async_supported);
 }
+
+TEST_CASE("Async compute decision stays disabled by default",
+          "[compute][queue-policy][async-compute]")
+{
+    const lg::compute::ComputeQueuePolicy policy{
+        .mode = lg::compute::ComputeQueueMode::dedicated_compute_available,
+        .graphics_family = 0U,
+        .compute_family = 1U,
+        .async_supported = true,
+        .single_queue_baseline = false,
+    };
+
+    const auto decision =
+        lg::compute::choose_async_compute_decision(policy, {});
+
+    REQUIRE_FALSE(decision.enabled);
+    REQUIRE(decision.fallback_to_single_queue);
+    REQUIRE(decision.sync_plan ==
+            lg::compute::AsyncComputeSyncPlan::single_queue_ordering);
+}
+
+TEST_CASE("Async compute decision enables only with dedicated queue request",
+          "[compute][queue-policy][async-compute]")
+{
+    const lg::compute::ComputeQueuePolicy policy{
+        .mode = lg::compute::ComputeQueueMode::dedicated_compute_available,
+        .graphics_family = 0U,
+        .compute_family = 1U,
+        .async_supported = true,
+        .single_queue_baseline = false,
+    };
+
+    const auto decision = lg::compute::choose_async_compute_decision(
+        policy, lg::compute::AsyncComputeSettings{.requested = true});
+
+    REQUIRE(decision.enabled);
+    REQUIRE_FALSE(decision.fallback_to_single_queue);
+    REQUIRE(decision.sync_plan ==
+            lg::compute::AsyncComputeSyncPlan::timeline_semaphore_handoff);
+    REQUIRE(decision.compute_family == 1U);
+}
+
+TEST_CASE("Async compute decision falls back on shared graphics queue",
+          "[compute][queue-policy][async-compute]")
+{
+    const lg::compute::ComputeQueuePolicy policy{
+        .mode = lg::compute::ComputeQueueMode::graphics_shared,
+        .graphics_family = 2U,
+        .compute_family = 2U,
+        .async_supported = false,
+        .single_queue_baseline = true,
+    };
+
+    const auto decision = lg::compute::choose_async_compute_decision(
+        policy, lg::compute::AsyncComputeSettings{.requested = true});
+
+    REQUIRE_FALSE(decision.enabled);
+    REQUIRE(decision.fallback_to_single_queue);
+    REQUIRE(decision.graphics_family == 2U);
+    REQUIRE(decision.compute_family == 2U);
+}
