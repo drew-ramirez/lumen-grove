@@ -1,10 +1,12 @@
 #pragma once
 
+#include "raytracing/RayTracingCapabilities.hpp"
 #include "render/GpuScene.hpp"
 #include "render/Handle.hpp"
 
 #include <cstdint>
 #include <limits>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -31,6 +33,13 @@ struct TlasInstanceInputCheck {
     std::vector<std::string> errors{};
 };
 
+struct TlasBuildPlan {
+    bool should_build{false};
+    std::string skip_reason{};
+    std::uint32_t instance_count{0U};
+    bool allow_refit{true};
+};
+
 [[nodiscard]] VkTransformMatrixKHR
 vk_transform_from_mat4(const glm::mat4& matrix) noexcept;
 [[nodiscard]] TlasInstanceInput
@@ -40,5 +49,8 @@ make_tlas_instance_input(render::MeshHandle mesh,
                          std::uint32_t hit_group_offset = 0U) noexcept;
 [[nodiscard]] TlasInstanceInputCheck
 validate_tlas_instance_input(const TlasInstanceInput& input);
+[[nodiscard]] TlasBuildPlan
+plan_tlas_build(const RayTracingCapabilities& capabilities,
+                std::span<const TlasInstanceInput> instances);
 
 } // namespace lg::rt

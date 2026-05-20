@@ -1,5 +1,7 @@
 #include "raytracing/TlasBuilder.hpp"
 
+#include "raytracing/RayTracingCapabilities.hpp"
+
 #include <utility>
 
 namespace lg::rt {
@@ -57,6 +59,37 @@ validate_tlas_instance_input(const TlasInstanceInput& input)
                   "TLAS instance mask must fit an 8-bit visibility mask");
     }
     return check;
+}
+
+TlasBuildPlan plan_tlas_build(const RayTracingCapabilities& capabilities,
+                              std::span<const TlasInstanceInput> instances)
+{
+    if (!supports_acceleration_structures(capabilities)) {
+        return TlasBuildPlan{
+            .should_build = false,
+            .skip_reason = "acceleration structures unavailable",
+        };
+    }
+    if (instances.empty()) {
+        return TlasBuildPlan{
+            .should_build = false,
+            .skip_reason = "no TLAS instances",
+        };
+    }
+    for (const auto& instance : instances) {
+        const auto check = validate_tlas_instance_input(instance);
+        if (!check.valid) {
+            return TlasBuildPlan{
+                .should_build = false,
+                .skip_reason = check.errors.front(),
+            };
+        }
+    }
+    return TlasBuildPlan{
+        .should_build = true,
+        .instance_count = static_cast<std::uint32_t>(instances.size()),
+        .allow_refit = true,
+    };
 }
 
 } // namespace lg::rt

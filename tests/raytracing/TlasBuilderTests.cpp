@@ -41,3 +41,30 @@ TEST_CASE("TLAS instance input rejects invalid handles and masks",
     REQUIRE_FALSE(check.valid);
     REQUIRE(check.errors.size() == 3U);
 }
+
+TEST_CASE("TLAS build plan is gated by capabilities and instance validity",
+          "[raytracing][tlas]")
+{
+    lg::render::GpuInstance instance{};
+    const auto input = lg::rt::make_tlas_instance_input(
+        lg::render::MeshHandle{5U, 1U}, 2U, instance);
+    lg::rt::RayTracingCapabilities unavailable{};
+
+    lg::rt::RayTracingCapabilities supported{};
+    supported.extensions.acceleration_structure = true;
+    supported.extensions.buffer_device_address = true;
+    supported.features.acceleration_structure = true;
+    supported.features.buffer_device_address = true;
+
+    const auto skipped = lg::rt::plan_tlas_build(unavailable, {&input, 1U});
+    const auto planned = lg::rt::plan_tlas_build(supported, {&input, 1U});
+    const auto empty = lg::rt::plan_tlas_build(supported, {});
+
+    REQUIRE_FALSE(skipped.should_build);
+    REQUIRE(skipped.skip_reason == "acceleration structures unavailable");
+    REQUIRE(planned.should_build);
+    REQUIRE(planned.instance_count == 1U);
+    REQUIRE(planned.allow_refit);
+    REQUIRE_FALSE(empty.should_build);
+    REQUIRE(empty.skip_reason == "no TLAS instances");
+}
