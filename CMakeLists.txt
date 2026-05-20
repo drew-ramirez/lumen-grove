@@ -81,6 +81,7 @@ set(LUMEN_GROVE_CORE_SOURCES
     src/raytracing/AccelerationStructure.cpp
     src/raytracing/BlasBuilder.cpp
     src/raytracing/RaygenDebugImage.cpp
+    src/raytracing/RayTracePrimary.cpp
     src/raytracing/RayTracingPipeline.cpp
     src/raytracing/RayTracingCapabilities.cpp
     src/raytracing/RayTracingContext.cpp
@@ -184,6 +185,7 @@ set(LUMEN_GROVE_CORE_HEADERS
     src/raytracing/AccelerationStructure.hpp
     src/raytracing/BlasBuilder.hpp
     src/raytracing/RaygenDebugImage.hpp
+    src/raytracing/RayTracePrimary.hpp
     src/raytracing/RayTracingPipeline.hpp
     src/raytracing/RayTracingCapabilities.hpp
     src/raytracing/RayTracingContext.hpp
@@ -327,6 +329,9 @@ set(LUMEN_GROVE_SHADERS
     ${CMAKE_SOURCE_DIR}/shaders/raytracing/basic.rchit
     ${CMAKE_SOURCE_DIR}/shaders/raytracing/basic.rgen
     ${CMAKE_SOURCE_DIR}/shaders/raytracing/basic.rmiss
+    ${CMAKE_SOURCE_DIR}/shaders/raytracing/primary.rchit
+    ${CMAKE_SOURCE_DIR}/shaders/raytracing/primary.rgen
+    ${CMAKE_SOURCE_DIR}/shaders/raytracing/primary.rmiss
     ${CMAKE_SOURCE_DIR}/shaders/raster/clustered_pbr.frag
     ${CMAKE_SOURCE_DIR}/shaders/raster/clustered_pbr.vert
     ${CMAKE_SOURCE_DIR}/shaders/raster/boid_billboard.frag
@@ -429,6 +434,7 @@ add_executable(lumen_grove_tests
     tests/raytracing/AccelerationStructureTests.cpp
     tests/raytracing/BlasBuilderTests.cpp
     tests/raytracing/RaygenDebugImageTests.cpp
+    tests/raytracing/RayTracePrimaryTests.cpp
     tests/raytracing/RayTracingCapabilitiesTests.cpp
     tests/raytracing/RayTracingContextTests.cpp
     tests/raytracing/RayTracingPipelineTests.cpp
@@ -511,6 +517,7 @@ set(LUMEN_GROVE_FORMAT_FILES
     tests/raytracing/AccelerationStructureTests.cpp
     tests/raytracing/BlasBuilderTests.cpp
     tests/raytracing/RaygenDebugImageTests.cpp
+    tests/raytracing/RayTracePrimaryTests.cpp
     tests/raytracing/RayTracingCapabilitiesTests.cpp
     tests/raytracing/RayTracingContextTests.cpp
     tests/raytracing/RayTracingPipelineTests.cpp
