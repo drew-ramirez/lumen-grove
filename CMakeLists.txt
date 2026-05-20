@@ -80,6 +80,7 @@ set(LUMEN_GROVE_CORE_SOURCES
     src/raytracing_cpu/Triangle.cpp
     src/raytracing/AccelerationStructure.cpp
     src/raytracing/BlasBuilder.cpp
+    src/raytracing/RayTracingPipeline.cpp
     src/raytracing/RayTracingCapabilities.cpp
     src/raytracing/RayTracingContext.cpp
     src/raytracing/RayTracingStatus.cpp
@@ -181,6 +182,7 @@ set(LUMEN_GROVE_CORE_HEADERS
     src/raytracing_cpu/Triangle.hpp
     src/raytracing/AccelerationStructure.hpp
     src/raytracing/BlasBuilder.hpp
+    src/raytracing/RayTracingPipeline.hpp
     src/raytracing/RayTracingCapabilities.hpp
     src/raytracing/RayTracingContext.hpp
     src/raytracing/RayTracingStatus.hpp
@@ -426,6 +428,7 @@ add_executable(lumen_grove_tests
     tests/raytracing/BlasBuilderTests.cpp
     tests/raytracing/RayTracingCapabilitiesTests.cpp
     tests/raytracing/RayTracingContextTests.cpp
+    tests/raytracing/RayTracingPipelineTests.cpp
     tests/raytracing/RayTracingStatusTests.cpp
     tests/raytracing/ShaderBindingTableTests.cpp
     tests/raytracing/TlasBuilderTests.cpp
@@ -506,6 +509,7 @@ set(LUMEN_GROVE_FORMAT_FILES
     tests/raytracing/BlasBuilderTests.cpp
     tests/raytracing/RayTracingCapabilitiesTests.cpp
     tests/raytracing/RayTracingContextTests.cpp
+    tests/raytracing/RayTracingPipelineTests.cpp
     tests/raytracing/RayTracingStatusTests.cpp
     tests/raytracing/ShaderBindingTableTests.cpp
     tests/raytracing/TlasBuilderTests.cpp
