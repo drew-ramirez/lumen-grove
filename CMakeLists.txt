@@ -334,6 +334,10 @@ set(LUMEN_GROVE_SHADERS
     ${CMAKE_SOURCE_DIR}/shaders/raytracing/primary.rchit
     ${CMAKE_SOURCE_DIR}/shaders/raytracing/primary.rgen
     ${CMAKE_SOURCE_DIR}/shaders/raytracing/primary.rmiss
+    ${CMAKE_SOURCE_DIR}/shaders/raytracing/shadowed_primary.rchit
+    ${CMAKE_SOURCE_DIR}/shaders/raytracing/shadowed_primary.rgen
+    ${CMAKE_SOURCE_DIR}/shaders/raytracing/shadowed_primary.rmiss
+    ${CMAKE_SOURCE_DIR}/shaders/raytracing/shadowed_shadow.rmiss
     ${CMAKE_SOURCE_DIR}/shaders/raster/clustered_pbr.frag
     ${CMAKE_SOURCE_DIR}/shaders/raster/clustered_pbr.vert
     ${CMAKE_SOURCE_DIR}/shaders/raster/boid_billboard.frag

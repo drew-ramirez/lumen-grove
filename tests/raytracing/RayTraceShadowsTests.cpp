@@ -53,3 +53,19 @@ TEST_CASE("Hard shadow visibility is binary", "[raytracing][shadows]")
     REQUIRE(lg::rt::hard_shadow_visibility(false) == Catch::Approx(1.0F));
     REQUIRE(lg::rt::hard_shadow_visibility(true) == Catch::Approx(0.0F));
 }
+
+TEST_CASE("Hard shadow composite preserves lit color and applies ambient floor",
+          "[raytracing][shadows]")
+{
+    const std::array<float, 3> base{0.8F, 0.4F, 0.2F};
+
+    const auto lit = lg::rt::apply_hard_shadow(base, 1.0F);
+    REQUIRE(lit[0] == Catch::Approx(0.8F));
+    REQUIRE(lit[1] == Catch::Approx(0.4F));
+    REQUIRE(lit[2] == Catch::Approx(0.2F));
+
+    const auto shadowed = lg::rt::apply_hard_shadow(base, 0.0F, 0.25F);
+    REQUIRE(shadowed[0] == Catch::Approx(0.2F));
+    REQUIRE(shadowed[1] == Catch::Approx(0.1F));
+    REQUIRE(shadowed[2] == Catch::Approx(0.05F));
+}

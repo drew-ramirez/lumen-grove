@@ -2,6 +2,7 @@
 
 #include "raytracing/RayTracePrimary.hpp"
 
+#include <array>
 #include <string>
 
 #include <glm/vec3.hpp>
@@ -29,5 +30,9 @@ plan_shadow_ray_trace(const PrimaryVisibilityDispatch& primary_dispatch,
                       const RayTracingPipelinePlan& pipeline_plan,
                       ShadowRay ray);
 [[nodiscard]] float hard_shadow_visibility(bool occluded) noexcept;
+[[nodiscard]] std::array<float, 3>
+apply_hard_shadow(std::array<float, 3> base_color,
+                  float visibility,
+                  float ambient_floor = 0.2F) noexcept;
 
 } // namespace lg::rt

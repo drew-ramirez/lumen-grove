@@ -1,5 +1,7 @@
 #include "raytracing/RayTraceShadows.hpp"
 
+#include <algorithm>
+
 #include <glm/geometric.hpp>
 
 namespace lg::rt {
@@ -62,6 +64,21 @@ plan_shadow_ray_trace(const PrimaryVisibilityDispatch& primary_dispatch,
 float hard_shadow_visibility(bool occluded) noexcept
 {
     return occluded ? 0.0F : 1.0F;
+}
+
+std::array<float, 3> apply_hard_shadow(std::array<float, 3> base_color,
+                                       float visibility,
+                                       float ambient_floor) noexcept
+{
+    const float clamped_visibility = std::clamp(visibility, 0.0F, 1.0F);
+    const float clamped_ambient = std::clamp(ambient_floor, 0.0F, 1.0F);
+    const float factor =
+        clamped_ambient + (1.0F - clamped_ambient) * clamped_visibility;
+    return {
+        base_color[0] * factor,
+        base_color[1] * factor,
+        base_color[2] * factor,
+    };
 }
 
 } // namespace lg::rt
