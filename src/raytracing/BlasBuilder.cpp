@@ -1,5 +1,7 @@
 #include "raytracing/BlasBuilder.hpp"
 
+#include "raytracing/RayTracingCapabilities.hpp"
+
 #include <utility>
 
 namespace lg::rt {
@@ -58,6 +60,32 @@ BlasMeshInputCheck validate_blas_mesh_input(const BlasMeshInput& input)
         add_error(check, "BLAS triangle count does not match index count");
     }
     return check;
+}
+
+StaticBlasBuildPlan
+plan_static_blas_build(const RayTracingCapabilities& capabilities,
+                       const BlasMeshInput& input)
+{
+    if (!supports_acceleration_structures(capabilities)) {
+        return StaticBlasBuildPlan{
+            .should_build = false,
+            .skip_reason = "acceleration structures unavailable",
+        };
+    }
+
+    const auto input_check = validate_blas_mesh_input(input);
+    if (!input_check.valid) {
+        return StaticBlasBuildPlan{
+            .should_build = false,
+            .skip_reason = input_check.errors.front(),
+        };
+    }
+
+    return StaticBlasBuildPlan{
+        .should_build = true,
+        .triangle_count = input.triangle_count,
+        .opaque = input.opaque,
+    };
 }
 
 } // namespace lg::rt
