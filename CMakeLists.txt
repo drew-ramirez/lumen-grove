@@ -80,6 +80,7 @@ set(LUMEN_GROVE_CORE_SOURCES
     src/raytracing_cpu/Triangle.cpp
     src/raytracing/AccelerationStructure.cpp
     src/raytracing/BlasBuilder.cpp
+    src/raytracing/RaygenDebugImage.cpp
     src/raytracing/RayTracingPipeline.cpp
     src/raytracing/RayTracingCapabilities.cpp
     src/raytracing/RayTracingContext.cpp
@@ -182,6 +183,7 @@ set(LUMEN_GROVE_CORE_HEADERS
     src/raytracing_cpu/Triangle.hpp
     src/raytracing/AccelerationStructure.hpp
     src/raytracing/BlasBuilder.hpp
+    src/raytracing/RaygenDebugImage.hpp
     src/raytracing/RayTracingPipeline.hpp
     src/raytracing/RayTracingCapabilities.hpp
     src/raytracing/RayTracingContext.hpp
@@ -426,6 +428,7 @@ add_executable(lumen_grove_tests
     tests/raytracing_cpu/TriangleAabbTests.cpp
     tests/raytracing/AccelerationStructureTests.cpp
     tests/raytracing/BlasBuilderTests.cpp
+    tests/raytracing/RaygenDebugImageTests.cpp
     tests/raytracing/RayTracingCapabilitiesTests.cpp
     tests/raytracing/RayTracingContextTests.cpp
     tests/raytracing/RayTracingPipelineTests.cpp
@@ -507,6 +510,7 @@ set(LUMEN_GROVE_FORMAT_FILES
     tests/raytracing_cpu/TriangleAabbTests.cpp
     tests/raytracing/AccelerationStructureTests.cpp
     tests/raytracing/BlasBuilderTests.cpp
+    tests/raytracing/RaygenDebugImageTests.cpp
     tests/raytracing/RayTracingCapabilitiesTests.cpp
     tests/raytracing/RayTracingContextTests.cpp
     tests/raytracing/RayTracingPipelineTests.cpp
