@@ -83,6 +83,7 @@ set(LUMEN_GROVE_CORE_SOURCES
     src/raytracing/RayTracingCapabilities.cpp
     src/raytracing/RayTracingContext.cpp
     src/raytracing/RayTracingStatus.cpp
+    src/raytracing/TlasBuilder.cpp
     src/render/AdvancedRasterPipeline.cpp
     src/render/Batcher.cpp
     src/render/Bounds.cpp
@@ -182,6 +183,7 @@ set(LUMEN_GROVE_CORE_HEADERS
     src/raytracing/RayTracingCapabilities.hpp
     src/raytracing/RayTracingContext.hpp
     src/raytracing/RayTracingStatus.hpp
+    src/raytracing/TlasBuilder.hpp
     src/render/AdvancedRasterPipeline.hpp
     src/render/Batcher.hpp
     src/render/Bounds.hpp
@@ -420,6 +422,7 @@ add_executable(lumen_grove_tests
     tests/raytracing/RayTracingCapabilitiesTests.cpp
     tests/raytracing/RayTracingContextTests.cpp
     tests/raytracing/RayTracingStatusTests.cpp
+    tests/raytracing/TlasBuilderTests.cpp
     tests/render/BatcherTests.cpp
     tests/render/AdvancedRasterPipelineTests.cpp
     tests/render/CullingTests.cpp
@@ -498,6 +501,7 @@ set(LUMEN_GROVE_FORMAT_FILES
     tests/raytracing/RayTracingCapabilitiesTests.cpp
     tests/raytracing/RayTracingContextTests.cpp
     tests/raytracing/RayTracingStatusTests.cpp
+    tests/raytracing/TlasBuilderTests.cpp
     tests/render/BatcherTests.cpp
     tests/render/AdvancedRasterPipelineTests.cpp
     tests/render/CullingTests.cpp
