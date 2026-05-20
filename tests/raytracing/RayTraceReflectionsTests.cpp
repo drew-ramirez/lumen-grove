@@ -65,3 +65,53 @@ TEST_CASE("Reflection blend clamps reflectance", "[raytracing][reflections]")
     REQUIRE(clamped[1] == Catch::Approx(0.0F));
     REQUIRE(clamped[2] == Catch::Approx(0.2F));
 }
+
+TEST_CASE("Reflection composite selects hardware or environment fallback",
+          "[raytracing][reflections]")
+{
+    const lg::rt::ReflectionRayPlan hardware_ready{
+        .should_trace = true,
+    };
+    const auto hardware_plan =
+        lg::rt::plan_reflection_composite(hardware_ready, true, 0.5F);
+
+    REQUIRE(hardware_plan.mode == lg::rt::ReflectionCompositeMode::hardware_rt);
+    REQUIRE(hardware_plan.reflectance == Catch::Approx(0.5F));
+
+    const lg::rt::ReflectionRayPlan skipped{
+        .skip_reason = "reflection ray requires max recursion depth",
+    };
+    const auto fallback_plan =
+        lg::rt::plan_reflection_composite(skipped, true, 0.25F);
+
+    REQUIRE(fallback_plan.mode ==
+            lg::rt::ReflectionCompositeMode::environment_fallback);
+    REQUIRE(fallback_plan.fallback_reason.find("recursion depth") !=
+            std::string::npos);
+}
+
+TEST_CASE("Reflection composite blends selected source",
+          "[raytracing][reflections]")
+{
+    const std::array<float, 3> base{0.2F, 0.2F, 0.2F};
+    const std::array<float, 3> hardware{1.0F, 0.0F, 0.0F};
+    const std::array<float, 3> environment{0.0F, 0.0F, 1.0F};
+
+    const lg::rt::ReflectionCompositePlan hardware_plan{
+        .mode = lg::rt::ReflectionCompositeMode::hardware_rt,
+        .reflectance = 0.5F,
+    };
+    const auto hardware_color = lg::rt::composite_reflection_or_fallback(
+        base, hardware, environment, hardware_plan);
+    REQUIRE(hardware_color[0] == Catch::Approx(0.6F));
+    REQUIRE(hardware_color[2] == Catch::Approx(0.1F));
+
+    const lg::rt::ReflectionCompositePlan fallback_plan{
+        .mode = lg::rt::ReflectionCompositeMode::environment_fallback,
+        .reflectance = 0.5F,
+    };
+    const auto fallback_color = lg::rt::composite_reflection_or_fallback(
+        base, hardware, environment, fallback_plan);
+    REQUIRE(fallback_color[0] == Catch::Approx(0.1F));
+    REQUIRE(fallback_color[2] == Catch::Approx(0.6F));
+}

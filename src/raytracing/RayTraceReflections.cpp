@@ -82,4 +82,48 @@ std::array<float, 3> blend_reflection(std::array<float, 3> base_color,
     };
 }
 
+ReflectionCompositePlan
+plan_reflection_composite(const ReflectionRayPlan& reflection_plan,
+                          bool allow_environment_fallback,
+                          float reflectance) noexcept
+{
+    const float amount = std::clamp(reflectance, 0.0F, 1.0F);
+    if (reflection_plan.should_trace) {
+        return ReflectionCompositePlan{
+            .mode = ReflectionCompositeMode::hardware_rt,
+            .reflectance = amount,
+        };
+    }
+    if (allow_environment_fallback && amount > 0.0F) {
+        return ReflectionCompositePlan{
+            .mode = ReflectionCompositeMode::environment_fallback,
+            .fallback_reason = reflection_plan.skip_reason,
+            .reflectance = amount,
+        };
+    }
+    return ReflectionCompositePlan{
+        .mode = ReflectionCompositeMode::disabled,
+        .fallback_reason = reflection_plan.skip_reason,
+    };
+}
+
+std::array<float, 3> composite_reflection_or_fallback(
+    std::array<float, 3> base_color,
+    std::array<float, 3> hardware_reflection_color,
+    std::array<float, 3> environment_reflection_color,
+    const ReflectionCompositePlan& plan) noexcept
+{
+    switch (plan.mode) {
+    case ReflectionCompositeMode::hardware_rt:
+        return blend_reflection(
+            base_color, hardware_reflection_color, plan.reflectance);
+    case ReflectionCompositeMode::environment_fallback:
+        return blend_reflection(
+            base_color, environment_reflection_color, plan.reflectance);
+    case ReflectionCompositeMode::disabled:
+        return base_color;
+    }
+    return base_color;
+}
+
 } // namespace lg::rt
