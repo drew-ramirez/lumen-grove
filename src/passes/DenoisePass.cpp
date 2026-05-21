@@ -7,6 +7,15 @@
 
 namespace lg::passes {
 
+namespace {
+
+[[nodiscard]] float luminance(glm::vec3 color) noexcept
+{
+    return glm::dot(color, glm::vec3{0.2126F, 0.7152F, 0.0722F});
+}
+
+} // namespace
+
 DenoiseGuidePlan plan_denoise_guides(DenoiseSettings settings,
                                      bool raw_radiance_available,
                                      bool guides_available)
@@ -62,6 +71,40 @@ float denoise_guide_edge_weight(const DenoiseGuidePixel& center,
         weight *= std::exp(-glm::length(center.albedo - neighbor.albedo));
     }
     return std::clamp(weight, 0.0F, 1.0F);
+}
+
+glm::vec3
+spatial_denoise_weighted_average(std::span<const glm::vec3> colors,
+                                 std::span<const float> weights) noexcept
+{
+    if (colors.empty() || colors.size() != weights.size()) {
+        return glm::vec3{0.0F};
+    }
+
+    glm::vec3 sum{0.0F};
+    float weight_sum = 0.0F;
+    for (std::size_t index = 0; index < colors.size(); ++index) {
+        const float weight = std::max(weights[index], 0.0F);
+        sum += colors[index] * weight;
+        weight_sum += weight;
+    }
+
+    if (weight_sum <= 0.0F) {
+        return glm::vec3{0.0F};
+    }
+    return sum / weight_sum;
+}
+
+DenoiseComparison
+compare_spatial_denoise_result(glm::vec3 raw_color,
+                               glm::vec3 denoised_color,
+                               float visible_threshold) noexcept
+{
+    const float delta = luminance(denoised_color) - luminance(raw_color);
+    return DenoiseComparison{
+        .luminance_delta = delta,
+        .visibly_changed = std::abs(delta) >= std::max(visible_threshold, 0.0F),
+    };
 }
 
 } // namespace lg::passes

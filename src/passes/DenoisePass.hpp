@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <span>
 #include <string>
 
 #include <glm/vec3.hpp>
@@ -32,6 +33,11 @@ struct DenoiseGuidePlan {
     DenoiseSettings settings{};
 };
 
+struct DenoiseComparison {
+    float luminance_delta{0.0F};
+    bool visibly_changed{false};
+};
+
 [[nodiscard]] DenoiseGuidePlan plan_denoise_guides(DenoiseSettings settings,
                                                    bool raw_radiance_available,
                                                    bool guides_available);
@@ -39,5 +45,12 @@ struct DenoiseGuidePlan {
 denoise_guide_edge_weight(const DenoiseGuidePixel& center,
                           const DenoiseGuidePixel& neighbor,
                           const DenoiseSettings& settings) noexcept;
+[[nodiscard]] glm::vec3
+spatial_denoise_weighted_average(std::span<const glm::vec3> colors,
+                                 std::span<const float> weights) noexcept;
+[[nodiscard]] DenoiseComparison
+compare_spatial_denoise_result(glm::vec3 raw_color,
+                               glm::vec3 denoised_color,
+                               float visible_threshold = 0.02F) noexcept;
 
 } // namespace lg::passes

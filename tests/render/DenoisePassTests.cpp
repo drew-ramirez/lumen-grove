@@ -1,5 +1,7 @@
 #include "passes/DenoisePass.hpp"
 
+#include <array>
+
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
@@ -46,4 +48,34 @@ TEST_CASE("Denoise guide edge weight rejects object discontinuities",
     neighbor.depth = center.depth + 0.01F;
     REQUIRE(lg::passes::denoise_guide_edge_weight(center, neighbor, settings) >
             0.0F);
+}
+
+TEST_CASE("Spatial denoise weighted average ignores negative weights",
+          "[render][denoise]")
+{
+    const std::array colors{
+        glm::vec3{1.0F, 0.0F, 0.0F},
+        glm::vec3{0.0F, 1.0F, 0.0F},
+        glm::vec3{0.0F, 0.0F, 1.0F},
+    };
+    const std::array weights{1.0F, -4.0F, 3.0F};
+
+    const auto denoised =
+        lg::passes::spatial_denoise_weighted_average(colors, weights);
+    REQUIRE(denoised.x == Catch::Approx(0.25F));
+    REQUIRE(denoised.y == Catch::Approx(0.0F));
+    REQUIRE(denoised.z == Catch::Approx(0.75F));
+}
+
+TEST_CASE("Spatial denoise comparison reports visible luminance changes",
+          "[render][denoise]")
+{
+    const auto stable = lg::passes::compare_spatial_denoise_result(
+        glm::vec3{0.2F, 0.2F, 0.2F}, glm::vec3{0.205F, 0.205F, 0.205F});
+    REQUIRE_FALSE(stable.visibly_changed);
+
+    const auto changed = lg::passes::compare_spatial_denoise_result(
+        glm::vec3{0.2F, 0.2F, 0.2F}, glm::vec3{0.3F, 0.3F, 0.3F});
+    REQUIRE(changed.visibly_changed);
+    REQUIRE(changed.luminance_delta > 0.09F);
 }

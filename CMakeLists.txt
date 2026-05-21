@@ -329,6 +329,7 @@ set(LUMEN_GROVE_SHADERS
     ${CMAKE_SOURCE_DIR}/shaders/deferred/gbuffer.frag
     ${CMAKE_SOURCE_DIR}/shaders/deferred/gbuffer.vert
     ${CMAKE_SOURCE_DIR}/shaders/deferred/lighting.frag
+    ${CMAKE_SOURCE_DIR}/shaders/post/atrous_denoise.comp
     ${CMAKE_SOURCE_DIR}/shaders/post/bilateral_blur.frag
     ${CMAKE_SOURCE_DIR}/shaders/post/blur.frag
     ${CMAKE_SOURCE_DIR}/shaders/post/bright_extract.frag
