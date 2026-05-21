@@ -7,6 +7,7 @@
 #include <string>
 
 #include <glm/mat4x4.hpp>
+#include <glm/vec3.hpp>
 #include <volk.h>
 
 namespace lg::rt {
@@ -43,6 +44,19 @@ struct PathTraceDispatchPlan {
     PathTraceTargetsUsage targets{};
 };
 
+struct AnalyticPathTraceSphere {
+    glm::vec3 center{0.0F, 0.0F, 0.0F};
+    float radius{1.0F};
+    glm::vec3 albedo{0.8F, 0.3F, 0.2F};
+};
+
+struct AnalyticPathTraceScene {
+    AnalyticPathTraceSphere sphere{};
+    float ground_y{-1.0F};
+    glm::vec3 ground_albedo{0.55F, 0.55F, 0.5F};
+    glm::vec3 sky_color{0.08F, 0.12F, 0.2F};
+};
+
 [[nodiscard]] PathTraceDispatchPlan
 plan_compute_path_trace_dispatch(const RayTracingCapabilities& capabilities,
                                  PathTraceSettings settings) noexcept;
@@ -50,5 +64,11 @@ plan_compute_path_trace_dispatch(const RayTracingCapabilities& capabilities,
 make_path_trace_uniforms(const PathTraceDispatchPlan& plan,
                          std::uint32_t frame_index,
                          std::uint32_t accumulated_samples) noexcept;
+[[nodiscard]] AnalyticPathTraceScene
+make_default_analytic_path_trace_scene() noexcept;
+[[nodiscard]] glm::vec3
+sample_analytic_path_trace_scene(const AnalyticPathTraceScene& scene,
+                                 glm::vec3 ray_origin,
+                                 glm::vec3 ray_direction) noexcept;
 
 } // namespace lg::rt

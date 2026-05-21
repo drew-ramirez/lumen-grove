@@ -1,6 +1,35 @@
 #include "raytracing/PathTracer.hpp"
 
+#include <algorithm>
+#include <cmath>
+
+#include <glm/geometric.hpp>
+
 namespace lg::rt {
+namespace {
+
+[[nodiscard]] bool intersect_sphere(const AnalyticPathTraceSphere& sphere,
+                                    glm::vec3 origin,
+                                    glm::vec3 direction,
+                                    float& t) noexcept
+{
+    const glm::vec3 oc = origin - sphere.center;
+    const float a = glm::dot(direction, direction);
+    const float half_b = glm::dot(oc, direction);
+    const float c = glm::dot(oc, oc) - sphere.radius * sphere.radius;
+    const float discriminant = half_b * half_b - a * c;
+    if (discriminant < 0.0F) {
+        return false;
+    }
+    const float root = (-half_b - std::sqrt(discriminant)) / a;
+    if (root <= 0.001F) {
+        return false;
+    }
+    t = root;
+    return true;
+}
+
+} // namespace
 
 PathTraceDispatchPlan
 plan_compute_path_trace_dispatch(const RayTracingCapabilities& capabilities,
@@ -45,6 +74,34 @@ make_path_trace_uniforms(const PathTraceDispatchPlan& plan,
         .max_bounces = plan.settings.max_bounces,
         .rng_seed = plan.settings.rng_seed,
     };
+}
+
+AnalyticPathTraceScene make_default_analytic_path_trace_scene() noexcept
+{
+    return AnalyticPathTraceScene{};
+}
+
+glm::vec3 sample_analytic_path_trace_scene(const AnalyticPathTraceScene& scene,
+                                           glm::vec3 ray_origin,
+                                           glm::vec3 ray_direction) noexcept
+{
+    const glm::vec3 direction = glm::normalize(ray_direction);
+    float sphere_t = 0.0F;
+    if (intersect_sphere(scene.sphere, ray_origin, direction, sphere_t)) {
+        const glm::vec3 hit = ray_origin + direction * sphere_t;
+        const glm::vec3 normal = glm::normalize(hit - scene.sphere.center);
+        const glm::vec3 light = glm::normalize(glm::vec3{-0.4F, 1.0F, -0.2F});
+        const float lambert = std::clamp(glm::dot(normal, light), 0.1F, 1.0F);
+        return scene.sphere.albedo * lambert;
+    }
+    if (direction.y < -0.001F) {
+        const float t = (scene.ground_y - ray_origin.y) / direction.y;
+        if (t > 0.001F) {
+            return scene.ground_albedo * 0.55F;
+        }
+    }
+    const float sky = std::clamp(direction.y * 0.5F + 0.5F, 0.0F, 1.0F);
+    return scene.sky_color * (0.5F + sky);
 }
 
 } // namespace lg::rt

@@ -319,6 +319,7 @@ set(LUMEN_GROVE_SHADERS
     ${CMAKE_SOURCE_DIR}/shaders/compute/light_cull.comp
     ${CMAKE_SOURCE_DIR}/shaders/compute/particle_collision.comp
     ${CMAKE_SOURCE_DIR}/shaders/compute/particle_update.comp
+    ${CMAKE_SOURCE_DIR}/shaders/compute/pathtrace_spheres.comp
     ${CMAKE_SOURCE_DIR}/shaders/compute/sdf_preview.comp
     ${CMAKE_SOURCE_DIR}/shaders/compute/spatial_hash_build.comp
     ${CMAKE_SOURCE_DIR}/shaders/compute/spatial_hash_reset.comp

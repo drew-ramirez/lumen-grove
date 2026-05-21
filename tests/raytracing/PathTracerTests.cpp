@@ -1,5 +1,6 @@
 #include "raytracing/PathTracer.hpp"
 
+#include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
 TEST_CASE("Compute path trace dispatch is independent from hardware RT support",
@@ -63,4 +64,23 @@ TEST_CASE("Path trace uniforms carry deterministic sample state",
     REQUIRE(uniforms.accumulated_samples == 12U);
     REQUIRE(uniforms.max_bounces == 4U);
     REQUIRE(uniforms.rng_seed == 1U);
+}
+
+TEST_CASE("Analytic path traced scene distinguishes sphere ground and sky",
+          "[raytracing][pathtracer]")
+{
+    const auto scene = lg::rt::make_default_analytic_path_trace_scene();
+    const glm::vec3 origin{0.0F, 0.0F, -4.0F};
+
+    const auto sphere = lg::rt::sample_analytic_path_trace_scene(
+        scene, origin, glm::vec3{0.0F, 0.0F, 1.0F});
+    REQUIRE(sphere.r > sphere.b);
+
+    const auto ground = lg::rt::sample_analytic_path_trace_scene(
+        scene, origin, glm::vec3{0.0F, -0.5F, 1.0F});
+    REQUIRE(ground.r == Catch::Approx(scene.ground_albedo.r * 0.55F));
+
+    const auto sky = lg::rt::sample_analytic_path_trace_scene(
+        scene, origin, glm::vec3{0.0F, 1.0F, 0.0F});
+    REQUIRE(sky.b > 0.0F);
 }
