@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <numbers>
 
 #include <glm/geometric.hpp>
 
@@ -138,6 +139,58 @@ glm::vec3 accumulate_hdr_sample(glm::vec3 previous_average,
 {
     const float count = static_cast<float>(previous_samples);
     return (previous_average * count + sample) / (count + 1.0F);
+}
+
+std::uint32_t path_trace_pcg_hash(std::uint32_t value) noexcept
+{
+    value = value * 747796405U + 2891336453U;
+    const std::uint32_t shift = (value >> 28U) + 4U;
+    value = ((value >> shift) ^ value) * 277803737U;
+    return (value >> 22U) ^ value;
+}
+
+float path_trace_random01(std::uint32_t& state) noexcept
+{
+    state = path_trace_pcg_hash(state);
+    return static_cast<float>(state) * (1.0F / 4294967296.0F);
+}
+
+glm::vec3 cosine_weighted_hemisphere_sample(float u0, float u1) noexcept
+{
+    const float phi = 2.0F * std::numbers::pi_v<float> * u0;
+    const float radius = std::sqrt(std::clamp(u1, 0.0F, 1.0F));
+    const float z = std::sqrt(std::max(0.0F, 1.0F - radius * radius));
+    return {std::cos(phi) * radius, std::sin(phi) * radius, z};
+}
+
+glm::vec3 path_trace_sampling_debug_color(PathTraceSamplingDebugMode mode,
+                                          std::uint32_t pixel_x,
+                                          std::uint32_t pixel_y,
+                                          std::uint32_t frame_index,
+                                          std::uint32_t seed) noexcept
+{
+    std::uint32_t state =
+        seed ^ (pixel_x * 1973U) ^ (pixel_y * 9277U) ^ (frame_index * 26699U);
+    switch (mode) {
+    case PathTraceSamplingDebugMode::none:
+        return {0.0F, 0.0F, 0.0F};
+    case PathTraceSamplingDebugMode::rng_noise: {
+        const float value = path_trace_random01(state);
+        return {value, value, value};
+    }
+    case PathTraceSamplingDebugMode::pixel_hash:
+        return {
+            path_trace_random01(state),
+            path_trace_random01(state),
+            path_trace_random01(state),
+        };
+    case PathTraceSamplingDebugMode::hemisphere_z: {
+        const auto sample = cosine_weighted_hemisphere_sample(
+            path_trace_random01(state), path_trace_random01(state));
+        return {sample.z, sample.z, sample.z};
+    }
+    }
+    return {0.0F, 0.0F, 0.0F};
 }
 
 } // namespace lg::rt

@@ -77,6 +77,13 @@ struct PathTraceAccumulationReset {
     std::vector<std::string> reasons{};
 };
 
+enum class PathTraceSamplingDebugMode {
+    none,
+    rng_noise,
+    pixel_hash,
+    hemisphere_z,
+};
+
 [[nodiscard]] PathTraceDispatchPlan
 plan_compute_path_trace_dispatch(const RayTracingCapabilities& capabilities,
                                  PathTraceSettings settings) noexcept;
@@ -96,5 +103,15 @@ evaluate_path_trace_accumulation_reset(const PathTraceHistoryKey& previous,
 [[nodiscard]] glm::vec3 accumulate_hdr_sample(glm::vec3 previous_average,
                                               glm::vec3 sample,
                                               std::uint32_t previous_samples);
+[[nodiscard]] std::uint32_t path_trace_pcg_hash(std::uint32_t value) noexcept;
+[[nodiscard]] float path_trace_random01(std::uint32_t& state) noexcept;
+[[nodiscard]] glm::vec3 cosine_weighted_hemisphere_sample(float u0,
+                                                          float u1) noexcept;
+[[nodiscard]] glm::vec3
+path_trace_sampling_debug_color(PathTraceSamplingDebugMode mode,
+                                std::uint32_t pixel_x,
+                                std::uint32_t pixel_y,
+                                std::uint32_t frame_index,
+                                std::uint32_t seed) noexcept;
 
 } // namespace lg::rt

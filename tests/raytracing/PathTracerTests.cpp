@@ -123,3 +123,42 @@ TEST_CASE("Path trace HDR accumulation averages in linear space",
     REQUIRE(accumulated.g == Catch::Approx(1.5F));
     REQUIRE(accumulated.b == Catch::Approx(1.0F));
 }
+
+TEST_CASE("Path trace RNG is deterministic per seed and advances state",
+          "[raytracing][pathtracer]")
+{
+    std::uint32_t a = 123U;
+    std::uint32_t b = 123U;
+
+    const float first_a = lg::rt::path_trace_random01(a);
+    const float second_a = lg::rt::path_trace_random01(a);
+    const float first_b = lg::rt::path_trace_random01(b);
+
+    REQUIRE(first_a == Catch::Approx(first_b));
+    REQUIRE(first_a >= 0.0F);
+    REQUIRE(first_a < 1.0F);
+    REQUIRE(second_a != Catch::Approx(first_a));
+}
+
+TEST_CASE("Path trace cosine hemisphere samples stay above surface",
+          "[raytracing][pathtracer]")
+{
+    const auto sample = lg::rt::cosine_weighted_hemisphere_sample(0.25F, 0.5F);
+
+    REQUIRE(sample.z > 0.0F);
+    REQUIRE(sample.x * sample.x + sample.y * sample.y + sample.z * sample.z ==
+            Catch::Approx(1.0F));
+}
+
+TEST_CASE("Path trace sampling debug colors expose changing patterns",
+          "[raytracing][pathtracer]")
+{
+    const auto a = lg::rt::path_trace_sampling_debug_color(
+        lg::rt::PathTraceSamplingDebugMode::pixel_hash, 1U, 2U, 3U, 4U);
+    const auto b = lg::rt::path_trace_sampling_debug_color(
+        lg::rt::PathTraceSamplingDebugMode::pixel_hash, 2U, 2U, 3U, 4U);
+
+    REQUIRE((a.r != b.r || a.g != b.g || a.b != b.b));
+    REQUIRE(a.r >= 0.0F);
+    REQUIRE(a.r < 1.0F);
+}
