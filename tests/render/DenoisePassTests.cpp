@@ -1,5 +1,6 @@
 #include "passes/DenoisePass.hpp"
 
+#include <algorithm>
 #include <array>
 
 #include <catch2/catch_approx.hpp>
@@ -78,4 +79,60 @@ TEST_CASE("Spatial denoise comparison reports visible luminance changes",
         glm::vec3{0.2F, 0.2F, 0.2F}, glm::vec3{0.3F, 0.3F, 0.3F});
     REQUIRE(changed.visibly_changed);
     REQUIRE(changed.luminance_delta > 0.09F);
+}
+
+TEST_CASE("Temporal denoise rejects unstable history", "[render][denoise]")
+{
+    const lg::passes::TemporalDenoiseHistorySample current{
+        .depth = 0.8F,
+        .normal = glm::vec3{0.0F, 1.0F, 0.0F},
+        .object_id = 3U,
+        .motion_pixels = 3.5F,
+        .disoccluded = true,
+    };
+    const lg::passes::TemporalDenoiseHistorySample history{
+        .depth = 0.7F,
+        .normal = glm::vec3{1.0F, 0.0F, 0.0F},
+        .object_id = 9U,
+    };
+
+    const auto rejection =
+        lg::passes::evaluate_temporal_denoise_rejection(current, history);
+    REQUIRE(rejection.reject);
+    REQUIRE(std::find(rejection.reasons.begin(),
+                      rejection.reasons.end(),
+                      "disocclusion") != rejection.reasons.end());
+    REQUIRE(std::find(rejection.reasons.begin(),
+                      rejection.reasons.end(),
+                      "object id") != rejection.reasons.end());
+    REQUIRE(std::find(rejection.reasons.begin(),
+                      rejection.reasons.end(),
+                      "depth") != rejection.reasons.end());
+    REQUIRE(std::find(rejection.reasons.begin(),
+                      rejection.reasons.end(),
+                      "normal") != rejection.reasons.end());
+    REQUIRE(std::find(rejection.reasons.begin(),
+                      rejection.reasons.end(),
+                      "motion") != rejection.reasons.end());
+}
+
+TEST_CASE("Temporal denoise keeps stable matching history", "[render][denoise]")
+{
+    const lg::passes::TemporalDenoiseHistorySample current{
+        .depth = 0.802F,
+        .normal = glm::vec3{0.0F, 1.0F, 0.0F},
+        .object_id = 3U,
+        .motion_pixels = 0.5F,
+    };
+    const lg::passes::TemporalDenoiseHistorySample history{
+        .depth = 0.8F,
+        .normal = glm::vec3{0.0F, 0.999F, 0.001F},
+        .object_id = 3U,
+        .motion_pixels = 0.25F,
+    };
+
+    const auto rejection =
+        lg::passes::evaluate_temporal_denoise_rejection(current, history);
+    REQUIRE_FALSE(rejection.reject);
+    REQUIRE(rejection.reasons.empty());
 }

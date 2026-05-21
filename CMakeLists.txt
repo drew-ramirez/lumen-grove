@@ -338,6 +338,7 @@ set(LUMEN_GROVE_SHADERS
     ${CMAKE_SOURCE_DIR}/shaders/post/ssao.frag
     ${CMAKE_SOURCE_DIR}/shaders/post/ssr.frag
     ${CMAKE_SOURCE_DIR}/shaders/post/taa.frag
+    ${CMAKE_SOURCE_DIR}/shaders/post/temporal_denoise.comp
     ${CMAKE_SOURCE_DIR}/shaders/post/tonemap.frag
     ${CMAKE_SOURCE_DIR}/shaders/post/velocity.frag
     ${CMAKE_SOURCE_DIR}/shaders/raytracing/basic.rchit

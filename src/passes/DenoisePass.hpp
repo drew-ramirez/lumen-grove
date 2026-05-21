@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <span>
 #include <string>
+#include <vector>
 
 #include <glm/vec3.hpp>
 
@@ -38,6 +39,27 @@ struct DenoiseComparison {
     bool visibly_changed{false};
 };
 
+struct TemporalDenoiseHistorySample {
+    float depth{1.0F};
+    glm::vec3 normal{0.0F, 1.0F, 0.0F};
+    std::uint32_t object_id{0U};
+    float motion_pixels{0.0F};
+    bool disoccluded{false};
+    bool camera_cut{false};
+};
+
+struct TemporalDenoiseThresholds {
+    float max_depth_delta{0.01F};
+    float min_normal_dot{0.95F};
+    float max_motion_pixels{2.0F};
+    bool reject_object_id_changes{true};
+};
+
+struct TemporalDenoiseRejection {
+    bool reject{false};
+    std::vector<std::string> reasons{};
+};
+
 [[nodiscard]] DenoiseGuidePlan plan_denoise_guides(DenoiseSettings settings,
                                                    bool raw_radiance_available,
                                                    bool guides_available);
@@ -52,5 +74,9 @@ spatial_denoise_weighted_average(std::span<const glm::vec3> colors,
 compare_spatial_denoise_result(glm::vec3 raw_color,
                                glm::vec3 denoised_color,
                                float visible_threshold = 0.02F) noexcept;
+[[nodiscard]] TemporalDenoiseRejection evaluate_temporal_denoise_rejection(
+    const TemporalDenoiseHistorySample& current,
+    const TemporalDenoiseHistorySample& history,
+    const TemporalDenoiseThresholds& thresholds = {});
 
 } // namespace lg::passes

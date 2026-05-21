@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 #include <glm/geometric.hpp>
 
@@ -105,6 +106,51 @@ compare_spatial_denoise_result(glm::vec3 raw_color,
         .luminance_delta = delta,
         .visibly_changed = std::abs(delta) >= std::max(visible_threshold, 0.0F),
     };
+}
+
+TemporalDenoiseRejection
+evaluate_temporal_denoise_rejection(const TemporalDenoiseHistorySample& current,
+                                    const TemporalDenoiseHistorySample& history,
+                                    const TemporalDenoiseThresholds& thresholds)
+{
+    TemporalDenoiseRejection rejection{};
+    auto reject_for = [&rejection](std::string reason) {
+        rejection.reject = true;
+        rejection.reasons.emplace_back(std::move(reason));
+    };
+
+    if (current.camera_cut || history.camera_cut) {
+        reject_for("camera cut");
+    }
+    if (current.disoccluded || history.disoccluded) {
+        reject_for("disocclusion");
+    }
+    if (thresholds.reject_object_id_changes &&
+        current.object_id != history.object_id) {
+        reject_for("object id");
+    }
+
+    const float max_depth_delta = std::max(thresholds.max_depth_delta, 0.0F);
+    if (std::abs(current.depth - history.depth) > max_depth_delta) {
+        reject_for("depth");
+    }
+
+    const float min_normal_dot =
+        std::clamp(thresholds.min_normal_dot, 0.0F, 1.0F);
+    const float normal_dot = glm::dot(glm::normalize(current.normal),
+                                      glm::normalize(history.normal));
+    if (normal_dot < min_normal_dot) {
+        reject_for("normal");
+    }
+
+    const float max_motion_pixels =
+        std::max(thresholds.max_motion_pixels, 0.0F);
+    if (current.motion_pixels > max_motion_pixels ||
+        history.motion_pixels > max_motion_pixels) {
+        reject_for("motion");
+    }
+
+    return rejection;
 }
 
 } // namespace lg::passes

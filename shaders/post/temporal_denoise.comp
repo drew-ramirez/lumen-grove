@@ -1,0 +1,31 @@
+#version 460
+
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+
+layout(set = 0, binding = 0, rgba16f) uniform readonly image2D currentRadiance;
+layout(set = 0, binding = 1, rgba16f) uniform readonly image2D historyRadiance;
+layout(set = 0, binding = 2, r32f) uniform readonly image2D rejectionMask;
+layout(set = 0, binding = 3, rgba16f) uniform writeonly image2D temporalRadiance;
+
+layout(push_constant) uniform TemporalDenoiseParams
+{
+    float historyWeight;
+}
+params;
+
+void main()
+{
+    const ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+    const ivec2 extent = imageSize(currentRadiance);
+    if (pixel.x >= extent.x || pixel.y >= extent.y) {
+        return;
+    }
+
+    const vec3 current = imageLoad(currentRadiance, pixel).rgb;
+    const vec3 history = imageLoad(historyRadiance, pixel).rgb;
+    const float rejected = imageLoad(rejectionMask, pixel).r;
+    const float historyWeight =
+        rejected > 0.5 ? 0.0 : clamp(params.historyWeight, 0.0, 0.98);
+    const vec3 color = mix(current, history, historyWeight);
+    imageStore(temporalRadiance, pixel, vec4(color, 1.0));
+}
