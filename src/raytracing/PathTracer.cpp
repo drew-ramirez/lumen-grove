@@ -104,4 +104,40 @@ glm::vec3 sample_analytic_path_trace_scene(const AnalyticPathTraceScene& scene,
     return scene.sky_color * (0.5F + sky);
 }
 
+PathTraceAccumulationReset
+evaluate_path_trace_accumulation_reset(const PathTraceHistoryKey& previous,
+                                       const PathTraceHistoryKey& current)
+{
+    PathTraceAccumulationReset reset{};
+    if (previous.extent.width != current.extent.width ||
+        previous.extent.height != current.extent.height) {
+        reset.reasons.emplace_back("resolution");
+    }
+    if (previous.camera_revision != current.camera_revision) {
+        reset.reasons.emplace_back("camera");
+    }
+    if (previous.scene_revision != current.scene_revision) {
+        reset.reasons.emplace_back("scene");
+    }
+    if (previous.material_revision != current.material_revision) {
+        reset.reasons.emplace_back("material");
+    }
+    if (previous.lighting_revision != current.lighting_revision) {
+        reset.reasons.emplace_back("lighting");
+    }
+    if (previous.denoiser_revision != current.denoiser_revision) {
+        reset.reasons.emplace_back("denoiser");
+    }
+    reset.should_reset = !reset.reasons.empty();
+    return reset;
+}
+
+glm::vec3 accumulate_hdr_sample(glm::vec3 previous_average,
+                                glm::vec3 sample,
+                                std::uint32_t previous_samples)
+{
+    const float count = static_cast<float>(previous_samples);
+    return (previous_average * count + sample) / (count + 1.0F);
+}
+
 } // namespace lg::rt

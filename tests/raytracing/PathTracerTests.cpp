@@ -84,3 +84,42 @@ TEST_CASE("Analytic path traced scene distinguishes sphere ground and sky",
         scene, origin, glm::vec3{0.0F, 1.0F, 0.0F});
     REQUIRE(sky.b > 0.0F);
 }
+
+TEST_CASE("Path trace accumulation reset reports invalidating changes",
+          "[raytracing][pathtracer]")
+{
+    const lg::rt::PathTraceHistoryKey previous{
+        .extent = {.width = 320U, .height = 180U},
+        .camera_revision = 1U,
+        .scene_revision = 2U,
+        .material_revision = 3U,
+        .lighting_revision = 4U,
+        .denoiser_revision = 5U,
+    };
+    auto current = previous;
+    current.extent.width = 640U;
+    current.camera_revision = 2U;
+    current.material_revision = 4U;
+
+    const auto reset =
+        lg::rt::evaluate_path_trace_accumulation_reset(previous, current);
+
+    REQUIRE(reset.should_reset);
+    REQUIRE(reset.reasons.size() == 3U);
+    REQUIRE(reset.reasons[0] == "resolution");
+    REQUIRE(reset.reasons[1] == "camera");
+    REQUIRE(reset.reasons[2] == "material");
+}
+
+TEST_CASE("Path trace HDR accumulation averages in linear space",
+          "[raytracing][pathtracer]")
+{
+    const glm::vec3 average{2.0F, 1.0F, 0.5F};
+    const glm::vec3 sample{4.0F, 3.0F, 2.5F};
+
+    const auto accumulated = lg::rt::accumulate_hdr_sample(average, sample, 3U);
+
+    REQUIRE(accumulated.r == Catch::Approx(2.5F));
+    REQUIRE(accumulated.g == Catch::Approx(1.5F));
+    REQUIRE(accumulated.b == Catch::Approx(1.0F));
+}

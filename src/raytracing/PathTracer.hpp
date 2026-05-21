@@ -5,6 +5,7 @@
 
 #include <cstdint>
 #include <string>
+#include <vector>
 
 #include <glm/mat4x4.hpp>
 #include <glm/vec3.hpp>
@@ -57,6 +58,25 @@ struct AnalyticPathTraceScene {
     glm::vec3 sky_color{0.08F, 0.12F, 0.2F};
 };
 
+struct PathTraceHistoryKey {
+    RaygenDebugExtent extent{};
+    std::uint64_t camera_revision{0U};
+    std::uint64_t scene_revision{0U};
+    std::uint64_t material_revision{0U};
+    std::uint64_t lighting_revision{0U};
+    std::uint64_t denoiser_revision{0U};
+};
+
+struct PathTraceAccumulationState {
+    PathTraceHistoryKey key{};
+    std::uint32_t accumulated_samples{0U};
+};
+
+struct PathTraceAccumulationReset {
+    bool should_reset{false};
+    std::vector<std::string> reasons{};
+};
+
 [[nodiscard]] PathTraceDispatchPlan
 plan_compute_path_trace_dispatch(const RayTracingCapabilities& capabilities,
                                  PathTraceSettings settings) noexcept;
@@ -70,5 +90,11 @@ make_default_analytic_path_trace_scene() noexcept;
 sample_analytic_path_trace_scene(const AnalyticPathTraceScene& scene,
                                  glm::vec3 ray_origin,
                                  glm::vec3 ray_direction) noexcept;
+[[nodiscard]] PathTraceAccumulationReset
+evaluate_path_trace_accumulation_reset(const PathTraceHistoryKey& previous,
+                                       const PathTraceHistoryKey& current);
+[[nodiscard]] glm::vec3 accumulate_hdr_sample(glm::vec3 previous_average,
+                                              glm::vec3 sample,
+                                              std::uint32_t previous_samples);
 
 } // namespace lg::rt
