@@ -53,6 +53,7 @@ set(LUMEN_GROVE_CORE_SOURCES
     src/passes/CascadedShadowPass.cpp
     src/passes/BloomPass.cpp
     src/passes/ComputeImagePass.cpp
+    src/passes/DenoisePass.cpp
     src/passes/ClearPass.cpp
     src/passes/ClusteredLightingPass.cpp
     src/passes/DeferredLightingPass.cpp
@@ -162,6 +163,7 @@ set(LUMEN_GROVE_CORE_HEADERS
     src/passes/CascadedShadowPass.hpp
     src/passes/BloomPass.hpp
     src/passes/ComputeImagePass.hpp
+    src/passes/DenoisePass.hpp
     src/passes/ClearPass.hpp
     src/passes/ClusteredLightingPass.hpp
     src/passes/DeferredLightingPass.hpp
@@ -473,6 +475,7 @@ add_executable(lumen_grove_tests
     tests/render/BatcherTests.cpp
     tests/render/AdvancedRasterPipelineTests.cpp
     tests/render/CullingTests.cpp
+    tests/render/DenoisePassTests.cpp
     tests/render/GpuDrivenFeatureTests.cpp
     tests/render/GpuProfilerTests.cpp
     tests/render/DescriptorModelTests.cpp
@@ -561,6 +564,7 @@ set(LUMEN_GROVE_FORMAT_FILES
     tests/render/BatcherTests.cpp
     tests/render/AdvancedRasterPipelineTests.cpp
     tests/render/CullingTests.cpp
+    tests/render/DenoisePassTests.cpp
     tests/render/GpuDrivenFeatureTests.cpp
     tests/render/GpuProfilerTests.cpp
     tests/render/DescriptorModelTests.cpp
