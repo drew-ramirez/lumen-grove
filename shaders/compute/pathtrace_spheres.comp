@@ -1,5 +1,7 @@
 #version 460
 
+#include "common/pathtrace_bsdf.glsl"
+#include "common/pathtrace_lights.glsl"
 #include "common/pathtrace_random.glsl"
 
 layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
@@ -57,7 +59,7 @@ void main()
         const vec3 normal = normalize(hit);
         const float lambert =
             clamp(dot(normal, normalize(vec3(-0.4, 1.0, -0.2))), 0.1, 1.0);
-        color = vec3(0.8, 0.3, 0.2) * lambert;
+        color = lgDiffuseDirect(vec3(0.8, 0.3, 0.2), lambert);
     } else if (direction.y < -0.001) {
         color = vec3(0.55, 0.55, 0.5) * 0.55;
     } else {

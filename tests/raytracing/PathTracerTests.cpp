@@ -162,3 +162,43 @@ TEST_CASE("Path trace sampling debug colors expose changing patterns",
     REQUIRE(a.r >= 0.0F);
     REQUIRE(a.r < 1.0F);
 }
+
+TEST_CASE("Path trace MIS power heuristic can be toggled",
+          "[raytracing][pathtracer]")
+{
+    REQUIRE(lg::rt::mis_power_heuristic(0.5F, 0.5F, true) ==
+            Catch::Approx(0.5F));
+    REQUIRE(lg::rt::mis_power_heuristic(0.25F, 0.75F, true) ==
+            Catch::Approx(0.1F));
+    REQUIRE(lg::rt::mis_power_heuristic(0.25F, 0.75F, false) ==
+            Catch::Approx(1.0F));
+}
+
+TEST_CASE("Path trace materials evaluate direct light and emission",
+          "[raytracing][pathtracer]")
+{
+    const lg::rt::PathTraceMaterial diffuse{
+        .type = lg::rt::PathTraceMaterialType::diffuse,
+        .albedo = {0.8F, 0.4F, 0.2F},
+    };
+    const lg::rt::PathTraceDirectLightSettings settings{
+        .direct_light_sampling = true,
+        .multiple_importance_sampling = false,
+    };
+
+    const auto lit = lg::rt::shade_path_trace_direct_light(
+        diffuse, glm::vec3{2.0F, 2.0F, 2.0F}, 0.5F, settings);
+    REQUIRE(lit.r == Catch::Approx(0.8F));
+    REQUIRE(lit.g == Catch::Approx(0.4F));
+    REQUIRE(lit.b == Catch::Approx(0.2F));
+
+    const lg::rt::PathTraceMaterial emissive{
+        .type = lg::rt::PathTraceMaterialType::emissive,
+        .emission = {4.0F, 3.0F, 2.0F},
+    };
+    const auto emitted = lg::rt::shade_path_trace_direct_light(
+        emissive, glm::vec3{1.0F}, 1.0F, settings);
+    REQUIRE(emitted.r == Catch::Approx(4.0F));
+    REQUIRE(emitted.g == Catch::Approx(3.0F));
+    REQUIRE(emitted.b == Catch::Approx(2.0F));
+}

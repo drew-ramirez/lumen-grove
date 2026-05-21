@@ -385,6 +385,8 @@ set(LUMEN_GROVE_SHADER_INCLUDES
     ${CMAKE_SOURCE_DIR}/shaders/common/csm_sampling.glsl
     ${CMAKE_SOURCE_DIR}/shaders/common/gpu_scene.glsl
     ${CMAKE_SOURCE_DIR}/shaders/common/lights.glsl
+    ${CMAKE_SOURCE_DIR}/shaders/common/pathtrace_bsdf.glsl
+    ${CMAKE_SOURCE_DIR}/shaders/common/pathtrace_lights.glsl
     ${CMAKE_SOURCE_DIR}/shaders/common/pathtrace_random.glsl
     ${CMAKE_SOURCE_DIR}/shaders/common/pathtrace_sampling.glsl
     ${CMAKE_SOURCE_DIR}/shaders/common/pbr.glsl)

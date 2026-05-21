@@ -84,6 +84,28 @@ enum class PathTraceSamplingDebugMode {
     hemisphere_z,
 };
 
+enum class PathTraceMaterialType {
+    diffuse,
+    metal,
+    dielectric_placeholder,
+    emissive,
+};
+
+struct PathTraceMaterial {
+    PathTraceMaterialType type{PathTraceMaterialType::diffuse};
+    glm::vec3 albedo{0.8F, 0.8F, 0.8F};
+    glm::vec3 emission{0.0F};
+    float roughness{0.5F};
+    float metallic{0.0F};
+};
+
+struct PathTraceDirectLightSettings {
+    bool direct_light_sampling{true};
+    bool multiple_importance_sampling{true};
+    float bsdf_pdf{0.5F};
+    float light_pdf{0.5F};
+};
+
 [[nodiscard]] PathTraceDispatchPlan
 plan_compute_path_trace_dispatch(const RayTracingCapabilities& capabilities,
                                  PathTraceSettings settings) noexcept;
@@ -113,5 +135,12 @@ path_trace_sampling_debug_color(PathTraceSamplingDebugMode mode,
                                 std::uint32_t pixel_y,
                                 std::uint32_t frame_index,
                                 std::uint32_t seed) noexcept;
+[[nodiscard]] float
+mis_power_heuristic(float first_pdf, float second_pdf, bool enabled) noexcept;
+[[nodiscard]] glm::vec3 shade_path_trace_direct_light(
+    const PathTraceMaterial& material,
+    glm::vec3 light_radiance,
+    float normal_dot_light,
+    const PathTraceDirectLightSettings& settings) noexcept;
 
 } // namespace lg::rt

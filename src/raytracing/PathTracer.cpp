@@ -193,4 +193,49 @@ glm::vec3 path_trace_sampling_debug_color(PathTraceSamplingDebugMode mode,
     return {0.0F, 0.0F, 0.0F};
 }
 
+float mis_power_heuristic(float first_pdf,
+                          float second_pdf,
+                          bool enabled) noexcept
+{
+    if (!enabled) {
+        return 1.0F;
+    }
+    const float first = std::max(first_pdf, 0.0F);
+    const float second = std::max(second_pdf, 0.0F);
+    const float first_square = first * first;
+    const float second_square = second * second;
+    const float denominator = first_square + second_square;
+    if (denominator <= 0.0F) {
+        return 0.0F;
+    }
+    return first_square / denominator;
+}
+
+glm::vec3 shade_path_trace_direct_light(
+    const PathTraceMaterial& material,
+    glm::vec3 light_radiance,
+    float normal_dot_light,
+    const PathTraceDirectLightSettings& settings) noexcept
+{
+    if (material.type == PathTraceMaterialType::emissive) {
+        return material.emission;
+    }
+    if (!settings.direct_light_sampling) {
+        return {0.0F, 0.0F, 0.0F};
+    }
+    const float ndotl = std::max(normal_dot_light, 0.0F);
+    const float mis_weight =
+        mis_power_heuristic(settings.light_pdf,
+                            settings.bsdf_pdf,
+                            settings.multiple_importance_sampling);
+    glm::vec3 bsdf = material.albedo;
+    if (material.type == PathTraceMaterialType::metal) {
+        bsdf *= 1.0F - std::clamp(material.roughness, 0.0F, 1.0F) * 0.35F;
+    }
+    if (material.type == PathTraceMaterialType::dielectric_placeholder) {
+        bsdf = glm::mix(bsdf, glm::vec3{1.0F}, 0.08F);
+    }
+    return bsdf * light_radiance * ndotl * mis_weight;
+}
+
 } // namespace lg::rt
