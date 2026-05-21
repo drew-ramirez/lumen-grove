@@ -88,6 +88,7 @@ set(LUMEN_GROVE_CORE_SOURCES
     src/raytracing/RayQueryGate.cpp
     src/raytracing/HybridRayQueryDebug.cpp
     src/raytracing/GltfRtScene.cpp
+    src/raytracing/GltfRtPreview.cpp
     src/raytracing/PathTracer.cpp
     src/raytracing/RayTracingPipeline.cpp
     src/raytracing/RayTracingCapabilities.cpp
@@ -199,6 +200,7 @@ set(LUMEN_GROVE_CORE_HEADERS
     src/raytracing/RayQueryGate.hpp
     src/raytracing/HybridRayQueryDebug.hpp
     src/raytracing/GltfRtScene.hpp
+    src/raytracing/GltfRtPreview.hpp
     src/raytracing/PathTracer.hpp
     src/raytracing/RayTracingPipeline.hpp
     src/raytracing/RayTracingCapabilities.hpp
@@ -465,6 +467,7 @@ add_executable(lumen_grove_tests
     tests/raytracing/BlasBuilderTests.cpp
     tests/raytracing/RaygenDebugImageTests.cpp
     tests/raytracing/GltfRtSceneTests.cpp
+    tests/raytracing/GltfRtPreviewTests.cpp
     tests/raytracing/HybridRayQueryDebugTests.cpp
     tests/raytracing/PathTracerTests.cpp
     tests/raytracing/RayQueryGateTests.cpp
@@ -555,6 +558,7 @@ set(LUMEN_GROVE_FORMAT_FILES
     tests/raytracing/BlasBuilderTests.cpp
     tests/raytracing/RaygenDebugImageTests.cpp
     tests/raytracing/GltfRtSceneTests.cpp
+    tests/raytracing/GltfRtPreviewTests.cpp
     tests/raytracing/HybridRayQueryDebugTests.cpp
     tests/raytracing/PathTracerTests.cpp
     tests/raytracing/RayQueryGateTests.cpp
