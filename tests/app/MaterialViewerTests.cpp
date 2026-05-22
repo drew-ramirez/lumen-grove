@@ -1,5 +1,8 @@
 #include "app/MaterialViewer.hpp"
 
+#include "assets/AssetManager.hpp"
+#include "assets/AssetPaths.hpp"
+#include "assets/GltfLoader.hpp"
 #include "render/Mesh.hpp"
 
 #include <catch2/catch_test_macros.hpp>
@@ -64,4 +67,32 @@ TEST_CASE("Material viewer preset manifest is present",
 {
     REQUIRE(
         std::filesystem::is_regular_file(lg::material_viewer_preset_path()));
+}
+
+TEST_CASE("MaterialViewer asset paths select Boom Box glTF textures",
+          "[app][material-viewer][assets]")
+{
+    const auto paths = lg::assets::material_viewer_asset_paths();
+    const auto expected_gltf =
+        lg::assets::asset_path("models/gltf/boombox/BoomBox.gltf");
+
+    REQUIRE(paths.gltf_model.lexically_normal() ==
+            expected_gltf.lexically_normal());
+    REQUIRE(std::filesystem::is_regular_file(paths.gltf_model));
+
+    const auto scene = lg::assets::load_gltf_scene(paths.gltf_model);
+    REQUIRE(!scene.materials.empty());
+    const auto& material = scene.materials.front();
+    REQUIRE(material.base_color_texture);
+    REQUIRE(material.normal_texture);
+
+    const auto base_color_path =
+        scene.textures.at(*material.base_color_texture).source_path;
+    const auto normal_path =
+        scene.textures.at(*material.normal_texture).source_path;
+
+    REQUIRE(base_color_path.filename() == "BoomBox_baseColor.png");
+    REQUIRE(normal_path.filename() == "BoomBox_normal.png");
+    REQUIRE(std::filesystem::is_regular_file(base_color_path));
+    REQUIRE(std::filesystem::is_regular_file(normal_path));
 }

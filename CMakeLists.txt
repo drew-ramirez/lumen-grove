@@ -53,6 +53,7 @@ set(LUMEN_GROVE_CORE_SOURCES
     src/passes/CascadedShadowPass.cpp
     src/passes/BloomPass.cpp
     src/passes/ComputeImagePass.cpp
+    src/passes/DenoisePass.cpp
     src/passes/ClearPass.cpp
     src/passes/ClusteredLightingPass.cpp
     src/passes/DeferredLightingPass.cpp
@@ -72,6 +73,29 @@ set(LUMEN_GROVE_CORE_SOURCES
     src/passes/VelocityPass.cpp
     src/passes/VolumetricFogPass.cpp
     src/platform/Window.cpp
+    src/raytracing_cpu/AnalyticGeometry.cpp
+    src/raytracing_cpu/Bvh.cpp
+    src/raytracing_cpu/CpuRayTracer.cpp
+    src/raytracing_cpu/CpuMeshTracer.cpp
+    src/raytracing_cpu/Ray.cpp
+    src/raytracing_cpu/Triangle.cpp
+    src/raytracing/AccelerationStructure.cpp
+    src/raytracing/BlasBuilder.cpp
+    src/raytracing/RaygenDebugImage.cpp
+    src/raytracing/RayTracePrimary.cpp
+    src/raytracing/RayTraceReflections.cpp
+    src/raytracing/RayTraceShadows.cpp
+    src/raytracing/RayQueryGate.cpp
+    src/raytracing/HybridRayQueryDebug.cpp
+    src/raytracing/GltfRtScene.cpp
+    src/raytracing/GltfRtPreview.cpp
+    src/raytracing/PathTracer.cpp
+    src/raytracing/RayTracingPipeline.cpp
+    src/raytracing/RayTracingCapabilities.cpp
+    src/raytracing/RayTracingContext.cpp
+    src/raytracing/RayTracingStatus.cpp
+    src/raytracing/ShaderBindingTable.cpp
+    src/raytracing/TlasBuilder.cpp
     src/render/AdvancedRasterPipeline.cpp
     src/render/Batcher.cpp
     src/render/Bounds.cpp
@@ -141,6 +165,7 @@ set(LUMEN_GROVE_CORE_HEADERS
     src/passes/CascadedShadowPass.hpp
     src/passes/BloomPass.hpp
     src/passes/ComputeImagePass.hpp
+    src/passes/DenoisePass.hpp
     src/passes/ClearPass.hpp
     src/passes/ClusteredLightingPass.hpp
     src/passes/DeferredLightingPass.hpp
@@ -160,6 +185,29 @@ set(LUMEN_GROVE_CORE_HEADERS
     src/passes/VelocityPass.hpp
     src/passes/VolumetricFogPass.hpp
     src/platform/Window.hpp
+    src/raytracing_cpu/AnalyticGeometry.hpp
+    src/raytracing_cpu/Bvh.hpp
+    src/raytracing_cpu/CpuRayTracer.hpp
+    src/raytracing_cpu/CpuMeshTracer.hpp
+    src/raytracing_cpu/Ray.hpp
+    src/raytracing_cpu/Triangle.hpp
+    src/raytracing/AccelerationStructure.hpp
+    src/raytracing/BlasBuilder.hpp
+    src/raytracing/RaygenDebugImage.hpp
+    src/raytracing/RayTracePrimary.hpp
+    src/raytracing/RayTraceReflections.hpp
+    src/raytracing/RayTraceShadows.hpp
+    src/raytracing/RayQueryGate.hpp
+    src/raytracing/HybridRayQueryDebug.hpp
+    src/raytracing/GltfRtScene.hpp
+    src/raytracing/GltfRtPreview.hpp
+    src/raytracing/PathTracer.hpp
+    src/raytracing/RayTracingPipeline.hpp
+    src/raytracing/RayTracingCapabilities.hpp
+    src/raytracing/RayTracingContext.hpp
+    src/raytracing/RayTracingStatus.hpp
+    src/raytracing/ShaderBindingTable.hpp
+    src/raytracing/TlasBuilder.hpp
     src/render/AdvancedRasterPipeline.hpp
     src/render/Batcher.hpp
     src/render/Bounds.hpp
@@ -256,9 +304,12 @@ target_link_libraries(lumen_grove PRIVATE lumen_grove::core)
 
 add_executable(lumen_grove_shader_validator src/tools/validate_shaders.cpp)
 target_link_libraries(lumen_grove_shader_validator PRIVATE lumen_grove::core)
+add_executable(cpu_raytrace tools/cpu_raytrace.cpp)
+target_link_libraries(cpu_raytrace PRIVATE lumen_grove::core)
 if(MSVC)
     target_compile_options(lumen_grove PRIVATE /EHsc)
     target_compile_options(lumen_grove_shader_validator PRIVATE /EHsc)
+    target_compile_options(cpu_raytrace PRIVATE /EHsc)
 endif()
 
 set(LUMEN_GROVE_SHADERS
@@ -274,6 +325,7 @@ set(LUMEN_GROVE_SHADERS
     ${CMAKE_SOURCE_DIR}/shaders/compute/light_cull.comp
     ${CMAKE_SOURCE_DIR}/shaders/compute/particle_collision.comp
     ${CMAKE_SOURCE_DIR}/shaders/compute/particle_update.comp
+    ${CMAKE_SOURCE_DIR}/shaders/compute/pathtrace_spheres.comp
     ${CMAKE_SOURCE_DIR}/shaders/compute/sdf_preview.comp
     ${CMAKE_SOURCE_DIR}/shaders/compute/spatial_hash_build.comp
     ${CMAKE_SOURCE_DIR}/shaders/compute/spatial_hash_reset.comp
@@ -281,6 +333,7 @@ set(LUMEN_GROVE_SHADERS
     ${CMAKE_SOURCE_DIR}/shaders/deferred/gbuffer.frag
     ${CMAKE_SOURCE_DIR}/shaders/deferred/gbuffer.vert
     ${CMAKE_SOURCE_DIR}/shaders/deferred/lighting.frag
+    ${CMAKE_SOURCE_DIR}/shaders/post/atrous_denoise.comp
     ${CMAKE_SOURCE_DIR}/shaders/post/bilateral_blur.frag
     ${CMAKE_SOURCE_DIR}/shaders/post/blur.frag
     ${CMAKE_SOURCE_DIR}/shaders/post/bright_extract.frag
@@ -289,8 +342,24 @@ set(LUMEN_GROVE_SHADERS
     ${CMAKE_SOURCE_DIR}/shaders/post/ssao.frag
     ${CMAKE_SOURCE_DIR}/shaders/post/ssr.frag
     ${CMAKE_SOURCE_DIR}/shaders/post/taa.frag
+    ${CMAKE_SOURCE_DIR}/shaders/post/temporal_denoise.comp
     ${CMAKE_SOURCE_DIR}/shaders/post/tonemap.frag
     ${CMAKE_SOURCE_DIR}/shaders/post/velocity.frag
+    ${CMAKE_SOURCE_DIR}/shaders/raytracing/basic.rchit
+    ${CMAKE_SOURCE_DIR}/shaders/raytracing/basic.rgen
+    ${CMAKE_SOURCE_DIR}/shaders/raytracing/basic.rmiss
+    ${CMAKE_SOURCE_DIR}/shaders/raytracing/primary.rchit
+    ${CMAKE_SOURCE_DIR}/shaders/raytracing/primary.rgen
+    ${CMAKE_SOURCE_DIR}/shaders/raytracing/primary.rmiss
+    ${CMAKE_SOURCE_DIR}/shaders/raytracing/reflective_primary.rchit
+    ${CMAKE_SOURCE_DIR}/shaders/raytracing/reflective_primary.rgen
+    ${CMAKE_SOURCE_DIR}/shaders/raytracing/reflective_primary.rmiss
+    ${CMAKE_SOURCE_DIR}/shaders/raytracing/reflective_reflection.rmiss
+    ${CMAKE_SOURCE_DIR}/shaders/raytracing/ray_query_shadow.frag
+    ${CMAKE_SOURCE_DIR}/shaders/raytracing/shadowed_primary.rchit
+    ${CMAKE_SOURCE_DIR}/shaders/raytracing/shadowed_primary.rgen
+    ${CMAKE_SOURCE_DIR}/shaders/raytracing/shadowed_primary.rmiss
+    ${CMAKE_SOURCE_DIR}/shaders/raytracing/shadowed_shadow.rmiss
     ${CMAKE_SOURCE_DIR}/shaders/raster/clustered_pbr.frag
     ${CMAKE_SOURCE_DIR}/shaders/raster/clustered_pbr.vert
     ${CMAKE_SOURCE_DIR}/shaders/raster/boid_billboard.frag
@@ -324,6 +393,10 @@ set(LUMEN_GROVE_SHADER_INCLUDES
     ${CMAKE_SOURCE_DIR}/shaders/common/csm_sampling.glsl
     ${CMAKE_SOURCE_DIR}/shaders/common/gpu_scene.glsl
     ${CMAKE_SOURCE_DIR}/shaders/common/lights.glsl
+    ${CMAKE_SOURCE_DIR}/shaders/common/pathtrace_bsdf.glsl
+    ${CMAKE_SOURCE_DIR}/shaders/common/pathtrace_lights.glsl
+    ${CMAKE_SOURCE_DIR}/shaders/common/pathtrace_random.glsl
+    ${CMAKE_SOURCE_DIR}/shaders/common/pathtrace_sampling.glsl
     ${CMAKE_SOURCE_DIR}/shaders/common/pbr.glsl)
 
 find_program(GLSLC_EXE
@@ -385,9 +458,32 @@ add_executable(lumen_grove_tests
     tests/compute/TerrainTests.cpp
     tests/compute/SimulationControlsTests.cpp
     tests/math/CameraTests.cpp
+    tests/raytracing_cpu/BvhTests.cpp
+    tests/raytracing_cpu/CpuMeshTracerTests.cpp
+    tests/raytracing_cpu/CpuRayTracerTests.cpp
+    tests/raytracing_cpu/RayPrimitivesTests.cpp
+    tests/raytracing_cpu/TriangleAabbTests.cpp
+    tests/raytracing/AccelerationStructureTests.cpp
+    tests/raytracing/BlasBuilderTests.cpp
+    tests/raytracing/RaygenDebugImageTests.cpp
+    tests/raytracing/GltfRtSceneTests.cpp
+    tests/raytracing/GltfRtPreviewTests.cpp
+    tests/raytracing/HybridRayQueryDebugTests.cpp
+    tests/raytracing/PathTracerTests.cpp
+    tests/raytracing/RayQueryGateTests.cpp
+    tests/raytracing/RayTracePrimaryTests.cpp
+    tests/raytracing/RayTraceReflectionsTests.cpp
+    tests/raytracing/RayTraceShadowsTests.cpp
+    tests/raytracing/RayTracingCapabilitiesTests.cpp
+    tests/raytracing/RayTracingContextTests.cpp
+    tests/raytracing/RayTracingPipelineTests.cpp
+    tests/raytracing/RayTracingStatusTests.cpp
+    tests/raytracing/ShaderBindingTableTests.cpp
+    tests/raytracing/TlasBuilderTests.cpp
     tests/render/BatcherTests.cpp
     tests/render/AdvancedRasterPipelineTests.cpp
     tests/render/CullingTests.cpp
+    tests/render/DenoisePassTests.cpp
     tests/render/GpuDrivenFeatureTests.cpp
     tests/render/GpuProfilerTests.cpp
     tests/render/DescriptorModelTests.cpp
@@ -430,6 +526,7 @@ set(LUMEN_GROVE_FORMAT_FILES
     ${LUMEN_GROVE_CORE_HEADERS}
     src/main.cpp
     src/tools/validate_shaders.cpp
+    tools/cpu_raytrace.cpp
     tests/app/ApplicationTests.cpp
     tests/app/InputTests.cpp
     tests/app/MaterialViewerTests.cpp
@@ -452,9 +549,32 @@ set(LUMEN_GROVE_FORMAT_FILES
     tests/compute/TerrainTests.cpp
     tests/compute/SimulationControlsTests.cpp
     tests/math/CameraTests.cpp
+    tests/raytracing_cpu/BvhTests.cpp
+    tests/raytracing_cpu/CpuMeshTracerTests.cpp
+    tests/raytracing_cpu/CpuRayTracerTests.cpp
+    tests/raytracing_cpu/RayPrimitivesTests.cpp
+    tests/raytracing_cpu/TriangleAabbTests.cpp
+    tests/raytracing/AccelerationStructureTests.cpp
+    tests/raytracing/BlasBuilderTests.cpp
+    tests/raytracing/RaygenDebugImageTests.cpp
+    tests/raytracing/GltfRtSceneTests.cpp
+    tests/raytracing/GltfRtPreviewTests.cpp
+    tests/raytracing/HybridRayQueryDebugTests.cpp
+    tests/raytracing/PathTracerTests.cpp
+    tests/raytracing/RayQueryGateTests.cpp
+    tests/raytracing/RayTracePrimaryTests.cpp
+    tests/raytracing/RayTraceReflectionsTests.cpp
+    tests/raytracing/RayTraceShadowsTests.cpp
+    tests/raytracing/RayTracingCapabilitiesTests.cpp
+    tests/raytracing/RayTracingContextTests.cpp
+    tests/raytracing/RayTracingPipelineTests.cpp
+    tests/raytracing/RayTracingStatusTests.cpp
+    tests/raytracing/ShaderBindingTableTests.cpp
+    tests/raytracing/TlasBuilderTests.cpp
     tests/render/BatcherTests.cpp
     tests/render/AdvancedRasterPipelineTests.cpp
     tests/render/CullingTests.cpp
+    tests/render/DenoisePassTests.cpp
     tests/render/GpuDrivenFeatureTests.cpp
     tests/render/GpuProfilerTests.cpp
     tests/render/DescriptorModelTests.cpp

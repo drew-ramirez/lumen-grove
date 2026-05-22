@@ -55,6 +55,15 @@ struct MaterialViewerAssets {
     render::MaterialHandle material{};
 };
 
+struct MaterialViewerAssetPaths {
+    std::filesystem::path obj_model{};
+    std::filesystem::path gltf_model{};
+    std::filesystem::path fallback_base_color_texture{};
+    std::filesystem::path fallback_normal_texture{};
+};
+
+[[nodiscard]] MaterialViewerAssetPaths material_viewer_asset_paths();
+
 class AssetManager {
   public:
     AssetManager() = default;

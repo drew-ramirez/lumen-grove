@@ -1,3 +1,4 @@
+#include "assets/AssetPaths.hpp"
 #include "assets/GltfLoader.hpp"
 
 #include <catch2/catch_test_macros.hpp>
@@ -196,6 +197,42 @@ TEST_CASE("glTF loader imports binary GLB data", "[assets][gltf]")
     REQUIRE(scene.primitives.size() == 1);
     REQUIRE(scene.primitives.front().mesh.vertices.size() == 3);
     REQUIRE(scene.primitives.front().material_index == 0);
+}
+
+TEST_CASE("glTF loader resolves Boom Box external texture source paths",
+          "[assets][gltf]")
+{
+    const auto gltf_path =
+        lg::assets::asset_path("models/gltf/boombox/BoomBox.gltf");
+    const auto texture_path = [](std::string_view filename) {
+        return (lg::assets::asset_path("textures/material_viewer/boombox") /
+                filename)
+            .lexically_normal();
+    };
+
+    const auto scene = lg::assets::load_gltf_scene(gltf_path);
+
+    REQUIRE(scene.warnings.empty());
+    REQUIRE(scene.materials.size() == 1);
+    REQUIRE(scene.textures.size() == 5);
+    const auto& material = scene.materials.front();
+    REQUIRE(material.base_color_texture);
+    REQUIRE(material.metallic_roughness_texture);
+    REQUIRE(material.normal_texture);
+    REQUIRE(material.occlusion_texture);
+    REQUIRE(material.emissive_texture);
+
+    REQUIRE(scene.textures.at(*material.base_color_texture).source_path ==
+            texture_path("BoomBox_baseColor.png"));
+    REQUIRE(
+        scene.textures.at(*material.metallic_roughness_texture).source_path ==
+        texture_path("BoomBox_occlusionRoughnessMetallic.png"));
+    REQUIRE(scene.textures.at(*material.normal_texture).source_path ==
+            texture_path("BoomBox_normal.png"));
+    REQUIRE(scene.textures.at(*material.occlusion_texture).source_path ==
+            texture_path("BoomBox_occlusionRoughnessMetallic.png"));
+    REQUIRE(scene.textures.at(*material.emissive_texture).source_path ==
+            texture_path("BoomBox_emissive.png"));
 }
 
 TEST_CASE("glTF loader reports unsupported required extensions",

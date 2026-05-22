@@ -37,6 +37,21 @@ TEST_CASE("Image loader decodes test texture as RGBA8", "[assets][image]")
     REQUIRE(image.pixels.size() == 4U * 4U * 4U);
 }
 
+TEST_CASE("Image loader decodes Boom Box PNG material texture as RGBA8",
+          "[assets][image]")
+{
+    const auto image = lg::assets::load_rgba8_image(lg::assets::asset_path(
+        "textures/material_viewer/boombox/BoomBox_baseColor.png"));
+
+    REQUIRE(image.width > 0);
+    REQUIRE(image.height > 0);
+    REQUIRE(image.channels == 4);
+    REQUIRE(image.source_channels >= 3);
+    REQUIRE(image.pixels.size() == static_cast<std::size_t>(image.width) *
+                                       static_cast<std::size_t>(image.height) *
+                                       4U);
+}
+
 TEST_CASE("Image loader decodes ASCII flat normal map asset", "[assets][image]")
 {
     const auto image = lg::assets::load_rgba8_image(

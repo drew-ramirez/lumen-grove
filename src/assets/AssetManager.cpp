@@ -10,6 +10,7 @@
 #include <cstddef>
 #include <filesystem>
 #include <iomanip>
+#include <optional>
 #include <sstream>
 #include <stdexcept>
 #include <utility>
@@ -45,6 +46,16 @@ namespace {
     return stream.str();
 }
 
+[[nodiscard]] std::filesystem::path
+imported_texture_path(const ImportedScene& scene,
+                      std::optional<std::uint32_t> texture)
+{
+    if (!texture || *texture >= scene.textures.size()) {
+        return {};
+    }
+    return scene.textures[*texture].source_path;
+}
+
 } // namespace
 
 std::string_view asset_kind_name(AssetKind kind) noexcept
@@ -68,6 +79,16 @@ std::string_view asset_kind_name(AssetKind kind) noexcept
     return "unknown";
 }
 
+MaterialViewerAssetPaths material_viewer_asset_paths()
+{
+    return MaterialViewerAssetPaths{
+        .obj_model = asset_path("models/simple_pyramid.obj"),
+        .gltf_model = asset_path("models/gltf/boombox/BoomBox.gltf"),
+        .fallback_base_color_texture = asset_path("textures/checker.ppm"),
+        .fallback_normal_texture = asset_path("textures/flat_normal.ppm"),
+    };
+}
+
 AssetManager::AssetManager(const vk::Device& device,
                            const vk::Allocator& allocator)
     : device_{&device}, allocator_{&allocator}
@@ -81,10 +102,7 @@ MaterialViewerAssets AssetManager::load_material_viewer_assets()
             "Cannot load material viewer assets without Vulkan resources.");
     }
 
-    const auto obj_path = asset_path("models/simple_pyramid.obj");
-    const auto gltf_path = asset_path("models/gltf/material_triangle.gltf");
-    const auto checker_path = asset_path("textures/checker.ppm");
-    const auto normal_path = asset_path("textures/flat_normal.ppm");
+    const auto paths = material_viewer_asset_paths();
 
     MaterialViewerAssets assets{};
     assets.meshes.cube =
@@ -92,46 +110,59 @@ MaterialViewerAssets AssetManager::load_material_viewer_assets()
     assets.meshes.sphere =
         add_mesh("Material Sphere",
                  render::create_uv_sphere_mesh(*allocator_, *device_));
-    assets.meshes.obj_model =
-        add_mesh("Simple Pyramid",
-                 render::create_mesh_from_data(*allocator_,
-                                               *device_,
-                                               load_obj_mesh_data(obj_path),
-                                               "Simple Pyramid"),
-                 obj_path);
+    assets.meshes.obj_model = add_mesh(
+        "Simple Pyramid",
+        render::create_mesh_from_data(*allocator_,
+                                      *device_,
+                                      load_obj_mesh_data(paths.obj_model),
+                                      "Simple Pyramid"),
+        paths.obj_model);
 
-    const auto imported_gltf = load_gltf_scene(gltf_path);
+    const auto imported_gltf = load_gltf_scene(paths.gltf_model);
     assets.meshes.gltf_model = add_mesh(
-        "Material Viewer glTF",
+        "Boom Box glTF",
         render::create_mesh_from_data(*allocator_,
                                       *device_,
                                       merge_gltf_primitives(imported_gltf),
-                                      "Material Viewer glTF"),
-        gltf_path);
+                                      "Boom Box glTF"),
+        paths.gltf_model);
 
     render::MaterialGpuData material{};
     material.base_color = {0.92F, 0.96F, 1.0F, 1.0F};
+    std::filesystem::path base_color_texture_path{};
+    std::filesystem::path normal_texture_path{};
     if (!imported_gltf.materials.empty()) {
-        material = material_gpu_data(imported_gltf.materials.front());
+        const auto& first_material = imported_gltf.materials.front();
+        material = material_gpu_data(first_material);
+        base_color_texture_path = imported_texture_path(
+            imported_gltf, first_material.base_color_texture);
+        normal_texture_path =
+            imported_texture_path(imported_gltf, first_material.normal_texture);
+    }
+    if (base_color_texture_path.empty()) {
+        base_color_texture_path = paths.fallback_base_color_texture;
+    }
+    if (normal_texture_path.empty()) {
+        normal_texture_path = paths.fallback_normal_texture;
     }
     assets.material =
-        add_material("Material Viewer Material", material, gltf_path);
+        add_material("Material Viewer Material", material, paths.gltf_model);
 
     assets.base_color_texture =
-        add_texture("Checker Base Color Texture",
+        add_texture("Material Viewer Base Color Texture",
                     render::Texture{*allocator_,
                                     *device_,
-                                    load_rgba8_image(checker_path),
-                                    "Checker Base Color Texture"},
-                    checker_path);
+                                    load_rgba8_image(base_color_texture_path),
+                                    "Material Viewer Base Color Texture"},
+                    base_color_texture_path);
     assets.normal_texture =
-        add_texture("Flat Normal Map",
+        add_texture("Material Viewer Normal Texture",
                     render::Texture{*allocator_,
                                     *device_,
-                                    load_rgba8_image(normal_path),
-                                    "Flat Normal Map",
+                                    load_rgba8_image(normal_texture_path),
+                                    "Material Viewer Normal Texture",
                                     render::TextureColorSpace::linear},
-                    normal_path);
+                    normal_texture_path);
     assets.brdf_lut_texture =
         add_texture("Generated BRDF LUT",
                     render::Texture{*allocator_,

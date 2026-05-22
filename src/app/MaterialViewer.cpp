@@ -64,14 +64,14 @@ scene::Scene create_material_viewer_scene(const scene::SceneMeshHandles& meshes)
     scene.add(scene::Renderable{
         .name = "roughness_reference_sphere",
         .mesh = meshes.sphere,
-        .position = {-1.35F, 0.0F, -1.4F},
+        .position = {-2.25F, 0.0F, -1.45F},
         .scale = {0.95F, 0.95F, 0.95F},
         .sort_key = 0,
     });
     scene.add(scene::Renderable{
         .name = "edge_response_cube",
         .mesh = meshes.cube,
-        .position = {0.15F, -0.05F, -1.35F},
+        .position = {-0.15F, -0.05F, -1.4F},
         .scale = {0.85F, 0.85F, 0.85F},
         .rotation_axis = {0.2F, 1.0F, 0.15F},
         .rotation_speed = static_cast<float>(std::numbers::pi) * 0.08F,
@@ -80,8 +80,8 @@ scene::Scene create_material_viewer_scene(const scene::SceneMeshHandles& meshes)
     scene.add(scene::Renderable{
         .name = "sample_gltf_model",
         .mesh = meshes.gltf_model,
-        .position = {1.35F, -0.08F, -1.3F},
-        .scale = {1.05F, 1.05F, 1.05F},
+        .position = {2.25F, -0.08F, -1.35F},
+        .scale = {68.0F, 68.0F, 68.0F},
         .rotation_axis = {0.0F, 1.0F, 0.0F},
         .rotation_speed = static_cast<float>(std::numbers::pi) * 0.05F,
         .sort_key = 2,

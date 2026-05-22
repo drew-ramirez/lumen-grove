@@ -95,8 +95,19 @@ int Application::run()
         require_existing_file(assets::asset_path("models/simple_pyramid.obj"),
                               "simple OBJ model");
         require_existing_file(
-            assets::asset_path("models/gltf/material_triangle.gltf"),
+            assets::asset_path("models/gltf/boombox/BoomBox.gltf"),
             "material viewer glTF model");
+        require_existing_file(
+            assets::asset_path("models/gltf/boombox/BoomBox.bin"),
+            "material viewer glTF buffer");
+        require_existing_file(
+            assets::asset_path("textures/material_viewer/boombox/"
+                               "BoomBox_baseColor.png"),
+            "material viewer base color texture");
+        require_existing_file(
+            assets::asset_path("textures/material_viewer/boombox/"
+                               "BoomBox_normal.png"),
+            "material viewer normal texture");
         require_existing_file(std::filesystem::path{LG_SHADER_DIR} /
                                   "raster/textured.vert.spv",
                               "textured vertex shader");

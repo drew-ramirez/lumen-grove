@@ -1,0 +1,71 @@
+#version 460
+
+#include "common/pathtrace_bsdf.glsl"
+#include "common/pathtrace_lights.glsl"
+#include "common/pathtrace_random.glsl"
+
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+
+layout(set = 0, binding = 0, rgba16f) uniform writeonly image2D rawRadiance;
+
+layout(push_constant) uniform PathTraceParams
+{
+    uint frameIndex;
+    uint accumulatedSamples;
+    uint maxBounces;
+    uint rngSeed;
+}
+params;
+
+bool intersectSphere(vec3 origin, vec3 direction, out float tHit)
+{
+    const vec3 center = vec3(0.0, 0.0, 0.0);
+    const float radius = 1.0;
+    const vec3 oc = origin - center;
+    const float a = dot(direction, direction);
+    const float halfB = dot(oc, direction);
+    const float c = dot(oc, oc) - radius * radius;
+    const float discriminant = halfB * halfB - a * c;
+    if (discriminant < 0.0) {
+        return false;
+    }
+    const float root = (-halfB - sqrt(discriminant)) / a;
+    if (root <= 0.001) {
+        return false;
+    }
+    tHit = root;
+    return true;
+}
+
+void main()
+{
+    const ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+    const ivec2 extent = imageSize(rawRadiance);
+    if (pixel.x >= extent.x || pixel.y >= extent.y) {
+        return;
+    }
+
+    uint rngState = params.rngSeed ^ uint(pixel.x * 1973) ^
+                    uint(pixel.y * 9277) ^ uint(params.frameIndex * 26699);
+    const vec2 jitter = vec2(lgRandom01(rngState), lgRandom01(rngState));
+    const vec2 uv = (vec2(pixel) + jitter) / max(vec2(extent), vec2(1.0));
+    const vec3 origin = vec3(0.0, 0.0, -4.0);
+    const vec3 direction = normalize(vec3(uv * 2.0 - 1.0, 1.7));
+
+    vec3 color;
+    float sphereT;
+    if (intersectSphere(origin, direction, sphereT)) {
+        const vec3 hit = origin + direction * sphereT;
+        const vec3 normal = normalize(hit);
+        const float lambert =
+            clamp(dot(normal, normalize(vec3(-0.4, 1.0, -0.2))), 0.1, 1.0);
+        color = lgDiffuseDirect(vec3(0.8, 0.3, 0.2), lambert);
+    } else if (direction.y < -0.001) {
+        color = vec3(0.55, 0.55, 0.5) * 0.55;
+    } else {
+        const float sky = clamp(direction.y * 0.5 + 0.5, 0.0, 1.0);
+        color = vec3(0.08, 0.12, 0.2) * (0.5 + sky);
+    }
+
+    imageStore(rawRadiance, pixel, vec4(color, 1.0));
+}
