@@ -9,8 +9,10 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <filesystem>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <variant>
 
@@ -107,6 +109,24 @@ template <typename String>
     return AlphaMode::opaque;
 }
 
+[[nodiscard]] std::string_view
+texture_semantic_name(TextureSemantic semantic) noexcept
+{
+    switch (semantic) {
+    case TextureSemantic::base_color_srgb:
+        return "base color";
+    case TextureSemantic::metallic_roughness_linear:
+        return "metallic roughness";
+    case TextureSemantic::normal_linear:
+        return "normal";
+    case TextureSemantic::occlusion_linear:
+        return "occlusion";
+    case TextureSemantic::emissive_srgb:
+        return "emissive";
+    }
+    return "unknown";
+}
+
 [[nodiscard]] ImportedSampler sampler_for_texture(const fastgltf::Asset& asset,
                                                   std::size_t texture_index)
 {
@@ -122,13 +142,64 @@ template <typename String>
     };
 }
 
-[[nodiscard]] std::uint32_t add_texture(ImportedScene& scene,
-                                        const fastgltf::Asset& asset,
-                                        std::size_t texture_index,
-                                        TextureSemantic semantic)
+void warn_unsupported_image_source(ImportedScene& scene,
+                                   std::size_t texture_index,
+                                   TextureSemantic semantic,
+                                   std::string_view source_kind)
+{
+    scene.warnings.push_back(
+        "glTF " + std::string{texture_semantic_name(semantic)} + " texture " +
+        std::to_string(texture_index) + " uses unsupported " +
+        std::string{source_kind} + " image data; no source path was imported.");
+}
+
+[[nodiscard]] std::filesystem::path
+resolve_texture_source_path(ImportedScene& scene,
+                            const fastgltf::Asset& asset,
+                            const std::filesystem::path& gltf_parent_dir,
+                            std::size_t texture_index,
+                            TextureSemantic semantic)
+{
+    const auto& texture = asset.textures.at(texture_index);
+    if (!texture.imageIndex) {
+        scene.warnings.push_back(
+            "glTF " + std::string{texture_semantic_name(semantic)} +
+            " texture " + std::to_string(texture_index) +
+            " does not reference a core image; no source path was imported.");
+        return {};
+    }
+
+    const auto& image = asset.images.at(*texture.imageIndex);
+    if (const auto* uri_source =
+            std::get_if<fastgltf::sources::URI>(&image.data)) {
+        if (uri_source->uri.isLocalPath()) {
+            return (gltf_parent_dir / uri_source->uri.fspath())
+                .lexically_normal();
+        }
+        warn_unsupported_image_source(
+            scene, texture_index, semantic, "non-local URI");
+        return {};
+    }
+    if (std::holds_alternative<fastgltf::sources::BufferView>(image.data)) {
+        warn_unsupported_image_source(
+            scene, texture_index, semantic, "buffer-view");
+        return {};
+    }
+
+    warn_unsupported_image_source(scene, texture_index, semantic, "embedded");
+    return {};
+}
+
+[[nodiscard]] std::uint32_t
+add_texture(ImportedScene& scene,
+            const fastgltf::Asset& asset,
+            const std::filesystem::path& gltf_parent_dir,
+            std::size_t texture_index,
+            TextureSemantic semantic)
 {
     scene.textures.push_back(ImportedTexture{
-        .source_path = {},
+        .source_path = resolve_texture_source_path(
+            scene, asset, gltf_parent_dir, texture_index, semantic),
         .semantic = semantic,
         .sampler = sampler_for_texture(asset, texture_index),
     });
@@ -138,11 +209,13 @@ template <typename String>
 void import_texture_slot(std::optional<std::uint32_t>& slot,
                          ImportedScene& scene,
                          const fastgltf::Asset& asset,
+                         const std::filesystem::path& gltf_parent_dir,
                          const fastgltf::Optional<fastgltf::TextureInfo>& info,
                          TextureSemantic semantic)
 {
     if (info) {
-        slot = add_texture(scene, asset, info->textureIndex, semantic);
+        slot = add_texture(
+            scene, asset, gltf_parent_dir, info->textureIndex, semantic);
     }
 }
 
@@ -150,11 +223,13 @@ void import_texture_slot(
     std::optional<std::uint32_t>& slot,
     ImportedScene& scene,
     const fastgltf::Asset& asset,
+    const std::filesystem::path& gltf_parent_dir,
     const fastgltf::Optional<fastgltf::NormalTextureInfo>& info,
     TextureSemantic semantic)
 {
     if (info) {
-        slot = add_texture(scene, asset, info->textureIndex, semantic);
+        slot = add_texture(
+            scene, asset, gltf_parent_dir, info->textureIndex, semantic);
     }
 }
 
@@ -162,17 +237,21 @@ void import_texture_slot(
     std::optional<std::uint32_t>& slot,
     ImportedScene& scene,
     const fastgltf::Asset& asset,
+    const std::filesystem::path& gltf_parent_dir,
     const fastgltf::Optional<fastgltf::OcclusionTextureInfo>& info,
     TextureSemantic semantic)
 {
     if (info) {
-        slot = add_texture(scene, asset, info->textureIndex, semantic);
+        slot = add_texture(
+            scene, asset, gltf_parent_dir, info->textureIndex, semantic);
     }
 }
 
-[[nodiscard]] ImportedMaterial import_material(ImportedScene& scene,
-                                               const fastgltf::Asset& asset,
-                                               const fastgltf::Material& source)
+[[nodiscard]] ImportedMaterial
+import_material(ImportedScene& scene,
+                const fastgltf::Asset& asset,
+                const std::filesystem::path& gltf_parent_dir,
+                const fastgltf::Material& source)
 {
     ImportedMaterial material{
         .name = to_std_string(source.name),
@@ -187,26 +266,31 @@ void import_texture_slot(
     import_texture_slot(material.base_color_texture,
                         scene,
                         asset,
+                        gltf_parent_dir,
                         source.pbrData.baseColorTexture,
                         TextureSemantic::base_color_srgb);
     import_texture_slot(material.metallic_roughness_texture,
                         scene,
                         asset,
+                        gltf_parent_dir,
                         source.pbrData.metallicRoughnessTexture,
                         TextureSemantic::metallic_roughness_linear);
     import_texture_slot(material.normal_texture,
                         scene,
                         asset,
+                        gltf_parent_dir,
                         source.normalTexture,
                         TextureSemantic::normal_linear);
     import_texture_slot(material.occlusion_texture,
                         scene,
                         asset,
+                        gltf_parent_dir,
                         source.occlusionTexture,
                         TextureSemantic::occlusion_linear);
     import_texture_slot(material.emissive_texture,
                         scene,
                         asset,
+                        gltf_parent_dir,
                         source.emissiveTexture,
                         TextureSemantic::emissive_srgb);
     return material;
@@ -368,10 +452,11 @@ ImportedScene load_gltf_scene(const std::filesystem::path& path)
     }
 
     ImportedScene scene{};
+    const auto gltf_parent_dir = path.parent_path();
     scene.materials.reserve(asset->materials.size());
     for (const auto& material : asset->materials) {
         scene.materials.push_back(
-            import_material(scene, asset.get(), material));
+            import_material(scene, asset.get(), gltf_parent_dir, material));
     }
     if (scene.materials.empty()) {
         scene.materials.push_back(ImportedMaterial{});
