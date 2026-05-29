@@ -53,7 +53,10 @@ struct AssetDebugSnapshot {
 struct MaterialViewerAssets {
     scene::SceneMeshHandles meshes{};
     render::TextureHandle base_color_texture{};
+    render::TextureHandle metallic_roughness_texture{};
     render::TextureHandle normal_texture{};
+    render::TextureHandle occlusion_texture{};
+    render::TextureHandle emissive_texture{};
     render::TextureHandle brdf_lut_texture{};
     render::MaterialHandle material{};
 };
@@ -86,6 +89,7 @@ struct GltfScenePlan {
 plan_gltf_render_scene(const ImportedScene& imported,
                        std::span<const render::MeshHandle> primitive_meshes,
                        std::span<const render::MaterialHandle> materials);
+
 class AssetManager {
   public:
     AssetManager() = default;
@@ -113,6 +117,10 @@ class AssetManager {
     [[nodiscard]] render::MaterialHandle
     add_material(std::string_view name,
                  render::MaterialGpuData material,
+                 std::filesystem::path source_path = {});
+    [[nodiscard]] render::MaterialHandle
+    add_material(std::string_view name,
+                 render::MaterialDesc material,
                  std::filesystem::path source_path = {});
     [[nodiscard]] render::SceneHandle
     add_scene(std::string_view name,
@@ -148,6 +156,10 @@ class AssetManager {
     material(render::MaterialHandle handle) noexcept;
     [[nodiscard]] const render::MaterialGpuData*
     material(render::MaterialHandle handle) const noexcept;
+    [[nodiscard]] render::MaterialDesc*
+    material_desc(render::MaterialHandle handle) noexcept;
+    [[nodiscard]] const render::MaterialDesc*
+    material_desc(render::MaterialHandle handle) const noexcept;
     [[nodiscard]] scene::Scene* scene(render::SceneHandle handle) noexcept;
     [[nodiscard]] const scene::Scene*
     scene(render::SceneHandle handle) const noexcept;
@@ -197,7 +209,7 @@ class AssetManager {
     std::vector<Slot<render::Mesh>> meshes_{};
     std::vector<Slot<render::Texture>> textures_{};
     std::vector<Slot<render::CubemapTexture>> cubemaps_{};
-    std::vector<Slot<render::MaterialGpuData>> materials_{};
+    std::vector<Slot<render::MaterialDesc>> materials_{};
     std::vector<Slot<scene::Scene>> scenes_{};
     std::vector<Slot<std::monostate>> pipelines_{};
     std::vector<Slot<std::monostate>> images_{};

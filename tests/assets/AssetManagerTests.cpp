@@ -1,5 +1,7 @@
 #include "assets/AssetManager.hpp"
+
 #include "assets/GltfLoader.hpp"
+
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
@@ -53,6 +55,37 @@ TEST_CASE("Asset debug snapshot lists renderer resource types",
     REQUIRE(assets.live_asset_count() == 5);
     REQUIRE(assets.live_pipeline_count() == 1);
 }
+
+TEST_CASE("Asset materials retain texture handle descriptors",
+          "[assets][materials]")
+{
+    lg::assets::AssetManager assets{};
+    const auto base_color = assets.add_texture("white", lg::render::Texture{});
+    const auto normal = assets.add_texture("normal", lg::render::Texture{});
+    const auto handle = assets.add_material(
+        "textured material",
+        lg::render::MaterialDesc{
+            .textures =
+                lg::render::MaterialTextureHandles{
+                    .base_color = base_color,
+                    .normal = normal,
+                },
+            .alpha_mode = lg::render::MaterialAlphaMode::mask,
+            .alpha_cutoff = 0.25F,
+            .double_sided = true,
+        });
+
+    const auto* material = assets.material_desc(handle);
+
+    REQUIRE(material != nullptr);
+    REQUIRE(material->textures.base_color == base_color);
+    REQUIRE(material->textures.normal == normal);
+    REQUIRE(material->alpha_mode == lg::render::MaterialAlphaMode::mask);
+    REQUIRE(material->alpha_cutoff == 0.25F);
+    REQUIRE(material->double_sided);
+    REQUIRE(assets.material(handle) == &material->gpu_data);
+}
+
 TEST_CASE("glTF scene planner preserves primitive materials and transforms",
           "[assets][gltf][scene]")
 {

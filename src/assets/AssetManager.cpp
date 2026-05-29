@@ -61,6 +61,20 @@ imported_texture_path(const ImportedScene& scene,
     return scene.textures[*texture].source_path;
 }
 
+[[nodiscard]] ImageData solid_rgba8_image(std::byte red,
+                                          std::byte green,
+                                          std::byte blue,
+                                          std::byte alpha)
+{
+    return ImageData{
+        .width = 1,
+        .height = 1,
+        .source_channels = 4,
+        .channels = 4,
+        .pixels = {red, green, blue, alpha},
+    };
+}
+
 [[nodiscard]] render::SphereBounds mesh_bounds(const render::MeshData& mesh)
 {
     if (mesh.vertices.empty()) {
@@ -111,6 +125,7 @@ imported_texture_path(const ImportedScene& scene,
     const auto center = left.center + direction * (radius - left.radius);
     return render::SphereBounds{.center = center, .radius = radius};
 }
+
 } // namespace
 
 std::string_view asset_kind_name(AssetKind kind) noexcept
@@ -237,6 +252,7 @@ plan_gltf_render_scene(const ImportedScene& imported,
 
     return plan;
 }
+
 AssetManager::AssetManager(const vk::Device& device,
                            const vk::Allocator& allocator)
     : device_{&device}, allocator_{&allocator}
@@ -278,14 +294,23 @@ MaterialViewerAssets AssetManager::load_material_viewer_assets()
     render::MaterialGpuData material{};
     material.base_color = {0.92F, 0.96F, 1.0F, 1.0F};
     std::filesystem::path base_color_texture_path{};
+    std::filesystem::path metallic_roughness_texture_path{};
     std::filesystem::path normal_texture_path{};
+    std::filesystem::path occlusion_texture_path{};
+    std::filesystem::path emissive_texture_path{};
     if (!imported_gltf.materials.empty()) {
         const auto& first_material = imported_gltf.materials.front();
         material = material_gpu_data(first_material);
         base_color_texture_path = imported_texture_path(
             imported_gltf, first_material.base_color_texture);
+        metallic_roughness_texture_path = imported_texture_path(
+            imported_gltf, first_material.metallic_roughness_texture);
         normal_texture_path =
             imported_texture_path(imported_gltf, first_material.normal_texture);
+        occlusion_texture_path = imported_texture_path(
+            imported_gltf, first_material.occlusion_texture);
+        emissive_texture_path = imported_texture_path(
+            imported_gltf, first_material.emissive_texture);
     }
     if (base_color_texture_path.empty()) {
         base_color_texture_path = paths.fallback_base_color_texture;
@@ -293,8 +318,6 @@ MaterialViewerAssets AssetManager::load_material_viewer_assets()
     if (normal_texture_path.empty()) {
         normal_texture_path = paths.fallback_normal_texture;
     }
-    assets.material =
-        add_material("Material Viewer Material", material, paths.gltf_model);
 
     assets.base_color_texture =
         add_texture("Material Viewer Base Color Texture",
@@ -303,6 +326,27 @@ MaterialViewerAssets AssetManager::load_material_viewer_assets()
                                     load_rgba8_image(base_color_texture_path),
                                     "Material Viewer Base Color Texture"},
                     base_color_texture_path);
+    assets.metallic_roughness_texture =
+        metallic_roughness_texture_path.empty()
+            ? add_texture(
+                  "Material Viewer Metallic Roughness Fallback",
+                  render::Texture{*allocator_,
+                                  *device_,
+                                  solid_rgba8_image(std::byte{255},
+                                                    std::byte{255},
+                                                    std::byte{255},
+                                                    std::byte{255}),
+                                  "Material Viewer Metallic Roughness Fallback",
+                                  render::TextureColorSpace::linear},
+                  paths.gltf_model)
+            : add_texture("Material Viewer Metallic Roughness Texture",
+                          render::Texture{
+                              *allocator_,
+                              *device_,
+                              load_rgba8_image(metallic_roughness_texture_path),
+                              "Material Viewer Metallic Roughness Texture",
+                              render::TextureColorSpace::linear},
+                          metallic_roughness_texture_path);
     assets.normal_texture =
         add_texture("Material Viewer Normal Texture",
                     render::Texture{*allocator_,
@@ -311,6 +355,44 @@ MaterialViewerAssets AssetManager::load_material_viewer_assets()
                                     "Material Viewer Normal Texture",
                                     render::TextureColorSpace::linear},
                     normal_texture_path);
+    assets.occlusion_texture =
+        occlusion_texture_path.empty()
+            ? add_texture("Material Viewer Occlusion Fallback",
+                          render::Texture{*allocator_,
+                                          *device_,
+                                          solid_rgba8_image(std::byte{255},
+                                                            std::byte{255},
+                                                            std::byte{255},
+                                                            std::byte{255}),
+                                          "Material Viewer Occlusion Fallback",
+                                          render::TextureColorSpace::linear},
+                          paths.gltf_model)
+            : add_texture(
+                  "Material Viewer Occlusion Texture",
+                  render::Texture{*allocator_,
+                                  *device_,
+                                  load_rgba8_image(occlusion_texture_path),
+                                  "Material Viewer Occlusion Texture",
+                                  render::TextureColorSpace::linear},
+                  occlusion_texture_path);
+    assets.emissive_texture =
+        emissive_texture_path.empty()
+            ? add_texture("Material Viewer Emissive Fallback",
+                          render::Texture{*allocator_,
+                                          *device_,
+                                          solid_rgba8_image(std::byte{0},
+                                                            std::byte{0},
+                                                            std::byte{0},
+                                                            std::byte{255}),
+                                          "Material Viewer Emissive Fallback"},
+                          paths.gltf_model)
+            : add_texture(
+                  "Material Viewer Emissive Texture",
+                  render::Texture{*allocator_,
+                                  *device_,
+                                  load_rgba8_image(emissive_texture_path),
+                                  "Material Viewer Emissive Texture"},
+                  emissive_texture_path);
     assets.brdf_lut_texture =
         add_texture("Generated BRDF LUT",
                     render::Texture{*allocator_,
@@ -318,6 +400,20 @@ MaterialViewerAssets AssetManager::load_material_viewer_assets()
                                     render::create_brdf_lut_image(),
                                     "Generated BRDF LUT",
                                     render::TextureColorSpace::linear});
+    assets.material = add_material(
+        "Material Viewer Material",
+        render::MaterialDesc{
+            .gpu_data = material,
+            .textures =
+                render::MaterialTextureHandles{
+                    .base_color = assets.base_color_texture,
+                    .metallic_roughness = assets.metallic_roughness_texture,
+                    .normal = assets.normal_texture,
+                    .occlusion = assets.occlusion_texture,
+                    .emissive = assets.emissive_texture,
+                },
+        },
+        paths.gltf_model);
 
     return assets;
 }
@@ -361,9 +457,19 @@ AssetManager::add_material(std::string_view name,
                            render::MaterialGpuData material,
                            std::filesystem::path source_path)
 {
+    return add_material(name,
+                        render::MaterialDesc{.gpu_data = material},
+                        std::move(source_path));
+}
+
+render::MaterialHandle
+AssetManager::add_material(std::string_view name,
+                           render::MaterialDesc material,
+                           std::filesystem::path source_path)
+{
     return insert<render::MaterialHandle>(
         materials_,
-        material,
+        std::move(material),
         make_debug_record(
             AssetKind::material, name, std::move(source_path), 1U));
 }
@@ -471,11 +577,25 @@ AssetManager::cubemap(render::CubemapHandle handle) const noexcept
 render::MaterialGpuData*
 AssetManager::material(render::MaterialHandle handle) noexcept
 {
-    return resolve(materials_, handle);
+    auto* material = material_desc(handle);
+    return material == nullptr ? nullptr : &material->gpu_data;
 }
 
 const render::MaterialGpuData*
 AssetManager::material(render::MaterialHandle handle) const noexcept
+{
+    const auto* material = material_desc(handle);
+    return material == nullptr ? nullptr : &material->gpu_data;
+}
+
+render::MaterialDesc*
+AssetManager::material_desc(render::MaterialHandle handle) noexcept
+{
+    return resolve(materials_, handle);
+}
+
+const render::MaterialDesc*
+AssetManager::material_desc(render::MaterialHandle handle) const noexcept
 {
     return resolve(materials_, handle);
 }

@@ -176,11 +176,10 @@ void generate_mipmaps(VkCommandBuffer command_buffer,
                    VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
 }
 
-[[nodiscard]] VkSampler create_sampler(
-    VkDevice device,
-    std::uint32_t mip_levels,
-    std::string_view debug_name,
-    VkSamplerAddressMode address_mode = VK_SAMPLER_ADDRESS_MODE_REPEAT)
+[[nodiscard]] VkSampler create_sampler(VkDevice device,
+                                       std::uint32_t mip_levels,
+                                       std::string_view debug_name,
+                                       TextureSamplerDesc sampler_desc)
 {
     const VkSamplerCreateInfo create_info{
         .sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO,
@@ -189,9 +188,9 @@ void generate_mipmaps(VkCommandBuffer command_buffer,
         .magFilter = VK_FILTER_LINEAR,
         .minFilter = VK_FILTER_LINEAR,
         .mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR,
-        .addressModeU = address_mode,
-        .addressModeV = address_mode,
-        .addressModeW = address_mode,
+        .addressModeU = sampler_address_mode(sampler_desc.wrap_u),
+        .addressModeV = sampler_address_mode(sampler_desc.wrap_v),
+        .addressModeW = sampler_address_mode(sampler_desc.wrap_w),
         .mipLodBias = 0.0F,
         .anisotropyEnable = VK_FALSE,
         .maxAnisotropy = 1.0F,
@@ -355,11 +354,25 @@ VkFormat texture_format_for_color_space(TextureColorSpace color_space) noexcept
     return VK_FORMAT_R8G8B8A8_SRGB;
 }
 
+VkSamplerAddressMode sampler_address_mode(TextureWrapMode wrap_mode) noexcept
+{
+    switch (wrap_mode) {
+    case TextureWrapMode::repeat:
+        return VK_SAMPLER_ADDRESS_MODE_REPEAT;
+    case TextureWrapMode::clamp_to_edge:
+        return VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+    case TextureWrapMode::mirrored_repeat:
+        return VK_SAMPLER_ADDRESS_MODE_MIRRORED_REPEAT;
+    }
+    return VK_SAMPLER_ADDRESS_MODE_REPEAT;
+}
+
 Texture::Texture(const vk::Allocator& allocator,
                  const vk::Device& device,
                  const assets::ImageData& image,
                  std::string_view debug_name,
-                 TextureColorSpace color_space)
+                 TextureColorSpace color_space,
+                 TextureSamplerDesc sampler)
     : device_{device.logical_device()},
       format_{texture_format_for_color_space(color_space)}
 {
@@ -455,7 +468,7 @@ Texture::Texture(const vk::Allocator& allocator,
     }
     vkDestroyCommandPool(device_, command_pool, nullptr);
 
-    sampler_ = create_sampler(device_, mip_levels, debug_name);
+    sampler_ = create_sampler(device_, mip_levels, debug_name, sampler);
     if (mip_levels == 1U && !can_generate_mips) {
         log().warn("Texture '{}' uses one mip level because linear blit is "
                    "unsupported.",
@@ -620,8 +633,14 @@ CubemapTexture::CubemapTexture(const vk::Allocator& allocator,
     }
     vkDestroyCommandPool(device_, command_pool, nullptr);
 
-    sampler_ = create_sampler(
-        device_, mip_levels, debug_name, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE);
+    sampler_ = create_sampler(device_,
+                              mip_levels,
+                              debug_name,
+                              TextureSamplerDesc{
+                                  .wrap_u = TextureWrapMode::clamp_to_edge,
+                                  .wrap_v = TextureWrapMode::clamp_to_edge,
+                                  .wrap_w = TextureWrapMode::clamp_to_edge,
+                              });
     if (mip_levels == 1U && !can_generate_mips) {
         log().warn("Cubemap '{}' uses one mip level because linear blit is "
                    "unsupported.",
