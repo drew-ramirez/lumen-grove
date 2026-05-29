@@ -11,9 +11,11 @@
 #include <cstddef>
 #include <filesystem>
 #include <iomanip>
+#include <map>
 #include <optional>
 #include <sstream>
 #include <stdexcept>
+#include <tuple>
 #include <utility>
 
 #include <glm/geometric.hpp>
@@ -59,6 +61,58 @@ imported_texture_path(const ImportedScene& scene,
         return {};
     }
     return scene.textures[*texture].source_path;
+}
+
+[[nodiscard]] render::TextureColorSpace
+texture_color_space(TextureSemantic semantic) noexcept
+{
+    switch (semantic) {
+    case TextureSemantic::base_color_srgb:
+    case TextureSemantic::emissive_srgb:
+        return render::TextureColorSpace::srgb;
+    case TextureSemantic::metallic_roughness_linear:
+    case TextureSemantic::normal_linear:
+    case TextureSemantic::occlusion_linear:
+        return render::TextureColorSpace::linear;
+    }
+    return render::TextureColorSpace::srgb;
+}
+
+[[nodiscard]] render::TextureWrapMode texture_wrap(TextureWrap wrap) noexcept
+{
+    switch (wrap) {
+    case TextureWrap::repeat:
+        return render::TextureWrapMode::repeat;
+    case TextureWrap::clamp_to_edge:
+        return render::TextureWrapMode::clamp_to_edge;
+    case TextureWrap::mirrored_repeat:
+        return render::TextureWrapMode::mirrored_repeat;
+    }
+    return render::TextureWrapMode::repeat;
+}
+
+[[nodiscard]] render::TextureSamplerDesc
+texture_sampler_desc(ImportedSampler sampler) noexcept
+{
+    return render::TextureSamplerDesc{
+        .wrap_u = texture_wrap(sampler.wrap_s),
+        .wrap_v = texture_wrap(sampler.wrap_t),
+        .wrap_w = render::TextureWrapMode::repeat,
+    };
+}
+
+[[nodiscard]] render::MaterialAlphaMode
+material_alpha_mode(AlphaMode alpha_mode) noexcept
+{
+    switch (alpha_mode) {
+    case AlphaMode::opaque:
+        return render::MaterialAlphaMode::opaque;
+    case AlphaMode::mask:
+        return render::MaterialAlphaMode::mask;
+    case AlphaMode::blend:
+        return render::MaterialAlphaMode::blend;
+    }
+    return render::MaterialAlphaMode::opaque;
 }
 
 [[nodiscard]] ImageData solid_rgba8_image(std::byte red,
@@ -415,6 +469,174 @@ MaterialViewerAssets AssetManager::load_material_viewer_assets()
         },
         paths.gltf_model);
 
+    return assets;
+}
+
+GltfSceneAssets
+AssetManager::load_gltf_scene_assets(const std::filesystem::path& path)
+{
+    if (device_ == nullptr || allocator_ == nullptr) {
+        throw std::runtime_error(
+            "Cannot load glTF scene assets without Vulkan resources.");
+    }
+
+    const auto imported = load_gltf_scene(path);
+    GltfSceneAssets assets{};
+    assets.stats.primitive_count =
+        static_cast<std::uint32_t>(imported.primitives.size());
+    assets.stats.texture_count =
+        static_cast<std::uint32_t>(imported.textures.size());
+
+    assets.primitive_meshes.reserve(imported.primitives.size());
+    for (const auto& primitive : imported.primitives) {
+        const auto name = primitive.name.empty() ? std::string{"glTF primitive"}
+                                                 : primitive.name;
+        assets.primitive_meshes.push_back(
+            add_mesh(name,
+                     render::create_mesh_from_data(
+                         *allocator_, *device_, primitive.mesh, name),
+                     path));
+    }
+
+    const auto fallback_base_color = add_texture(
+        "glTF Fallback Base Color",
+        render::Texture{
+            *allocator_,
+            *device_,
+            solid_rgba8_image(
+                std::byte{255}, std::byte{255}, std::byte{255}, std::byte{255}),
+            "glTF Fallback Base Color"},
+        path);
+    const auto fallback_metallic_roughness = add_texture(
+        "glTF Fallback Metallic Roughness",
+        render::Texture{
+            *allocator_,
+            *device_,
+            solid_rgba8_image(
+                std::byte{255}, std::byte{255}, std::byte{255}, std::byte{255}),
+            "glTF Fallback Metallic Roughness",
+            render::TextureColorSpace::linear},
+        path);
+    const auto fallback_normal = add_texture(
+        "glTF Fallback Normal",
+        render::Texture{
+            *allocator_,
+            *device_,
+            solid_rgba8_image(
+                std::byte{128}, std::byte{128}, std::byte{255}, std::byte{255}),
+            "glTF Fallback Normal",
+            render::TextureColorSpace::linear},
+        path);
+    const auto fallback_occlusion = add_texture(
+        "glTF Fallback Occlusion",
+        render::Texture{
+            *allocator_,
+            *device_,
+            solid_rgba8_image(
+                std::byte{255}, std::byte{255}, std::byte{255}, std::byte{255}),
+            "glTF Fallback Occlusion",
+            render::TextureColorSpace::linear},
+        path);
+    const auto fallback_emissive = add_texture(
+        "glTF Fallback Emissive",
+        render::Texture{
+            *allocator_,
+            *device_,
+            solid_rgba8_image(
+                std::byte{0}, std::byte{0}, std::byte{0}, std::byte{255}),
+            "glTF Fallback Emissive"},
+        path);
+
+    std::map<std::tuple<std::string, int, int, int>, render::TextureHandle>
+        texture_cache{};
+    const auto load_texture = [&](std::optional<std::uint32_t> texture_index,
+                                  render::TextureHandle fallback) {
+        if (!texture_index || *texture_index >= imported.textures.size()) {
+            return fallback;
+        }
+        const auto& texture = imported.textures[*texture_index];
+        if (texture.source_path.empty() ||
+            !std::filesystem::is_regular_file(texture.source_path)) {
+            assets.warnings.push_back("glTF texture path is missing: " +
+                                      texture.source_path.string());
+            return fallback;
+        }
+
+        const auto key =
+            std::tuple{texture.source_path.lexically_normal().string(),
+                       static_cast<int>(texture.semantic),
+                       static_cast<int>(texture.sampler.wrap_s),
+                       static_cast<int>(texture.sampler.wrap_t)};
+        if (const auto found = texture_cache.find(key);
+            found != texture_cache.end()) {
+            return found->second;
+        }
+
+        const auto name =
+            "glTF Texture " + texture.source_path.filename().string();
+        const auto handle =
+            add_texture(name,
+                        render::Texture{*allocator_,
+                                        *device_,
+                                        load_rgba8_image(texture.source_path),
+                                        name,
+                                        texture_color_space(texture.semantic),
+                                        texture_sampler_desc(texture.sampler)},
+                        texture.source_path);
+        texture_cache.emplace(key, handle);
+        assets.textures.push_back(handle);
+        return handle;
+    };
+
+    assets.materials.reserve(imported.materials.size());
+    for (const auto& material : imported.materials) {
+        render::MaterialDesc desc{
+            .gpu_data = material_gpu_data(material),
+            .textures =
+                render::MaterialTextureHandles{
+                    .base_color = load_texture(material.base_color_texture,
+                                               fallback_base_color),
+                    .metallic_roughness =
+                        load_texture(material.metallic_roughness_texture,
+                                     fallback_metallic_roughness),
+                    .normal =
+                        load_texture(material.normal_texture, fallback_normal),
+                    .occlusion = load_texture(material.occlusion_texture,
+                                              fallback_occlusion),
+                    .emissive = load_texture(material.emissive_texture,
+                                             fallback_emissive),
+                },
+            .alpha_mode = material_alpha_mode(material.alpha_mode),
+            .alpha_cutoff = material.alpha_cutoff,
+            .double_sided = material.double_sided,
+        };
+        const auto name = material.name.empty() ? std::string{"glTF Material"}
+                                                : material.name;
+        assets.materials.push_back(add_material(name, std::move(desc), path));
+    }
+    if (assets.materials.empty()) {
+        assets.materials.push_back(add_material(
+            "glTF Default Material",
+            render::MaterialDesc{
+                .gpu_data = render::MaterialGpuData{},
+                .textures =
+                    render::MaterialTextureHandles{
+                        .base_color = fallback_base_color,
+                        .metallic_roughness = fallback_metallic_roughness,
+                        .normal = fallback_normal,
+                        .occlusion = fallback_occlusion,
+                        .emissive = fallback_emissive,
+                    },
+            },
+            path));
+    }
+
+    auto plan = plan_gltf_render_scene(
+        imported, assets.primitive_meshes, assets.materials);
+    assets.stats = plan.stats;
+    assets.warnings.insert(
+        assets.warnings.end(), plan.warnings.begin(), plan.warnings.end());
+    assets.scene = add_scene("glTF Scene", std::move(plan.scene), path);
     return assets;
 }
 

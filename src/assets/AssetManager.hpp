@@ -85,6 +85,15 @@ struct GltfScenePlan {
     std::vector<std::string> warnings{};
 };
 
+struct GltfSceneAssets {
+    render::SceneHandle scene{};
+    std::vector<render::MeshHandle> primitive_meshes{};
+    std::vector<render::MaterialHandle> materials{};
+    std::vector<render::TextureHandle> textures{};
+    GltfSceneStats stats{};
+    std::vector<std::string> warnings{};
+};
+
 [[nodiscard]] GltfScenePlan
 plan_gltf_render_scene(const ImportedScene& imported,
                        std::span<const render::MeshHandle> primitive_meshes,
@@ -101,6 +110,8 @@ class AssetManager {
     AssetManager& operator=(AssetManager&&) = delete;
 
     [[nodiscard]] MaterialViewerAssets load_material_viewer_assets();
+    [[nodiscard]] GltfSceneAssets
+    load_gltf_scene_assets(const std::filesystem::path& path);
 
     [[nodiscard]] render::MeshHandle
     add_mesh(std::string_view name,
