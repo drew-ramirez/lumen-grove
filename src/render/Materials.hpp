@@ -26,6 +26,7 @@ struct MaterialGpuData {
     glm::vec4 pbr_factors{0.0F, 0.55F, 1.0F, 0.0F};
     glm::vec4 emissive{0.0F, 0.0F, 0.0F, 0.0F};
     glm::vec4 ibl_parameters{1.0F, 0.35F, 1.0F, 0.0F};
+    glm::vec4 material_controls{0.0F, 0.5F, 1.0F, 0.0F};
 };
 
 static_assert(sizeof(MaterialGpuData) % 16 == 0);

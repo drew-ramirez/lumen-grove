@@ -31,7 +31,10 @@ Device::Device(const VulkanContext& context)
         .descriptorBindingInlineUniformBlockUpdateAfterBind = VK_FALSE,
         .pipelineCreationCacheControl = VK_FALSE,
         .privateData = VK_FALSE,
-        .shaderDemoteToHelperInvocation = VK_FALSE,
+        // Alpha-masked glTF materials compile fragment discard to the SPIR-V
+        // demote capability; validation requires enabling the Vulkan 1.3
+        // feature before creating shader modules that declare it.
+        .shaderDemoteToHelperInvocation = VK_TRUE,
         .shaderTerminateInvocation = VK_FALSE,
         .subgroupSizeControl = VK_FALSE,
         .computeFullSubgroups = VK_FALSE,

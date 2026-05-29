@@ -20,6 +20,9 @@ TEST_CASE("Descriptor model v1 set and binding constants are stable",
     REQUIRE(lg::render::descriptor_bindings::irradiance_map == 3);
     REQUIRE(lg::render::descriptor_bindings::prefiltered_environment == 4);
     REQUIRE(lg::render::descriptor_bindings::brdf_lut == 5);
+    REQUIRE(lg::render::descriptor_bindings::metallic_roughness_texture == 6);
+    REQUIRE(lg::render::descriptor_bindings::occlusion_texture == 7);
+    REQUIRE(lg::render::descriptor_bindings::emissive_texture == 8);
     REQUIRE(lg::render::post_descriptor_bindings::scene_color == 0);
     REQUIRE(lg::render::post_descriptor_bindings::bloom_color == 1);
     REQUIRE(lg::render::post_descriptor_bindings::source_color == 0);

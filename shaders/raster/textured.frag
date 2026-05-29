@@ -32,6 +32,7 @@ layout(set = LG_SET_MATERIAL, binding = LG_BINDING_MATERIAL_DATA) uniform Materi
     vec4 pbrFactors;
     vec4 emissive;
     vec4 iblParameters;
+    vec4 materialControls;
 } materialData;
 
 layout(set = LG_SET_MATERIAL, binding = LG_BINDING_BASE_COLOR_TEXTURE) uniform sampler2D baseColorTexture;
@@ -39,6 +40,9 @@ layout(set = LG_SET_MATERIAL, binding = LG_BINDING_NORMAL_TEXTURE) uniform sampl
 layout(set = LG_SET_MATERIAL, binding = LG_BINDING_IRRADIANCE_MAP) uniform samplerCube irradianceMap;
 layout(set = LG_SET_MATERIAL, binding = LG_BINDING_PREFILTERED_ENVIRONMENT) uniform samplerCube prefilteredEnvironment;
 layout(set = LG_SET_MATERIAL, binding = LG_BINDING_BRDF_LUT) uniform sampler2D brdfLut;
+layout(set = LG_SET_MATERIAL, binding = LG_BINDING_METALLIC_ROUGHNESS_TEXTURE) uniform sampler2D metallicRoughnessTexture;
+layout(set = LG_SET_MATERIAL, binding = LG_BINDING_OCCLUSION_TEXTURE) uniform sampler2D occlusionTexture;
+layout(set = LG_SET_MATERIAL, binding = LG_BINDING_EMISSIVE_TEXTURE) uniform sampler2D emissiveTexture;
 layout(set = LG_SET_GLOBAL, binding = LG_BINDING_SHADOW_MAP) uniform sampler2D shadowMap;
 
 layout(location = 0) out vec4 outColor;
@@ -157,15 +161,29 @@ void main()
     vec3 bitangent;
     buildTangentBasis(geometryNormal, tangent, bitangent);
 
-    vec3 tangentNormal = texture(normalTexture, inUv).xyz * 2.0 - 1.0;
-    vec3 normal = normalize(mat3(tangent, bitangent, geometryNormal) *
-                            tangentNormal);
-
     vec4 texel = texture(baseColorTexture, inUv) * materialData.baseColor;
+    if (uint(materialData.materialControls.x + 0.5) == 1U &&
+        texel.a < materialData.materialControls.y) {
+        discard;
+    }
+
+    vec3 tangentNormal = texture(normalTexture, inUv).xyz * 2.0 - 1.0;
+    tangentNormal.xy *= materialData.materialControls.z;
+    vec3 normal = normalize(mat3(tangent, bitangent, geometryNormal) *
+                            normalize(tangentNormal));
+
     vec3 baseColor = max(texel.rgb * inColor, vec3(0.0));
-    float metallic = clamp(materialData.pbrFactors.x, 0.0, 1.0);
-    float roughness = clamp(materialData.pbrFactors.y, 0.04, 1.0);
-    float ao = clamp(materialData.pbrFactors.z, 0.0, 1.0);
+    vec4 metallicRoughness = texture(metallicRoughnessTexture, inUv);
+    float metallic = clamp(materialData.pbrFactors.x * metallicRoughness.b,
+                           0.0,
+                           1.0);
+    float roughness = clamp(materialData.pbrFactors.y * metallicRoughness.g,
+                            0.04,
+                            1.0);
+    float ao = clamp(materialData.pbrFactors.z * texture(occlusionTexture, inUv).r,
+                     0.0,
+                     1.0);
+    vec3 emissive = materialData.emissive.rgb * texture(emissiveTexture, inUv).rgb;
     uint debugMode = uint(materialData.pbrFactors.w + 0.5);
 
     if (debugMode == 1U) {
@@ -197,7 +215,7 @@ void main()
         return;
     }
     if (debugMode == 8U) {
-        outColor = vec4(materialData.emissive.rgb, 1.0);
+        outColor = vec4(emissive, 1.0);
         return;
     }
     if (debugMode == 9U) {
@@ -219,6 +237,6 @@ void main()
     vec3 direct = evaluateDirectLighting(
         baseColor, metallic, roughness, normal, viewDirection);
     vec3 ibl = evaluateIbl(baseColor, metallic, roughness, ao, normal, viewDirection);
-    vec3 color = direct + ibl + materialData.emissive.rgb;
+    vec3 color = direct + ibl + emissive;
     outColor = vec4(color, texel.a);
 }

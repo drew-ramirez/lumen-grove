@@ -138,7 +138,7 @@ void MeshPass::create_descriptors(std::span<vk::FrameContext> frames,
         },
         VkDescriptorPoolSize{
             .type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
-            .descriptorCount = static_cast<std::uint32_t>(frames.size() + 5U),
+            .descriptorCount = static_cast<std::uint32_t>(frames.size() + 8U),
         },
     };
     descriptor_pool_ =
@@ -154,11 +154,19 @@ void MeshPass::create_descriptors(std::span<vk::FrameContext> frames,
         descriptor_pool_.allocate(material_layouts).front();
     const auto* base_color_texture =
         assets_->texture(asset_handles_.base_color_texture);
+    const auto* metallic_roughness_texture =
+        assets_->texture(asset_handles_.metallic_roughness_texture);
     const auto* normal_texture =
         assets_->texture(asset_handles_.normal_texture);
+    const auto* occlusion_texture =
+        assets_->texture(asset_handles_.occlusion_texture);
+    const auto* emissive_texture =
+        assets_->texture(asset_handles_.emissive_texture);
     const auto* brdf_lut_texture =
         assets_->texture(asset_handles_.brdf_lut_texture);
-    if (base_color_texture == nullptr || normal_texture == nullptr ||
+    if (base_color_texture == nullptr ||
+        metallic_roughness_texture == nullptr || normal_texture == nullptr ||
+        occlusion_texture == nullptr || emissive_texture == nullptr ||
         brdf_lut_texture == nullptr) {
         throw std::runtime_error("Mesh material textures are not loaded.");
     }
@@ -203,6 +211,27 @@ void MeshPass::create_descriptors(std::span<vk::FrameContext> frames,
         brdf_lut_texture->sampler(),
         brdf_lut_texture->image_view(),
         brdf_lut_texture->descriptor_layout());
+    vk::write_combined_image_sampler_descriptor(
+        device_->logical_device(),
+        material_descriptor_set_,
+        render::descriptor_bindings::metallic_roughness_texture,
+        metallic_roughness_texture->sampler(),
+        metallic_roughness_texture->image_view(),
+        metallic_roughness_texture->descriptor_layout());
+    vk::write_combined_image_sampler_descriptor(
+        device_->logical_device(),
+        material_descriptor_set_,
+        render::descriptor_bindings::occlusion_texture,
+        occlusion_texture->sampler(),
+        occlusion_texture->image_view(),
+        occlusion_texture->descriptor_layout());
+    vk::write_combined_image_sampler_descriptor(
+        device_->logical_device(),
+        material_descriptor_set_,
+        render::descriptor_bindings::emissive_texture,
+        emissive_texture->sampler(),
+        emissive_texture->image_view(),
+        emissive_texture->descriptor_layout());
 
     std::vector<VkDescriptorSetLayout> global_layouts(frames.size(),
                                                       global_layout_.handle());
@@ -379,6 +408,27 @@ void MeshPass::create_layouts()
         .stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT,
         .pImmutableSamplers = nullptr,
     };
+    const VkDescriptorSetLayoutBinding metallic_roughness_binding{
+        .binding = render::descriptor_bindings::metallic_roughness_texture,
+        .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+        .descriptorCount = 1,
+        .stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT,
+        .pImmutableSamplers = nullptr,
+    };
+    const VkDescriptorSetLayoutBinding occlusion_binding{
+        .binding = render::descriptor_bindings::occlusion_texture,
+        .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+        .descriptorCount = 1,
+        .stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT,
+        .pImmutableSamplers = nullptr,
+    };
+    const VkDescriptorSetLayoutBinding emissive_binding{
+        .binding = render::descriptor_bindings::emissive_texture,
+        .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+        .descriptorCount = 1,
+        .stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT,
+        .pImmutableSamplers = nullptr,
+    };
     const std::array global_bindings{
         camera_binding,
         lighting_binding,
@@ -396,6 +446,9 @@ void MeshPass::create_layouts()
         irradiance_binding,
         prefiltered_environment_binding,
         brdf_lut_binding,
+        metallic_roughness_binding,
+        occlusion_binding,
+        emissive_binding,
     };
     material_layout_ =
         vk::DescriptorSetLayout{device_->logical_device(),
