@@ -882,6 +882,19 @@ AssetDebugSnapshot AssetManager::debug_snapshot() const
     return snapshot;
 }
 
+std::vector<render::MaterialHandle> AssetManager::live_material_handles() const
+{
+    std::vector<render::MaterialHandle> handles{};
+    handles.reserve(materials_.size());
+    for (std::size_t index = 0; index < materials_.size(); ++index) {
+        const auto& slot = materials_[index];
+        if (slot.debug.alive) {
+            handles.push_back(render::MaterialHandle{
+                static_cast<std::uint32_t>(index), slot.debug.generation});
+        }
+    }
+    return handles;
+}
 std::size_t AssetManager::live_asset_count() const noexcept
 {
     const auto count_alive = [](const auto& slots) {

@@ -14,6 +14,7 @@
 #include <array>
 #include <cstdint>
 #include <span>
+#include <vector>
 
 namespace lg::vk {
 class Allocator;
@@ -66,22 +67,32 @@ class MeshPass {
     [[nodiscard]] render::MaterialGpuData& material_data() noexcept;
 
   private:
+    struct MaterialDescriptorResource {
+        render::MaterialHandle material{};
+        vk::Buffer buffer{};
+        VkDescriptorSet descriptor_set{VK_NULL_HANDLE};
+    };
+
     void create_layouts();
     void create_pipeline(VkFormat color_format, VkFormat depth_format);
+    [[nodiscard]] VkDescriptorSet
+    descriptor_set_for(render::MaterialHandle material) const;
 
     const vk::Device* device_{nullptr};
+    const vk::Allocator* allocator_{nullptr};
     vk::PipelineCache* pipeline_cache_{nullptr};
     assets::AssetManager* assets_{nullptr};
     assets::MaterialViewerAssets asset_handles_{};
     vk::ShaderModule vertex_shader_{};
     vk::ShaderModule fragment_shader_{};
-    vk::Buffer material_buffer_{};
+    // Material descriptor sets reference AssetManager-owned textures and
+    // MeshPass-owned UBOs; rebuild this cache after adding scene materials.
+    std::vector<MaterialDescriptorResource> material_descriptors_{};
     vk::DescriptorSetLayout global_layout_{};
     vk::DescriptorSetLayout material_layout_{};
     vk::DescriptorSetLayout object_layout_{};
     vk::PipelineView pipeline_{};
     vk::DescriptorPool descriptor_pool_{};
-    VkDescriptorSet material_descriptor_set_{VK_NULL_HANDLE};
 };
 
 } // namespace lg::passes

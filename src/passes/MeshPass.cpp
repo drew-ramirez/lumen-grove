@@ -48,6 +48,7 @@ void MeshPass::initialize(const vk::Device& device,
                           VkFormat depth_format)
 {
     device_ = &device;
+    allocator_ = &allocator;
     pipeline_cache_ = &pipeline_cache;
     assets_ = &assets;
     asset_handles_ = asset_handles;
@@ -55,20 +56,6 @@ void MeshPass::initialize(const vk::Device& device,
                                       shader_path("raster/textured.vert.spv")};
     fragment_shader_ = vk::ShaderModule{
         device.logical_device(), shader_path("raster/textured.frag.spv")};
-    material_buffer_ = vk::Buffer{
-        allocator,
-        vk::BufferCreateInfo{
-            .size = sizeof(render::MaterialGpuData),
-            .usage = VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
-            .memory_usage = VMA_MEMORY_USAGE_AUTO,
-            .allocation_flags =
-                VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT |
-                VMA_ALLOCATION_CREATE_MAPPED_BIT,
-            .debug_name = "Default Material Uniform Buffer",
-        },
-    };
-
-    upload_material_data();
     create_layouts();
     create_pipeline(color_format, depth_format);
     log().info("Mesh pass initialized with {} texture mip level(s)",
@@ -119,7 +106,12 @@ render::MaterialGpuData& MeshPass::material_data() noexcept
 
 void MeshPass::upload_material_data()
 {
-    material_buffer_.write(material_bytes(material_data()));
+    for (auto& descriptor : material_descriptors_) {
+        const auto* material = assets_->material(descriptor.material);
+        if (material != nullptr) {
+            descriptor.buffer.write(material_bytes(*material));
+        }
+    }
 }
 
 void MeshPass::create_descriptors(std::span<vk::FrameContext> frames,
@@ -130,108 +122,151 @@ void MeshPass::create_descriptors(std::span<vk::FrameContext> frames,
                                   VkImageView environment_image_view,
                                   VkImageLayout environment_image_layout)
 {
+    auto material_handles = assets_->live_material_handles();
+    if (material_handles.empty() && asset_handles_.material.is_valid()) {
+        material_handles.push_back(asset_handles_.material);
+    }
+    const auto material_count =
+        static_cast<std::uint32_t>(material_handles.size());
     const std::array pool_sizes{
         VkDescriptorPoolSize{
             .type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
             .descriptorCount =
-                static_cast<std::uint32_t>(frames.size() * 3U + 1U),
+                static_cast<std::uint32_t>(frames.size() * 3U) + material_count,
         },
         VkDescriptorPoolSize{
             .type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
-            .descriptorCount = static_cast<std::uint32_t>(frames.size() + 8U),
+            .descriptorCount =
+                static_cast<std::uint32_t>(frames.size()) + material_count * 8U,
         },
     };
-    descriptor_pool_ =
-        vk::DescriptorPool{device_->logical_device(),
-                           pool_sizes,
-                           static_cast<std::uint32_t>(frames.size() + 1),
-                           "Mesh Descriptor Pool"};
+    descriptor_pool_ = vk::DescriptorPool{
+        device_->logical_device(),
+        pool_sizes,
+        static_cast<std::uint32_t>(frames.size()) + material_count,
+        "Mesh Descriptor Pool"};
 
-    std::array<VkDescriptorSetLayout, 1> material_layouts{
-        material_layout_.handle(),
-    };
-    material_descriptor_set_ =
-        descriptor_pool_.allocate(material_layouts).front();
-    const auto* base_color_texture =
-        assets_->texture(asset_handles_.base_color_texture);
-    const auto* metallic_roughness_texture =
-        assets_->texture(asset_handles_.metallic_roughness_texture);
-    const auto* normal_texture =
-        assets_->texture(asset_handles_.normal_texture);
-    const auto* occlusion_texture =
-        assets_->texture(asset_handles_.occlusion_texture);
-    const auto* emissive_texture =
-        assets_->texture(asset_handles_.emissive_texture);
+    std::vector<VkDescriptorSetLayout> material_layouts(
+        material_handles.size(), material_layout_.handle());
+    const auto material_sets = descriptor_pool_.allocate(material_layouts);
+    material_descriptors_.clear();
+    material_descriptors_.reserve(material_handles.size());
+
     const auto* brdf_lut_texture =
         assets_->texture(asset_handles_.brdf_lut_texture);
-    if (base_color_texture == nullptr ||
-        metallic_roughness_texture == nullptr || normal_texture == nullptr ||
-        occlusion_texture == nullptr || emissive_texture == nullptr ||
-        brdf_lut_texture == nullptr) {
-        throw std::runtime_error("Mesh material textures are not loaded.");
+    if (brdf_lut_texture == nullptr || allocator_ == nullptr) {
+        throw std::runtime_error(
+            "Mesh shared material textures are not loaded.");
     }
-    vk::write_uniform_buffer_descriptor(
-        device_->logical_device(),
-        material_descriptor_set_,
-        render::descriptor_bindings::material_data,
-        material_buffer_.handle(),
-        sizeof(render::MaterialGpuData));
-    vk::write_combined_image_sampler_descriptor(
-        device_->logical_device(),
-        material_descriptor_set_,
-        render::descriptor_bindings::base_color_texture,
-        base_color_texture->sampler(),
-        base_color_texture->image_view(),
-        base_color_texture->descriptor_layout());
-    vk::write_combined_image_sampler_descriptor(
-        device_->logical_device(),
-        material_descriptor_set_,
-        render::descriptor_bindings::normal_texture,
-        normal_texture->sampler(),
-        normal_texture->image_view(),
-        normal_texture->descriptor_layout());
-    vk::write_combined_image_sampler_descriptor(
-        device_->logical_device(),
-        material_descriptor_set_,
-        render::descriptor_bindings::irradiance_map,
-        environment_sampler,
-        environment_image_view,
-        environment_image_layout);
-    vk::write_combined_image_sampler_descriptor(
-        device_->logical_device(),
-        material_descriptor_set_,
-        render::descriptor_bindings::prefiltered_environment,
-        environment_sampler,
-        environment_image_view,
-        environment_image_layout);
-    vk::write_combined_image_sampler_descriptor(
-        device_->logical_device(),
-        material_descriptor_set_,
-        render::descriptor_bindings::brdf_lut,
-        brdf_lut_texture->sampler(),
-        brdf_lut_texture->image_view(),
-        brdf_lut_texture->descriptor_layout());
-    vk::write_combined_image_sampler_descriptor(
-        device_->logical_device(),
-        material_descriptor_set_,
-        render::descriptor_bindings::metallic_roughness_texture,
-        metallic_roughness_texture->sampler(),
-        metallic_roughness_texture->image_view(),
-        metallic_roughness_texture->descriptor_layout());
-    vk::write_combined_image_sampler_descriptor(
-        device_->logical_device(),
-        material_descriptor_set_,
-        render::descriptor_bindings::occlusion_texture,
-        occlusion_texture->sampler(),
-        occlusion_texture->image_view(),
-        occlusion_texture->descriptor_layout());
-    vk::write_combined_image_sampler_descriptor(
-        device_->logical_device(),
-        material_descriptor_set_,
-        render::descriptor_bindings::emissive_texture,
-        emissive_texture->sampler(),
-        emissive_texture->image_view(),
-        emissive_texture->descriptor_layout());
+    const auto texture_or = [this](render::TextureHandle handle,
+                                   render::TextureHandle fallback) {
+        const auto* texture = assets_->texture(handle);
+        return texture == nullptr ? assets_->texture(fallback) : texture;
+    };
+    for (std::size_t index = 0; index < material_handles.size(); ++index) {
+        const auto material_handle = material_handles[index];
+        const auto* material = assets_->material_desc(material_handle);
+        if (material == nullptr) {
+            throw std::runtime_error("Mesh material handle is not loaded.");
+        }
+
+        auto& descriptor = material_descriptors_.emplace_back();
+        descriptor.material = material_handle;
+        descriptor.descriptor_set = material_sets[index];
+        descriptor.buffer = vk::Buffer{
+            *allocator_,
+            vk::BufferCreateInfo{
+                .size = sizeof(render::MaterialGpuData),
+                .usage = VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
+                .memory_usage = VMA_MEMORY_USAGE_AUTO,
+                .allocation_flags =
+                    VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT |
+                    VMA_ALLOCATION_CREATE_MAPPED_BIT,
+                .debug_name = "Material Uniform Buffer",
+            },
+        };
+        descriptor.buffer.write(material_bytes(material->gpu_data));
+
+        const auto* base_color_texture = texture_or(
+            material->textures.base_color, asset_handles_.base_color_texture);
+        const auto* metallic_roughness_texture =
+            texture_or(material->textures.metallic_roughness,
+                       asset_handles_.metallic_roughness_texture);
+        const auto* normal_texture = texture_or(material->textures.normal,
+                                                asset_handles_.normal_texture);
+        const auto* occlusion_texture = texture_or(
+            material->textures.occlusion, asset_handles_.occlusion_texture);
+        const auto* emissive_texture = texture_or(
+            material->textures.emissive, asset_handles_.emissive_texture);
+        if (base_color_texture == nullptr || normal_texture == nullptr ||
+            metallic_roughness_texture == nullptr ||
+            occlusion_texture == nullptr || emissive_texture == nullptr) {
+            throw std::runtime_error("Mesh material textures are not loaded.");
+        }
+
+        vk::write_uniform_buffer_descriptor(
+            device_->logical_device(),
+            descriptor.descriptor_set,
+            render::descriptor_bindings::material_data,
+            descriptor.buffer.handle(),
+            sizeof(render::MaterialGpuData));
+        vk::write_combined_image_sampler_descriptor(
+            device_->logical_device(),
+            descriptor.descriptor_set,
+            render::descriptor_bindings::base_color_texture,
+            base_color_texture->sampler(),
+            base_color_texture->image_view(),
+            base_color_texture->descriptor_layout());
+        vk::write_combined_image_sampler_descriptor(
+            device_->logical_device(),
+            descriptor.descriptor_set,
+            render::descriptor_bindings::normal_texture,
+            normal_texture->sampler(),
+            normal_texture->image_view(),
+            normal_texture->descriptor_layout());
+        vk::write_combined_image_sampler_descriptor(
+            device_->logical_device(),
+            descriptor.descriptor_set,
+            render::descriptor_bindings::irradiance_map,
+            environment_sampler,
+            environment_image_view,
+            environment_image_layout);
+        vk::write_combined_image_sampler_descriptor(
+            device_->logical_device(),
+            descriptor.descriptor_set,
+            render::descriptor_bindings::prefiltered_environment,
+            environment_sampler,
+            environment_image_view,
+            environment_image_layout);
+        vk::write_combined_image_sampler_descriptor(
+            device_->logical_device(),
+            descriptor.descriptor_set,
+            render::descriptor_bindings::brdf_lut,
+            brdf_lut_texture->sampler(),
+            brdf_lut_texture->image_view(),
+            brdf_lut_texture->descriptor_layout());
+        vk::write_combined_image_sampler_descriptor(
+            device_->logical_device(),
+            descriptor.descriptor_set,
+            render::descriptor_bindings::metallic_roughness_texture,
+            metallic_roughness_texture->sampler(),
+            metallic_roughness_texture->image_view(),
+            metallic_roughness_texture->descriptor_layout());
+        vk::write_combined_image_sampler_descriptor(
+            device_->logical_device(),
+            descriptor.descriptor_set,
+            render::descriptor_bindings::occlusion_texture,
+            occlusion_texture->sampler(),
+            occlusion_texture->image_view(),
+            occlusion_texture->descriptor_layout());
+        vk::write_combined_image_sampler_descriptor(
+            device_->logical_device(),
+            descriptor.descriptor_set,
+            render::descriptor_bindings::emissive_texture,
+            emissive_texture->sampler(),
+            emissive_texture->image_view(),
+            emissive_texture->descriptor_layout());
+    }
 
     std::vector<VkDescriptorSetLayout> global_layouts(frames.size(),
                                                       global_layout_.handle());
@@ -271,7 +306,7 @@ void MeshPass::record(VkCommandBuffer command_buffer,
                       const vk::FrameContext& frame,
                       std::span<const render::DrawPacket> draws) const
 {
-    if (material_descriptor_set_ == VK_NULL_HANDLE ||
+    if (material_descriptors_.empty() ||
         frame.global_descriptor_set == VK_NULL_HANDLE) {
         throw std::runtime_error("Mesh descriptors were not created.");
     }
@@ -295,22 +330,32 @@ void MeshPass::record(VkCommandBuffer command_buffer,
     vkCmdSetViewport(command_buffer, 0, 1, &viewport);
     vkCmdSetScissor(command_buffer, 0, 1, &scissor);
 
-    const std::array descriptor_sets{
-        frame.global_descriptor_set,
-        material_descriptor_set_,
-    };
     vkCmdBindDescriptorSets(command_buffer,
                             VK_PIPELINE_BIND_POINT_GRAPHICS,
                             pipeline_.pipeline->layout(),
                             0,
-                            static_cast<std::uint32_t>(descriptor_sets.size()),
-                            descriptor_sets.data(),
+                            1,
+                            &frame.global_descriptor_set,
                             0,
                             nullptr);
 
+    VkDescriptorSet bound_material_set = VK_NULL_HANDLE;
     for (const auto& draw : draws) {
         if (draw.mesh == nullptr || draw.mesh->index_count() == 0) {
             continue;
+        }
+
+        const auto material_set = descriptor_set_for(draw.material_handle);
+        if (material_set != bound_material_set) {
+            vkCmdBindDescriptorSets(command_buffer,
+                                    VK_PIPELINE_BIND_POINT_GRAPHICS,
+                                    pipeline_.pipeline->layout(),
+                                    render::descriptor_sets::material,
+                                    1,
+                                    &material_set,
+                                    0,
+                                    nullptr);
+            bound_material_set = material_set;
         }
 
         const std::array<VkBuffer, 1> vertex_buffers{
@@ -334,6 +379,22 @@ void MeshPass::record(VkCommandBuffer command_buffer,
                            &draw.model);
         vkCmdDrawIndexed(command_buffer, draw.mesh->index_count(), 1, 0, 0, 0);
     }
+}
+
+VkDescriptorSet
+MeshPass::descriptor_set_for(render::MaterialHandle material) const
+{
+    const auto requested =
+        material.is_valid() ? material : asset_handles_.material;
+    for (const auto& descriptor : material_descriptors_) {
+        if (descriptor.material == requested) {
+            return descriptor.descriptor_set;
+        }
+    }
+    if (!material_descriptors_.empty()) {
+        return material_descriptors_.front().descriptor_set;
+    }
+    return VK_NULL_HANDLE;
 }
 
 void MeshPass::create_layouts()

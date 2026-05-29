@@ -181,6 +181,8 @@ class AssetManager {
     [[nodiscard]] bool is_alive(render::SceneHandle handle) const noexcept;
 
     [[nodiscard]] AssetDebugSnapshot debug_snapshot() const;
+    [[nodiscard]] std::vector<render::MaterialHandle>
+    live_material_handles() const;
     [[nodiscard]] std::size_t live_asset_count() const noexcept;
     [[nodiscard]] std::size_t live_pipeline_count() const noexcept;
 

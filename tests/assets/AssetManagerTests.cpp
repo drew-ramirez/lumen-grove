@@ -86,6 +86,21 @@ TEST_CASE("Asset materials retain texture handle descriptors",
     REQUIRE(assets.material(handle) == &material->gpu_data);
 }
 
+TEST_CASE("Asset manager lists live material handles", "[assets][materials]")
+{
+    lg::assets::AssetManager assets{};
+    const auto stale =
+        assets.add_material("stale", lg::render::MaterialGpuData{});
+    assets.destroy(stale);
+    const auto live =
+        assets.add_material("live", lg::render::MaterialGpuData{});
+
+    const auto handles = assets.live_material_handles();
+
+    REQUIRE(handles.size() == 1U);
+    REQUIRE(handles.front() == live);
+}
+
 TEST_CASE("glTF scene planner preserves primitive materials and transforms",
           "[assets][gltf][scene]")
 {
