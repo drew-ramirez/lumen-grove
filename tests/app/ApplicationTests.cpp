@@ -1,5 +1,7 @@
 #include "app/Application.hpp"
 
+#include "assets/AssetPaths.hpp"
+
 #include <catch2/catch_test_macros.hpp>
 
 #include <array>
@@ -14,6 +16,8 @@ TEST_CASE("Application arguments support smoke and validation controls",
         "4",
         "--shadow-resolution",
         "2048",
+        "--gltf",
+        "assets/models/gltf/boombox/BoomBox.gltf",
         "--no-validation",
     };
 
@@ -24,12 +28,27 @@ TEST_CASE("Application arguments support smoke and validation controls",
     REQUIRE(*config.max_frames == 4);
     REQUIRE_FALSE(config.validation_enabled);
     REQUIRE(config.shadow_resolution == 2048);
+    REQUIRE(config.gltf_scene_path.has_value());
+    REQUIRE(*config.gltf_scene_path ==
+            "assets/models/gltf/boombox/BoomBox.gltf");
 }
 
 TEST_CASE("Smoke run does not require a window or Vulkan device",
           "[app][smoke]")
 {
     lg::Application app{lg::ApplicationConfig{.smoke = true}};
+
+    REQUIRE(app.run() == 0);
+}
+
+TEST_CASE("Smoke run parses an optional glTF scene without Vulkan",
+          "[app][smoke][gltf]")
+{
+    lg::Application app{lg::ApplicationConfig{
+        .smoke = true,
+        .gltf_scene_path =
+            lg::assets::asset_path("models/gltf/boombox/BoomBox.gltf"),
+    }};
 
     REQUIRE(app.run() == 0);
 }

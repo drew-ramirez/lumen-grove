@@ -1,8 +1,9 @@
 #include "assets/AssetManager.hpp"
-
+#include "assets/GltfLoader.hpp"
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
+#include <array>
 #include <string>
 
 TEST_CASE("Asset handles reject stale generations", "[assets][handles]")
@@ -51,4 +52,51 @@ TEST_CASE("Asset debug snapshot lists renderer resource types",
     REQUIRE(has_name("Mesh Opaque Pipeline"));
     REQUIRE(assets.live_asset_count() == 5);
     REQUIRE(assets.live_pipeline_count() == 1);
+}
+TEST_CASE("glTF scene planner preserves primitive materials and transforms",
+          "[assets][gltf][scene]")
+{
+    lg::assets::ImportedScene imported{};
+    imported.materials.resize(2U);
+    imported.primitives.push_back(lg::assets::ImportedPrimitive{
+        .name = "body",
+        .mesh =
+            lg::render::MeshData{
+                .vertices =
+                    {
+                        lg::render::Vertex{.position = {-1.0F, 0.0F, 0.0F}},
+                        lg::render::Vertex{.position = {1.0F, 0.0F, 0.0F}},
+                        lg::render::Vertex{.position = {0.0F, 2.0F, 0.0F}},
+                    },
+                .indices = {0U, 1U, 2U},
+            },
+        .material_index = 1U,
+    });
+    imported.nodes.resize(1U);
+    imported.nodes[0].name = "node";
+    imported.nodes[0].world_from_node[3].x = 3.0F;
+    imported.nodes[0].primitive_indices = {0U};
+
+    const std::array primitive_meshes{lg::render::MeshHandle{7, 1}};
+    const std::array materials{lg::render::MaterialHandle{2, 1},
+                               lg::render::MaterialHandle{3, 1}};
+
+    const auto plan = lg::assets::plan_gltf_render_scene(
+        imported, primitive_meshes, materials);
+    const auto draws = plan.scene.build_draw_packets(
+        [](lg::render::MeshHandle) -> const lg::render::Mesh* {
+            return nullptr;
+        },
+        1.0);
+
+    REQUIRE(plan.stats.primitive_count == 1U);
+    REQUIRE(plan.stats.material_count == 2U);
+    REQUIRE(plan.scene.renderable_count() == 1U);
+    REQUIRE(draws.size() == 1U);
+    REQUIRE(draws.front().mesh_handle == primitive_meshes.front());
+    REQUIRE(draws.front().material_handle == materials.back());
+    REQUIRE(draws.front().model[3].x == 3.0F);
+    REQUIRE(draws.front().local_bounds_sphere.w > 1.0F);
+    REQUIRE(plan.scene.directional_light_count() == 1U);
+    REQUIRE(plan.scene.point_light_count() == 2U);
 }

@@ -9,10 +9,13 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <span>
 #include <string>
 #include <string_view>
 #include <variant>
 #include <vector>
+
+#include <glm/vec4.hpp>
 
 namespace lg::vk {
 class Allocator;
@@ -64,6 +67,25 @@ struct MaterialViewerAssetPaths {
 
 [[nodiscard]] MaterialViewerAssetPaths material_viewer_asset_paths();
 
+struct ImportedScene;
+
+struct GltfSceneStats {
+    std::uint32_t primitive_count{0};
+    std::uint32_t material_count{0};
+    std::uint32_t texture_count{0};
+    glm::vec4 bounds_sphere{0.0F, 0.0F, 0.0F, 1.0F};
+};
+
+struct GltfScenePlan {
+    scene::Scene scene{};
+    GltfSceneStats stats{};
+    std::vector<std::string> warnings{};
+};
+
+[[nodiscard]] GltfScenePlan
+plan_gltf_render_scene(const ImportedScene& imported,
+                       std::span<const render::MeshHandle> primitive_meshes,
+                       std::span<const render::MaterialHandle> materials);
 class AssetManager {
   public:
     AssetManager() = default;

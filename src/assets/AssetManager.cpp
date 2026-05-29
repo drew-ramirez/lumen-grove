@@ -4,6 +4,7 @@
 #include "assets/GltfLoader.hpp"
 #include "assets/ImageLoader.hpp"
 #include "assets/ObjLoader.hpp"
+#include "render/Bounds.hpp"
 #include "render/Lighting.hpp"
 
 #include <algorithm>
@@ -14,6 +15,10 @@
 #include <sstream>
 #include <stdexcept>
 #include <utility>
+
+#include <glm/geometric.hpp>
+#include <glm/vec3.hpp>
+#include <glm/vec4.hpp>
 
 namespace lg::assets {
 namespace {
@@ -56,6 +61,56 @@ imported_texture_path(const ImportedScene& scene,
     return scene.textures[*texture].source_path;
 }
 
+[[nodiscard]] render::SphereBounds mesh_bounds(const render::MeshData& mesh)
+{
+    if (mesh.vertices.empty()) {
+        return {};
+    }
+
+    glm::vec3 minimum = mesh.vertices.front().position;
+    glm::vec3 maximum = mesh.vertices.front().position;
+    for (const auto& vertex : mesh.vertices) {
+        minimum = glm::min(minimum, vertex.position);
+        maximum = glm::max(maximum, vertex.position);
+    }
+
+    const auto center = (minimum + maximum) * 0.5F;
+    float radius = 0.0F;
+    for (const auto& vertex : mesh.vertices) {
+        radius = std::max(radius, glm::length(vertex.position - center));
+    }
+    return render::SphereBounds{.center = center, .radius = radius};
+}
+
+[[nodiscard]] glm::vec4 pack_bounds(render::SphereBounds bounds) noexcept
+{
+    return glm::vec4{bounds.center, bounds.radius};
+}
+
+[[nodiscard]] render::SphereBounds combine_bounds(render::SphereBounds left,
+                                                  render::SphereBounds right)
+{
+    const auto offset = right.center - left.center;
+    const float distance = glm::length(offset);
+    if (left.radius <= 0.0F) {
+        return right;
+    }
+    if (right.radius <= 0.0F) {
+        return left;
+    }
+    if (distance + right.radius <= left.radius) {
+        return left;
+    }
+    if (distance + left.radius <= right.radius) {
+        return right;
+    }
+
+    const float radius = (distance + left.radius + right.radius) * 0.5F;
+    const auto direction =
+        distance > 0.0001F ? offset / distance : glm::vec3{1.0F, 0.0F, 0.0F};
+    const auto center = left.center + direction * (radius - left.radius);
+    return render::SphereBounds{.center = center, .radius = radius};
+}
 } // namespace
 
 std::string_view asset_kind_name(AssetKind kind) noexcept
@@ -89,6 +144,99 @@ MaterialViewerAssetPaths material_viewer_asset_paths()
     };
 }
 
+GltfScenePlan
+plan_gltf_render_scene(const ImportedScene& imported,
+                       std::span<const render::MeshHandle> primitive_meshes,
+                       std::span<const render::MaterialHandle> materials)
+{
+    if (primitive_meshes.size() < imported.primitives.size()) {
+        throw std::runtime_error(
+            "glTF scene plan has fewer mesh handles than primitives.");
+    }
+    if (materials.empty()) {
+        throw std::runtime_error("glTF scene plan requires a material handle.");
+    }
+
+    GltfScenePlan plan{};
+    plan.warnings = imported.warnings;
+    plan.stats.primitive_count =
+        static_cast<std::uint32_t>(imported.primitives.size());
+    plan.stats.material_count = static_cast<std::uint32_t>(materials.size());
+    plan.stats.texture_count =
+        static_cast<std::uint32_t>(imported.textures.size());
+
+    render::SphereBounds scene_bounds{};
+    bool has_bounds = false;
+    std::uint32_t sort_key = 0;
+    for (std::uint32_t node_index = 0;
+         node_index < static_cast<std::uint32_t>(imported.nodes.size());
+         ++node_index) {
+        const auto& node = imported.nodes[node_index];
+        for (const auto primitive_index : node.primitive_indices) {
+            if (primitive_index >= imported.primitives.size()) {
+                plan.warnings.push_back(
+                    "glTF node referenced an invalid primitive index.");
+                continue;
+            }
+
+            const auto& primitive = imported.primitives[primitive_index];
+            std::uint32_t material_index = primitive.material_index;
+            if (material_index >= materials.size()) {
+                material_index = 0;
+                plan.warnings.push_back(
+                    "glTF primitive referenced an invalid material index.");
+            }
+
+            const auto local_bounds = mesh_bounds(primitive.mesh);
+            const auto world_bounds =
+                render::transform_bounds(local_bounds, node.world_from_node);
+            scene_bounds = has_bounds
+                               ? combine_bounds(scene_bounds, world_bounds)
+                               : world_bounds;
+            has_bounds = true;
+
+            const auto name = node.name.empty()
+                                  ? primitive.name
+                                  : node.name + "/" + primitive.name;
+            plan.scene.add(scene::Renderable{
+                .name = name,
+                .mesh = primitive_meshes[primitive_index],
+                .material = materials[material_index],
+                .local_bounds_sphere = pack_bounds(local_bounds),
+                .sort_key = sort_key++,
+                .fixed_local_from_parent = node.world_from_node,
+            });
+        }
+    }
+
+    if (!has_bounds) {
+        plan.warnings.push_back("glTF scene plan produced no renderables.");
+    } else {
+        plan.stats.bounds_sphere = pack_bounds(scene_bounds);
+    }
+
+    const auto center = glm::vec3{plan.stats.bounds_sphere};
+    const float radius = std::max(plan.stats.bounds_sphere.w, 1.0F);
+    plan.scene.add_directional_light(scene::DirectionalLight{
+        .direction = {-0.35F, -0.85F, -0.45F},
+        .intensity = 2.0F,
+        .color = {1.0F, 0.96F, 0.86F},
+    });
+    plan.scene.add_point_light(scene::PointLight{
+        .position = center + glm::vec3{-radius, radius * 0.45F, radius * 0.3F},
+        .radius = radius * 3.0F,
+        .color = {0.55F, 0.7F, 1.0F},
+        .intensity = 2.2F,
+    });
+    plan.scene.add_point_light(scene::PointLight{
+        .position = center + glm::vec3{radius, radius * 0.35F, -radius},
+        .radius = radius * 2.6F,
+        .color = {1.0F, 0.65F, 0.38F},
+        .intensity = 1.8F,
+    });
+
+    return plan;
+}
 AssetManager::AssetManager(const vk::Device& device,
                            const vk::Allocator& allocator)
     : device_{&device}, allocator_{&allocator}
