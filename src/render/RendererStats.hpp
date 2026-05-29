@@ -18,6 +18,9 @@ struct RendererStats {
     std::uint32_t submitted_draw_count{0};
     std::uint32_t instance_count{0};
     std::uint32_t visible_instance_count{0};
+    std::uint32_t scene_primitive_count{0};
+    std::uint32_t scene_material_count{0};
+    std::uint32_t scene_texture_count{0};
     double gpu_frame_time_ms{0.0};
     std::uint32_t gpu_timed_pass_count{0};
     std::uint32_t directional_light_count{0};

@@ -166,8 +166,12 @@ int Application::run()
         .height = config_.height,
         .title = std::string{config_.title},
     }};
-    Renderer renderer{
-        window, config_.validation_enabled, config_.shadow_resolution};
+    Renderer renderer{window,
+                      RendererConfig{
+                          .enable_validation = config_.validation_enabled,
+                          .shadow_resolution = config_.shadow_resolution,
+                          .gltf_scene_path = config_.gltf_scene_path,
+                      }};
     FrameTimer timer{};
 
     std::uint32_t rendered_frames = 0;
