@@ -1,5 +1,6 @@
 #pragma once
 
+#include "assets/DdsLoader.hpp"
 #include "assets/ImageLoader.hpp"
 #include "vk/Image.hpp"
 
@@ -43,6 +44,12 @@ class Texture {
     Texture(const vk::Allocator& allocator,
             const vk::Device& device,
             const assets::ImageData& image,
+            std::string_view debug_name,
+            TextureColorSpace color_space = TextureColorSpace::srgb,
+            TextureSamplerDesc sampler = {});
+    Texture(const vk::Allocator& allocator,
+            const vk::Device& device,
+            const assets::DdsImageData& image,
             std::string_view debug_name,
             TextureColorSpace color_space = TextureColorSpace::srgb,
             TextureSamplerDesc sampler = {});

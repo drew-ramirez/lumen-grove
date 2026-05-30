@@ -1,6 +1,7 @@
 #include "assets/AssetManager.hpp"
 
 #include "assets/AssetPaths.hpp"
+#include "assets/DdsLoader.hpp"
 #include "assets/GltfLoader.hpp"
 #include "assets/ImageLoader.hpp"
 #include "assets/ObjLoader.hpp"
@@ -99,6 +100,31 @@ texture_sampler_desc(ImportedSampler sampler) noexcept
         .wrap_v = texture_wrap(sampler.wrap_t),
         .wrap_w = render::TextureWrapMode::repeat,
     };
+}
+
+struct ResolvedTextureSource {
+    std::filesystem::path path{};
+    bool dds{false};
+};
+
+[[nodiscard]] ResolvedTextureSource
+resolve_texture_source(const std::filesystem::path& source_path)
+{
+    if (source_path.empty()) {
+        return {};
+    }
+    if (std::filesystem::is_regular_file(source_path)) {
+        return ResolvedTextureSource{
+            .path = source_path,
+            .dds = is_dds_image_path(source_path),
+        };
+    }
+
+    const auto dds_path = dds_sidecar_path(source_path);
+    if (dds_path != source_path && std::filesystem::is_regular_file(dds_path)) {
+        return ResolvedTextureSource{.path = dds_path, .dds = true};
+    }
+    return ResolvedTextureSource{.path = source_path, .dds = false};
 }
 
 [[nodiscard]] render::MaterialAlphaMode
@@ -555,34 +581,47 @@ AssetManager::load_gltf_scene_assets(const std::filesystem::path& path)
             return fallback;
         }
         const auto& texture = imported.textures[*texture_index];
-        if (texture.source_path.empty() ||
-            !std::filesystem::is_regular_file(texture.source_path)) {
+        const auto source = resolve_texture_source(texture.source_path);
+        if (source.path.empty() ||
+            !std::filesystem::is_regular_file(source.path)) {
             assets.warnings.push_back("glTF texture path is missing: " +
                                       texture.source_path.string());
             return fallback;
         }
 
-        const auto key =
-            std::tuple{texture.source_path.lexically_normal().string(),
-                       static_cast<int>(texture.semantic),
-                       static_cast<int>(texture.sampler.wrap_s),
-                       static_cast<int>(texture.sampler.wrap_t)};
+        const auto key = std::tuple{source.path.lexically_normal().string(),
+                                    static_cast<int>(texture.semantic),
+                                    static_cast<int>(texture.sampler.wrap_s),
+                                    static_cast<int>(texture.sampler.wrap_t)};
         if (const auto found = texture_cache.find(key);
             found != texture_cache.end()) {
             return found->second;
         }
 
-        const auto name =
-            "glTF Texture " + texture.source_path.filename().string();
+        // Niagara's prepared Bistro glTF points at PNG names while shipping
+        // DDS sidecars. Prefer those sidecars when the PNG is absent so the
+        // runtime path stays native and does not depend on an offline cooker.
+        const auto name = "glTF Texture " + source.path.filename().string();
         const auto handle =
-            add_texture(name,
-                        render::Texture{*allocator_,
-                                        *device_,
-                                        load_rgba8_image(texture.source_path),
-                                        name,
-                                        texture_color_space(texture.semantic),
-                                        texture_sampler_desc(texture.sampler)},
-                        texture.source_path);
+            source.dds
+                ? add_texture(
+                      name,
+                      render::Texture{*allocator_,
+                                      *device_,
+                                      load_dds_image(source.path),
+                                      name,
+                                      texture_color_space(texture.semantic),
+                                      texture_sampler_desc(texture.sampler)},
+                      source.path)
+                : add_texture(
+                      name,
+                      render::Texture{*allocator_,
+                                      *device_,
+                                      load_rgba8_image(source.path),
+                                      name,
+                                      texture_color_space(texture.semantic),
+                                      texture_sampler_desc(texture.sampler)},
+                      source.path);
         texture_cache.emplace(key, handle);
         assets.textures.push_back(handle);
         return handle;
@@ -895,6 +934,7 @@ std::vector<render::MaterialHandle> AssetManager::live_material_handles() const
     }
     return handles;
 }
+
 std::size_t AssetManager::live_asset_count() const noexcept
 {
     const auto count_alive = [](const auto& slots) {
