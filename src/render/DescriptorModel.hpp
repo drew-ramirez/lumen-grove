@@ -22,6 +22,9 @@ inline constexpr std::uint32_t normal_texture = 2;
 inline constexpr std::uint32_t irradiance_map = 3;
 inline constexpr std::uint32_t prefiltered_environment = 4;
 inline constexpr std::uint32_t brdf_lut = 5;
+inline constexpr std::uint32_t metallic_roughness_texture = 6;
+inline constexpr std::uint32_t occlusion_texture = 7;
+inline constexpr std::uint32_t emissive_texture = 8;
 } // namespace descriptor_bindings
 
 namespace post_descriptor_bindings {

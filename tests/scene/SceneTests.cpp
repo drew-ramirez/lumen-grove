@@ -114,6 +114,64 @@ TEST_CASE("Scene draw packets apply parent transforms", "[scene]")
     REQUIRE(draws[1].model[3].z == Catch::Approx(0.0F).margin(0.0001F));
 }
 
+TEST_CASE("Scene draw packets carry material identity and local bounds",
+          "[scene]")
+{
+    const TestMeshes meshes{};
+    const auto material = lg::render::MaterialHandle{4, 1};
+    const auto pipeline = lg::render::PipelineHandle{8, 1};
+    lg::scene::Scene scene{};
+    scene.add(lg::scene::Renderable{
+        .name = "materialized",
+        .mesh = meshes.handles.cube,
+        .material = material,
+        .pipeline = pipeline,
+        .local_bounds_sphere = {1.0F, 2.0F, 3.0F, 4.0F},
+        .sort_key = 0,
+    });
+
+    const auto draws = scene.build_draw_packets(
+        [&meshes](lg::render::MeshHandle handle) {
+            return meshes.resolve(handle);
+        },
+        0.0);
+
+    REQUIRE(draws.size() == 1);
+    REQUIRE(draws.front().material_handle == material);
+    REQUIRE(draws.front().pipeline_handle == pipeline);
+    REQUIRE(draws.front().local_bounds_sphere.x ==
+            Catch::Approx(1.0F).margin(0.0001F));
+    REQUIRE(draws.front().local_bounds_sphere.w ==
+            Catch::Approx(4.0F).margin(0.0001F));
+}
+
+TEST_CASE("Scene draw packets can use fixed imported local matrices", "[scene]")
+{
+    const TestMeshes meshes{};
+    lg::scene::Scene scene{};
+    glm::mat4 imported{1.0F};
+    imported[3] = glm::vec4{5.0F, 6.0F, 7.0F, 1.0F};
+    scene.add(lg::scene::Renderable{
+        .name = "imported",
+        .mesh = meshes.handles.gltf_model,
+        .position = {100.0F, 100.0F, 100.0F},
+        .rotation_speed = 10.0F,
+        .sort_key = 0,
+        .fixed_local_from_parent = imported,
+    });
+
+    const auto draws = scene.build_draw_packets(
+        [&meshes](lg::render::MeshHandle handle) {
+            return meshes.resolve(handle);
+        },
+        12.0);
+
+    REQUIRE(draws.size() == 1);
+    REQUIRE(draws.front().model[3].x == Catch::Approx(5.0F).margin(0.0001F));
+    REQUIRE(draws.front().model[3].y == Catch::Approx(6.0F).margin(0.0001F));
+    REQUIRE(draws.front().model[3].z == Catch::Approx(7.0F).margin(0.0001F));
+}
+
 TEST_CASE("Scene rejects cyclic parent transforms", "[scene]")
 {
     lg::scene::Scene scene{};

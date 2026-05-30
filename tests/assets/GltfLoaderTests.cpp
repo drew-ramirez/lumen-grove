@@ -312,4 +312,9 @@ TEST_CASE("glTF loader maps alpha mask and blend modes intentionally",
     REQUIRE(scene.materials[0].alpha_cutoff == 0.25F);
     REQUIRE(scene.materials[1].alpha_mode == lg::assets::AlphaMode::blend);
     REQUIRE(scene.primitives.front().material_index == 1);
+
+    const auto gpu_material = lg::assets::material_gpu_data(scene.materials[0]);
+    REQUIRE(gpu_material.material_controls.x ==
+            static_cast<float>(lg::render::MaterialAlphaMode::mask));
+    REQUIRE(gpu_material.material_controls.y == 0.25F);
 }

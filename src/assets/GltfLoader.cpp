@@ -500,12 +500,23 @@ render::MeshData merge_gltf_primitives(const ImportedScene& scene)
 render::MaterialGpuData material_gpu_data(const ImportedMaterial& material)
 {
     render::MaterialGpuData gpu{};
+    const auto alpha_mode = material.alpha_mode == AlphaMode::mask
+                                ? render::MaterialAlphaMode::mask
+                            : material.alpha_mode == AlphaMode::blend
+                                ? render::MaterialAlphaMode::blend
+                                : render::MaterialAlphaMode::opaque;
     gpu.base_color = material.base_color_factor;
     gpu.pbr_factors.x = std::clamp(material.metallic_factor, 0.0F, 1.0F);
     gpu.pbr_factors.y = std::clamp(material.roughness_factor, 0.04F, 1.0F);
     gpu.pbr_factors.z = 1.0F;
     gpu.pbr_factors.w = static_cast<float>(render::MaterialDebugMode::lit);
     gpu.emissive = glm::vec4{material.emissive_factor, 0.0F};
+    gpu.material_controls = {
+        static_cast<float>(alpha_mode),
+        material.alpha_cutoff,
+        1.0F,
+        material.double_sided ? 1.0F : 0.0F,
+    };
     return gpu;
 }
 

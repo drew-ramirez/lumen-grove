@@ -18,6 +18,8 @@
 #include <string>
 #include <vector>
 
+#include <glm/vec3.hpp>
+
 namespace lg {
 namespace {
 
@@ -75,17 +77,16 @@ swapchain_image_views(const vk::Swapchain& swapchain)
 
 } // namespace
 
-Renderer::Renderer(Window& window,
-                   bool enable_validation,
-                   std::uint32_t shadow_resolution)
-    : window_{window}, context_{window, enable_validation}, device_{context_},
-      allocator_{context_, device_},
+Renderer::Renderer(Window& window, RendererConfig config)
+    : window_{window}, context_{window, config.enable_validation},
+      device_{context_}, allocator_{context_, device_},
       swapchain_{device_, context_, window.framebuffer_extent()},
       asset_manager_{device_, allocator_},
       depth_format_{select_depth_format(device_.physical_device())},
       triangle_pass_{
           device_, pipeline_cache_, swapchain_.format(), depth_format_},
-      shadow_pass_{device_, allocator_, depth_format_, shadow_resolution},
+      shadow_pass_{
+          device_, allocator_, depth_format_, config.shadow_resolution},
       skybox_pass_{device_, allocator_, render::hdr_scene_color_format},
       tone_map_pass_{device_, swapchain_.format()},
       bloom_pass_{device_,
@@ -102,6 +103,21 @@ Renderer::Renderer(Window& window,
         compute_queue_stats_ =
             compute::make_compute_queue_stats(compute_queue_policy_);
         material_viewer_assets_ = asset_manager_.load_material_viewer_assets();
+        if (config.gltf_scene_path) {
+            gltf_scene_assets_ =
+                asset_manager_.load_gltf_scene_assets(*config.gltf_scene_path);
+            scene_handle_ = gltf_scene_assets_.scene;
+            frame_camera_to_scene(gltf_scene_assets_.stats.bounds_sphere);
+            for (const auto& warning : gltf_scene_assets_.warnings) {
+                log().warn("glTF scene: {}", warning);
+            }
+            log().info("Loaded glTF scene '{}' with {} primitive(s), {} "
+                       "material(s), and {} texture reference(s).",
+                       config.gltf_scene_path->string(),
+                       gltf_scene_assets_.stats.primitive_count,
+                       gltf_scene_assets_.stats.material_count,
+                       gltf_scene_assets_.stats.texture_count);
+        }
         mesh_pass_.initialize(device_,
                               allocator_,
                               pipeline_cache_,
@@ -116,10 +132,12 @@ Renderer::Renderer(Window& window,
         (void)asset_manager_.register_pipeline("Bloom Extract Pipeline");
         (void)asset_manager_.register_pipeline("Bloom Blur Pipeline");
         (void)asset_manager_.register_pipeline("Tone Map Pipeline");
-        scene_handle_ = asset_manager_.add_scene(
-            "Material Viewer Scene",
-            create_material_viewer_scene(material_viewer_assets_.meshes),
-            material_viewer_preset_path());
+        if (!scene_handle_.is_valid()) {
+            scene_handle_ = asset_manager_.add_scene(
+                "Material Viewer Scene",
+                create_material_viewer_scene(material_viewer_assets_.meshes),
+                material_viewer_preset_path());
+        }
         const auto presets = material_viewer_presets();
         if (!presets.empty()) {
             mesh_pass_.material_data() = presets.front().material;
@@ -595,6 +613,9 @@ void Renderer::update_stats(double delta_seconds)
         .instance_count = static_cast<std::uint32_t>(scene.renderable_count()),
         .visible_instance_count =
             static_cast<std::uint32_t>(scene.renderable_count()),
+        .scene_primitive_count = gltf_scene_assets_.stats.primitive_count,
+        .scene_material_count = gltf_scene_assets_.stats.material_count,
+        .scene_texture_count = gltf_scene_assets_.stats.texture_count,
         .gpu_frame_time_ms = 0.0,
         .gpu_timed_pass_count = 0,
         .directional_light_count =
@@ -617,6 +638,18 @@ void Renderer::update_stats(double delta_seconds)
                 mesh_pass_.gltf_mesh().index_count(),
             mesh_pass_.texture_mip_levels()),
     };
+}
+
+void Renderer::frame_camera_to_scene(glm::vec4 bounds_sphere)
+{
+    const auto center = glm::vec3{bounds_sphere};
+    const float radius = std::max(bounds_sphere.w, 1.0F);
+    camera_.position = center + glm::vec3{0.0F, radius * 0.35F, radius * 2.4F};
+    camera_.yaw_radians = 0.0F;
+    camera_.pitch_radians = -0.12F;
+    camera_.near_plane = std::max(0.01F, radius / 1000.0F);
+    camera_.far_plane = std::max(1000.0F, radius * 8.0F);
+    camera_controller_.move_speed = std::max(3.0F, radius * 0.75F);
 }
 
 scene::Scene& Renderer::active_scene()

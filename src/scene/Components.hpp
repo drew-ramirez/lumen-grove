@@ -8,7 +8,9 @@
 #include <optional>
 #include <string>
 
+#include <glm/mat4x4.hpp>
 #include <glm/vec3.hpp>
+#include <glm/vec4.hpp>
 
 namespace lg::render {
 class Mesh;
@@ -26,12 +28,16 @@ struct SceneMeshHandles {
 struct Renderable {
     std::string name{};
     render::MeshHandle mesh{};
+    render::MaterialHandle material{};
+    render::PipelineHandle pipeline{};
+    glm::vec4 local_bounds_sphere{0.0F, 0.0F, 0.0F, 1.0F};
     glm::vec3 position{};
     glm::vec3 scale{1.0F, 1.0F, 1.0F};
     glm::vec3 rotation_axis{0.0F, 1.0F, 0.0F};
     float rotation_speed{0.0F};
     std::uint32_t sort_key{0};
     std::optional<std::uint32_t> parent{};
+    std::optional<glm::mat4> fixed_local_from_parent{};
 };
 
 using DirectionalLight = render::DirectionalLight;

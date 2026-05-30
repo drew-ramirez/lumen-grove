@@ -135,8 +135,8 @@ Scene::build_draw_packets(const MeshResolver& resolve_mesh,
     std::vector<glm::mat4> local_matrices{};
     local_matrices.reserve(renderables_.size());
     for (const auto& renderable : renderables_) {
-        local_matrices.push_back(
-            local_matrix(transform_for(renderable, elapsed_seconds)));
+        local_matrices.push_back(renderable.fixed_local_from_parent.value_or(
+            local_matrix(transform_for(renderable, elapsed_seconds))));
     }
 
     std::vector<glm::mat4> world_matrices(renderables_.size(), glm::mat4{1.0F});
@@ -164,8 +164,11 @@ Scene::build_draw_packets(const MeshResolver& resolve_mesh,
             static_cast<std::size_t>(renderable - renderables_.data()));
         packets.push_back(render::DrawPacket{
             .mesh_handle = renderable->mesh,
+            .material_handle = renderable->material,
+            .pipeline_handle = renderable->pipeline,
             .mesh = resolve_mesh(renderable->mesh),
             .model = resolve_world(resolve_world, index),
+            .local_bounds_sphere = renderable->local_bounds_sphere,
             .sort_key = renderable->sort_key,
         });
     }

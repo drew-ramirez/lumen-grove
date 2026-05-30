@@ -44,6 +44,65 @@ void check_vk(VkResult result, const char* message)
            required_features;
 }
 
+[[nodiscard]] bool supports_sampled_image(VkPhysicalDevice physical_device,
+                                          VkFormat format)
+{
+    VkFormatProperties properties{};
+    vkGetPhysicalDeviceFormatProperties(physical_device, format, &properties);
+    return (properties.optimalTilingFeatures &
+            VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT) != 0U;
+}
+
+[[nodiscard]] bool bc_format_can_use_srgb(assets::DdsFormat format) noexcept
+{
+    switch (format) {
+    case assets::DdsFormat::bc1_rgba:
+    case assets::DdsFormat::bc2_rgba:
+    case assets::DdsFormat::bc3_rgba:
+    case assets::DdsFormat::bc7_rgba:
+        return true;
+    case assets::DdsFormat::bc4_unorm:
+    case assets::DdsFormat::bc4_snorm:
+    case assets::DdsFormat::bc5_unorm:
+    case assets::DdsFormat::bc5_snorm:
+    case assets::DdsFormat::bc6h_ufloat:
+    case assets::DdsFormat::bc6h_sfloat:
+        return false;
+    }
+    return false;
+}
+
+[[nodiscard]] VkFormat dds_texture_format(assets::DdsFormat format,
+                                          TextureColorSpace color_space)
+{
+    const bool srgb = color_space == TextureColorSpace::srgb &&
+                      bc_format_can_use_srgb(format);
+    switch (format) {
+    case assets::DdsFormat::bc1_rgba:
+        return srgb ? VK_FORMAT_BC1_RGBA_SRGB_BLOCK
+                    : VK_FORMAT_BC1_RGBA_UNORM_BLOCK;
+    case assets::DdsFormat::bc2_rgba:
+        return srgb ? VK_FORMAT_BC2_SRGB_BLOCK : VK_FORMAT_BC2_UNORM_BLOCK;
+    case assets::DdsFormat::bc3_rgba:
+        return srgb ? VK_FORMAT_BC3_SRGB_BLOCK : VK_FORMAT_BC3_UNORM_BLOCK;
+    case assets::DdsFormat::bc4_unorm:
+        return VK_FORMAT_BC4_UNORM_BLOCK;
+    case assets::DdsFormat::bc4_snorm:
+        return VK_FORMAT_BC4_SNORM_BLOCK;
+    case assets::DdsFormat::bc5_unorm:
+        return VK_FORMAT_BC5_UNORM_BLOCK;
+    case assets::DdsFormat::bc5_snorm:
+        return VK_FORMAT_BC5_SNORM_BLOCK;
+    case assets::DdsFormat::bc6h_ufloat:
+        return VK_FORMAT_BC6H_UFLOAT_BLOCK;
+    case assets::DdsFormat::bc6h_sfloat:
+        return VK_FORMAT_BC6H_SFLOAT_BLOCK;
+    case assets::DdsFormat::bc7_rgba:
+        return srgb ? VK_FORMAT_BC7_SRGB_BLOCK : VK_FORMAT_BC7_UNORM_BLOCK;
+    }
+    return VK_FORMAT_UNDEFINED;
+}
+
 void submit_and_wait(const vk::Device& device, VkCommandBuffer command_buffer)
 {
     check_vk(vkEndCommandBuffer(command_buffer),
@@ -176,11 +235,10 @@ void generate_mipmaps(VkCommandBuffer command_buffer,
                    VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
 }
 
-[[nodiscard]] VkSampler create_sampler(
-    VkDevice device,
-    std::uint32_t mip_levels,
-    std::string_view debug_name,
-    VkSamplerAddressMode address_mode = VK_SAMPLER_ADDRESS_MODE_REPEAT)
+[[nodiscard]] VkSampler create_sampler(VkDevice device,
+                                       std::uint32_t mip_levels,
+                                       std::string_view debug_name,
+                                       TextureSamplerDesc sampler_desc)
 {
     const VkSamplerCreateInfo create_info{
         .sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO,
@@ -189,9 +247,9 @@ void generate_mipmaps(VkCommandBuffer command_buffer,
         .magFilter = VK_FILTER_LINEAR,
         .minFilter = VK_FILTER_LINEAR,
         .mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR,
-        .addressModeU = address_mode,
-        .addressModeV = address_mode,
-        .addressModeW = address_mode,
+        .addressModeU = sampler_address_mode(sampler_desc.wrap_u),
+        .addressModeV = sampler_address_mode(sampler_desc.wrap_v),
+        .addressModeW = sampler_address_mode(sampler_desc.wrap_w),
         .mipLodBias = 0.0F,
         .anisotropyEnable = VK_FALSE,
         .maxAnisotropy = 1.0F,
@@ -239,6 +297,41 @@ void copy_buffer_to_cubemap(VkCommandBuffer command_buffer,
                                       .height = extent.height,
                                       .depth = 1},
         };
+    }
+
+    vkCmdCopyBufferToImage(command_buffer,
+                           source,
+                           destination,
+                           VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                           static_cast<std::uint32_t>(regions.size()),
+                           regions.data());
+}
+
+void copy_buffer_to_dds_mips(VkCommandBuffer command_buffer,
+                             VkBuffer source,
+                             VkImage destination,
+                             const assets::DdsImageData& image)
+{
+    std::vector<VkBufferImageCopy> regions{};
+    regions.reserve(image.mips.size());
+    for (std::uint32_t level = 0; level < image.mips.size(); ++level) {
+        const auto& mip = image.mips[level];
+        regions.push_back(VkBufferImageCopy{
+            .bufferOffset = static_cast<VkDeviceSize>(mip.offset),
+            .bufferRowLength = 0,
+            .bufferImageHeight = 0,
+            .imageSubresource =
+                VkImageSubresourceLayers{
+                    .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
+                    .mipLevel = level,
+                    .baseArrayLayer = 0,
+                    .layerCount = 1,
+                },
+            .imageOffset = VkOffset3D{.x = 0, .y = 0, .z = 0},
+            .imageExtent = VkExtent3D{.width = mip.width,
+                                      .height = mip.height,
+                                      .depth = 1},
+        });
     }
 
     vkCmdCopyBufferToImage(command_buffer,
@@ -355,11 +448,25 @@ VkFormat texture_format_for_color_space(TextureColorSpace color_space) noexcept
     return VK_FORMAT_R8G8B8A8_SRGB;
 }
 
+VkSamplerAddressMode sampler_address_mode(TextureWrapMode wrap_mode) noexcept
+{
+    switch (wrap_mode) {
+    case TextureWrapMode::repeat:
+        return VK_SAMPLER_ADDRESS_MODE_REPEAT;
+    case TextureWrapMode::clamp_to_edge:
+        return VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+    case TextureWrapMode::mirrored_repeat:
+        return VK_SAMPLER_ADDRESS_MODE_MIRRORED_REPEAT;
+    }
+    return VK_SAMPLER_ADDRESS_MODE_REPEAT;
+}
+
 Texture::Texture(const vk::Allocator& allocator,
                  const vk::Device& device,
                  const assets::ImageData& image,
                  std::string_view debug_name,
-                 TextureColorSpace color_space)
+                 TextureColorSpace color_space,
+                 TextureSamplerDesc sampler)
     : device_{device.logical_device()},
       format_{texture_format_for_color_space(color_space)}
 {
@@ -455,7 +562,7 @@ Texture::Texture(const vk::Allocator& allocator,
     }
     vkDestroyCommandPool(device_, command_pool, nullptr);
 
-    sampler_ = create_sampler(device_, mip_levels, debug_name);
+    sampler_ = create_sampler(device_, mip_levels, debug_name, sampler);
     if (mip_levels == 1U && !can_generate_mips) {
         log().warn("Texture '{}' uses one mip level because linear blit is "
                    "unsupported.",
@@ -494,6 +601,104 @@ void Texture::destroy_sampler() noexcept
         vkDestroySampler(device_, sampler_, nullptr);
         sampler_ = VK_NULL_HANDLE;
     }
+}
+
+Texture::Texture(const vk::Allocator& allocator,
+                 const vk::Device& device,
+                 const assets::DdsImageData& image,
+                 std::string_view debug_name,
+                 TextureColorSpace color_space,
+                 TextureSamplerDesc sampler)
+    : device_{device.logical_device()},
+      format_{dds_texture_format(image.format, color_space)}
+{
+    if (image.width == 0U || image.height == 0U || image.pixels.empty() ||
+        image.mips.empty()) {
+        throw std::runtime_error(
+            "Cannot create a texture from empty DDS data.");
+    }
+    if (!supports_sampled_image(device.physical_device(), format_)) {
+        throw std::runtime_error(
+            "The selected GPU does not support the DDS texture format.");
+    }
+
+    vk::Buffer staging{
+        allocator,
+        vk::BufferCreateInfo{
+            .size = image.pixels.size(),
+            .usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+            .memory_usage = VMA_MEMORY_USAGE_AUTO,
+            .allocation_flags =
+                VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT |
+                VMA_ALLOCATION_CREATE_MAPPED_BIT,
+            .debug_name = "DDS Texture Staging Upload Buffer",
+        },
+    };
+    staging.write(std::as_bytes(std::span{image.pixels}));
+
+    image_ = vk::Image{
+        allocator,
+        vk::ImageCreateInfo{
+            .extent = VkExtent2D{.width = image.width, .height = image.height},
+            .format = format_,
+            .usage =
+                VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
+            .aspect = VK_IMAGE_ASPECT_COLOR_BIT,
+            .mip_levels = static_cast<std::uint32_t>(image.mips.size()),
+            .memory_usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE,
+            .debug_name = debug_name,
+        },
+    };
+
+    const VkCommandPool command_pool =
+        vk::create_command_pool(device_, device.queue_families().graphics);
+    try {
+        const VkCommandBuffer command_buffer =
+            vk::allocate_primary_command_buffer(device_, command_pool);
+        const VkCommandBufferBeginInfo begin_info{
+            .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
+            .pNext = nullptr,
+            .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT,
+            .pInheritanceInfo = nullptr,
+        };
+        check_vk(vkBeginCommandBuffer(command_buffer, &begin_info),
+                 "Failed to begin DDS texture upload command buffer.");
+
+        // DDS assets already contain their mip chain; upload every compressed
+        // mip level exactly as stored and transition the full chain for
+        // fragment sampling.
+        vk::transition_color_image(command_buffer,
+                                   image_.handle(),
+                                   VK_IMAGE_LAYOUT_UNDEFINED,
+                                   VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                                   VK_PIPELINE_STAGE_2_NONE,
+                                   VK_ACCESS_2_NONE,
+                                   VK_PIPELINE_STAGE_2_TRANSFER_BIT,
+                                   VK_ACCESS_2_TRANSFER_WRITE_BIT,
+                                   0,
+                                   image_.mip_levels());
+        copy_buffer_to_dds_mips(
+            command_buffer, staging.handle(), image_.handle(), image);
+        vk::transition_color_image(command_buffer,
+                                   image_.handle(),
+                                   VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                                   VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                                   VK_PIPELINE_STAGE_2_TRANSFER_BIT,
+                                   VK_ACCESS_2_TRANSFER_WRITE_BIT,
+                                   VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+                                   VK_ACCESS_2_SHADER_SAMPLED_READ_BIT,
+                                   0,
+                                   image_.mip_levels());
+
+        submit_and_wait(device, command_buffer);
+    } catch (...) {
+        vkDestroyCommandPool(device_, command_pool, nullptr);
+        throw;
+    }
+    vkDestroyCommandPool(device_, command_pool, nullptr);
+
+    sampler_ =
+        create_sampler(device_, image_.mip_levels(), debug_name, sampler);
 }
 
 CubemapTexture::CubemapTexture(const vk::Allocator& allocator,
@@ -620,8 +825,14 @@ CubemapTexture::CubemapTexture(const vk::Allocator& allocator,
     }
     vkDestroyCommandPool(device_, command_pool, nullptr);
 
-    sampler_ = create_sampler(
-        device_, mip_levels, debug_name, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE);
+    sampler_ = create_sampler(device_,
+                              mip_levels,
+                              debug_name,
+                              TextureSamplerDesc{
+                                  .wrap_u = TextureWrapMode::clamp_to_edge,
+                                  .wrap_v = TextureWrapMode::clamp_to_edge,
+                                  .wrap_w = TextureWrapMode::clamp_to_edge,
+                              });
     if (mip_levels == 1U && !can_generate_mips) {
         log().warn("Cubemap '{}' uses one mip level because linear blit is "
                    "unsupported.",

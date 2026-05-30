@@ -1,5 +1,6 @@
 #pragma once
 
+#include "assets/DdsLoader.hpp"
 #include "assets/ImageLoader.hpp"
 #include "vk/Image.hpp"
 
@@ -20,8 +21,22 @@ enum class TextureColorSpace {
     linear,
 };
 
+enum class TextureWrapMode {
+    repeat,
+    clamp_to_edge,
+    mirrored_repeat,
+};
+
+struct TextureSamplerDesc {
+    TextureWrapMode wrap_u{TextureWrapMode::repeat};
+    TextureWrapMode wrap_v{TextureWrapMode::repeat};
+    TextureWrapMode wrap_w{TextureWrapMode::repeat};
+};
+
 [[nodiscard]] VkFormat
 texture_format_for_color_space(TextureColorSpace color_space) noexcept;
+[[nodiscard]] VkSamplerAddressMode
+sampler_address_mode(TextureWrapMode wrap_mode) noexcept;
 
 class Texture {
   public:
@@ -30,7 +45,14 @@ class Texture {
             const vk::Device& device,
             const assets::ImageData& image,
             std::string_view debug_name,
-            TextureColorSpace color_space = TextureColorSpace::srgb);
+            TextureColorSpace color_space = TextureColorSpace::srgb,
+            TextureSamplerDesc sampler = {});
+    Texture(const vk::Allocator& allocator,
+            const vk::Device& device,
+            const assets::DdsImageData& image,
+            std::string_view debug_name,
+            TextureColorSpace color_space = TextureColorSpace::srgb,
+            TextureSamplerDesc sampler = {});
     ~Texture();
 
     Texture(const Texture&) = delete;

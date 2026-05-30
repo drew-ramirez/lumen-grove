@@ -27,16 +27,24 @@
 
 #include <array>
 #include <cstdint>
+#include <filesystem>
 #include <memory>
+#include <optional>
 #include <vector>
+
+#include <glm/vec4.hpp>
 
 namespace lg {
 
+struct RendererConfig {
+    bool enable_validation{true};
+    std::uint32_t shadow_resolution{render::default_shadow_resolution};
+    std::optional<std::filesystem::path> gltf_scene_path{};
+};
+
 class Renderer {
   public:
-    Renderer(Window& window,
-             bool enable_validation,
-             std::uint32_t shadow_resolution);
+    Renderer(Window& window, RendererConfig config);
     ~Renderer();
 
     Renderer(const Renderer&) = delete;
@@ -59,6 +67,7 @@ class Renderer {
     void destroy_swapchain_sync() noexcept;
     void recreate_swapchain();
     void update_stats(double delta_seconds);
+    void frame_camera_to_scene(glm::vec4 bounds_sphere);
     [[nodiscard]] scene::Scene& active_scene();
     [[nodiscard]] const scene::Scene& active_scene() const;
     [[nodiscard]] CameraGpuData update_camera_buffer(vk::FrameContext& frame,
@@ -81,6 +90,7 @@ class Renderer {
     assets::AssetManager asset_manager_;
     vk::PipelineCache pipeline_cache_{};
     assets::MaterialViewerAssets material_viewer_assets_{};
+    assets::GltfSceneAssets gltf_scene_assets_{};
     render::SceneHandle scene_handle_{};
     VkFormat depth_format_{VK_FORMAT_UNDEFINED};
     vk::Image depth_image_{};

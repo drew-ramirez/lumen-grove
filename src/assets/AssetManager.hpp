@@ -9,10 +9,13 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <span>
 #include <string>
 #include <string_view>
 #include <variant>
 #include <vector>
+
+#include <glm/vec4.hpp>
 
 namespace lg::vk {
 class Allocator;
@@ -50,7 +53,10 @@ struct AssetDebugSnapshot {
 struct MaterialViewerAssets {
     scene::SceneMeshHandles meshes{};
     render::TextureHandle base_color_texture{};
+    render::TextureHandle metallic_roughness_texture{};
     render::TextureHandle normal_texture{};
+    render::TextureHandle occlusion_texture{};
+    render::TextureHandle emissive_texture{};
     render::TextureHandle brdf_lut_texture{};
     render::MaterialHandle material{};
 };
@@ -64,6 +70,35 @@ struct MaterialViewerAssetPaths {
 
 [[nodiscard]] MaterialViewerAssetPaths material_viewer_asset_paths();
 
+struct ImportedScene;
+
+struct GltfSceneStats {
+    std::uint32_t primitive_count{0};
+    std::uint32_t material_count{0};
+    std::uint32_t texture_count{0};
+    glm::vec4 bounds_sphere{0.0F, 0.0F, 0.0F, 1.0F};
+};
+
+struct GltfScenePlan {
+    scene::Scene scene{};
+    GltfSceneStats stats{};
+    std::vector<std::string> warnings{};
+};
+
+struct GltfSceneAssets {
+    render::SceneHandle scene{};
+    std::vector<render::MeshHandle> primitive_meshes{};
+    std::vector<render::MaterialHandle> materials{};
+    std::vector<render::TextureHandle> textures{};
+    GltfSceneStats stats{};
+    std::vector<std::string> warnings{};
+};
+
+[[nodiscard]] GltfScenePlan
+plan_gltf_render_scene(const ImportedScene& imported,
+                       std::span<const render::MeshHandle> primitive_meshes,
+                       std::span<const render::MaterialHandle> materials);
+
 class AssetManager {
   public:
     AssetManager() = default;
@@ -75,6 +110,8 @@ class AssetManager {
     AssetManager& operator=(AssetManager&&) = delete;
 
     [[nodiscard]] MaterialViewerAssets load_material_viewer_assets();
+    [[nodiscard]] GltfSceneAssets
+    load_gltf_scene_assets(const std::filesystem::path& path);
 
     [[nodiscard]] render::MeshHandle
     add_mesh(std::string_view name,
@@ -91,6 +128,10 @@ class AssetManager {
     [[nodiscard]] render::MaterialHandle
     add_material(std::string_view name,
                  render::MaterialGpuData material,
+                 std::filesystem::path source_path = {});
+    [[nodiscard]] render::MaterialHandle
+    add_material(std::string_view name,
+                 render::MaterialDesc material,
                  std::filesystem::path source_path = {});
     [[nodiscard]] render::SceneHandle
     add_scene(std::string_view name,
@@ -126,6 +167,10 @@ class AssetManager {
     material(render::MaterialHandle handle) noexcept;
     [[nodiscard]] const render::MaterialGpuData*
     material(render::MaterialHandle handle) const noexcept;
+    [[nodiscard]] render::MaterialDesc*
+    material_desc(render::MaterialHandle handle) noexcept;
+    [[nodiscard]] const render::MaterialDesc*
+    material_desc(render::MaterialHandle handle) const noexcept;
     [[nodiscard]] scene::Scene* scene(render::SceneHandle handle) noexcept;
     [[nodiscard]] const scene::Scene*
     scene(render::SceneHandle handle) const noexcept;
@@ -136,6 +181,8 @@ class AssetManager {
     [[nodiscard]] bool is_alive(render::SceneHandle handle) const noexcept;
 
     [[nodiscard]] AssetDebugSnapshot debug_snapshot() const;
+    [[nodiscard]] std::vector<render::MaterialHandle>
+    live_material_handles() const;
     [[nodiscard]] std::size_t live_asset_count() const noexcept;
     [[nodiscard]] std::size_t live_pipeline_count() const noexcept;
 
@@ -175,7 +222,7 @@ class AssetManager {
     std::vector<Slot<render::Mesh>> meshes_{};
     std::vector<Slot<render::Texture>> textures_{};
     std::vector<Slot<render::CubemapTexture>> cubemaps_{};
-    std::vector<Slot<render::MaterialGpuData>> materials_{};
+    std::vector<Slot<render::MaterialDesc>> materials_{};
     std::vector<Slot<scene::Scene>> scenes_{};
     std::vector<Slot<std::monostate>> pipelines_{};
     std::vector<Slot<std::monostate>> images_{};

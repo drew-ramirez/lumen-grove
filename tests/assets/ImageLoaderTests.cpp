@@ -1,10 +1,12 @@
 #include "assets/AssetPaths.hpp"
+#include "assets/DdsLoader.hpp"
 #include "assets/ImageLoader.hpp"
 
 #include <catch2/catch_test_macros.hpp>
 
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <filesystem>
 #include <fstream>
 
@@ -21,6 +23,62 @@ void write_ppm_face(const std::filesystem::path& path,
     for (int pixel = 0; pixel < width * height; ++pixel) {
         file << color[0] << " " << color[1] << " " << color[2] << "\n";
     }
+}
+
+void write_u32(std::ofstream& file, std::uint32_t value)
+{
+    file.write(reinterpret_cast<const char*>(&value), sizeof(value));
+}
+
+void write_minimal_bc1_dds(const std::filesystem::path& path)
+{
+    std::ofstream file{path, std::ios::binary};
+    REQUIRE(file.is_open());
+
+    constexpr std::uint32_t fourcc_dxt1 = 0x31545844U;
+    write_u32(file, 0x20534444U);
+    write_u32(file, 124U);
+    write_u32(file, 0U);
+    write_u32(file, 4U);
+    write_u32(file, 4U);
+    write_u32(file, 0U);
+    write_u32(file, 0U);
+    write_u32(file, 2U);
+    for (int index = 0; index < 11; ++index) {
+        write_u32(file, 0U);
+    }
+    write_u32(file, 32U);
+    write_u32(file, 0x4U);
+    write_u32(file, fourcc_dxt1);
+    for (int index = 0; index < 5; ++index) {
+        write_u32(file, 0U);
+    }
+    write_u32(file, 0x1000U);
+    write_u32(file, 0U);
+    write_u32(file, 0U);
+    write_u32(file, 0U);
+    write_u32(file, 0U);
+
+    constexpr std::array<unsigned char, 16> mip_data{
+        0x00,
+        0xF8,
+        0xE0,
+        0x07,
+        0xAA,
+        0xAA,
+        0xAA,
+        0xAA,
+        0x00,
+        0xF8,
+        0xE0,
+        0x07,
+        0x55,
+        0x55,
+        0x55,
+        0x55,
+    };
+    file.write(reinterpret_cast<const char*>(mip_data.data()),
+               static_cast<std::streamsize>(mip_data.size()));
 }
 
 } // namespace
@@ -65,6 +123,37 @@ TEST_CASE("Image loader decodes ASCII flat normal map asset", "[assets][image]")
     REQUIRE(std::to_integer<int>(image.pixels.at(1)) == 128);
     REQUIRE(std::to_integer<int>(image.pixels.at(2)) == 255);
     REQUIRE(std::to_integer<int>(image.pixels.at(3)) == 255);
+}
+
+TEST_CASE("DDS loader imports BC texture metadata and mip layout",
+          "[assets][image][dds]")
+{
+    const auto path =
+        std::filesystem::temp_directory_path() / "lumen_grove_minimal_bc1.dds";
+    write_minimal_bc1_dds(path);
+
+    const auto image = lg::assets::load_dds_image(path);
+    std::filesystem::remove(path);
+
+    REQUIRE(image.width == 4U);
+    REQUIRE(image.height == 4U);
+    REQUIRE(image.format == lg::assets::DdsFormat::bc1_rgba);
+    REQUIRE(image.mips.size() == 2U);
+    REQUIRE(image.mips.at(0).offset == 0U);
+    REQUIRE(image.mips.at(0).size == 8U);
+    REQUIRE(image.mips.at(1).offset == 8U);
+    REQUIRE(image.mips.at(1).size == 8U);
+    REQUIRE(image.pixels.size() == 16U);
+}
+
+TEST_CASE("DDS sidecar path replaces glTF image extension",
+          "[assets][image][dds]")
+{
+    const auto sidecar = lg::assets::dds_sidecar_path(
+        std::filesystem::path{"textures/bistro/example_ddna.png"});
+
+    REQUIRE(sidecar.generic_string() == "textures/bistro/example_ddna.dds");
+    REQUIRE(lg::assets::is_dds_image_path(sidecar));
 }
 
 TEST_CASE("Image loader preserves file row order unless explicitly flipped",

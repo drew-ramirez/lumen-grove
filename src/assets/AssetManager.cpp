@@ -1,19 +1,27 @@
 #include "assets/AssetManager.hpp"
 
 #include "assets/AssetPaths.hpp"
+#include "assets/DdsLoader.hpp"
 #include "assets/GltfLoader.hpp"
 #include "assets/ImageLoader.hpp"
 #include "assets/ObjLoader.hpp"
+#include "render/Bounds.hpp"
 #include "render/Lighting.hpp"
 
 #include <algorithm>
 #include <cstddef>
 #include <filesystem>
 #include <iomanip>
+#include <map>
 #include <optional>
 #include <sstream>
 #include <stdexcept>
+#include <tuple>
 #include <utility>
+
+#include <glm/geometric.hpp>
+#include <glm/vec3.hpp>
+#include <glm/vec4.hpp>
 
 namespace lg::assets {
 namespace {
@@ -56,6 +64,148 @@ imported_texture_path(const ImportedScene& scene,
     return scene.textures[*texture].source_path;
 }
 
+[[nodiscard]] render::TextureColorSpace
+texture_color_space(TextureSemantic semantic) noexcept
+{
+    switch (semantic) {
+    case TextureSemantic::base_color_srgb:
+    case TextureSemantic::emissive_srgb:
+        return render::TextureColorSpace::srgb;
+    case TextureSemantic::metallic_roughness_linear:
+    case TextureSemantic::normal_linear:
+    case TextureSemantic::occlusion_linear:
+        return render::TextureColorSpace::linear;
+    }
+    return render::TextureColorSpace::srgb;
+}
+
+[[nodiscard]] render::TextureWrapMode texture_wrap(TextureWrap wrap) noexcept
+{
+    switch (wrap) {
+    case TextureWrap::repeat:
+        return render::TextureWrapMode::repeat;
+    case TextureWrap::clamp_to_edge:
+        return render::TextureWrapMode::clamp_to_edge;
+    case TextureWrap::mirrored_repeat:
+        return render::TextureWrapMode::mirrored_repeat;
+    }
+    return render::TextureWrapMode::repeat;
+}
+
+[[nodiscard]] render::TextureSamplerDesc
+texture_sampler_desc(ImportedSampler sampler) noexcept
+{
+    return render::TextureSamplerDesc{
+        .wrap_u = texture_wrap(sampler.wrap_s),
+        .wrap_v = texture_wrap(sampler.wrap_t),
+        .wrap_w = render::TextureWrapMode::repeat,
+    };
+}
+
+struct ResolvedTextureSource {
+    std::filesystem::path path{};
+    bool dds{false};
+};
+
+[[nodiscard]] ResolvedTextureSource
+resolve_texture_source(const std::filesystem::path& source_path)
+{
+    if (source_path.empty()) {
+        return {};
+    }
+    if (std::filesystem::is_regular_file(source_path)) {
+        return ResolvedTextureSource{
+            .path = source_path,
+            .dds = is_dds_image_path(source_path),
+        };
+    }
+
+    const auto dds_path = dds_sidecar_path(source_path);
+    if (dds_path != source_path && std::filesystem::is_regular_file(dds_path)) {
+        return ResolvedTextureSource{.path = dds_path, .dds = true};
+    }
+    return ResolvedTextureSource{.path = source_path, .dds = false};
+}
+
+[[nodiscard]] render::MaterialAlphaMode
+material_alpha_mode(AlphaMode alpha_mode) noexcept
+{
+    switch (alpha_mode) {
+    case AlphaMode::opaque:
+        return render::MaterialAlphaMode::opaque;
+    case AlphaMode::mask:
+        return render::MaterialAlphaMode::mask;
+    case AlphaMode::blend:
+        return render::MaterialAlphaMode::blend;
+    }
+    return render::MaterialAlphaMode::opaque;
+}
+
+[[nodiscard]] ImageData solid_rgba8_image(std::byte red,
+                                          std::byte green,
+                                          std::byte blue,
+                                          std::byte alpha)
+{
+    return ImageData{
+        .width = 1,
+        .height = 1,
+        .source_channels = 4,
+        .channels = 4,
+        .pixels = {red, green, blue, alpha},
+    };
+}
+
+[[nodiscard]] render::SphereBounds mesh_bounds(const render::MeshData& mesh)
+{
+    if (mesh.vertices.empty()) {
+        return {};
+    }
+
+    glm::vec3 minimum = mesh.vertices.front().position;
+    glm::vec3 maximum = mesh.vertices.front().position;
+    for (const auto& vertex : mesh.vertices) {
+        minimum = glm::min(minimum, vertex.position);
+        maximum = glm::max(maximum, vertex.position);
+    }
+
+    const auto center = (minimum + maximum) * 0.5F;
+    float radius = 0.0F;
+    for (const auto& vertex : mesh.vertices) {
+        radius = std::max(radius, glm::length(vertex.position - center));
+    }
+    return render::SphereBounds{.center = center, .radius = radius};
+}
+
+[[nodiscard]] glm::vec4 pack_bounds(render::SphereBounds bounds) noexcept
+{
+    return glm::vec4{bounds.center, bounds.radius};
+}
+
+[[nodiscard]] render::SphereBounds combine_bounds(render::SphereBounds left,
+                                                  render::SphereBounds right)
+{
+    const auto offset = right.center - left.center;
+    const float distance = glm::length(offset);
+    if (left.radius <= 0.0F) {
+        return right;
+    }
+    if (right.radius <= 0.0F) {
+        return left;
+    }
+    if (distance + right.radius <= left.radius) {
+        return left;
+    }
+    if (distance + left.radius <= right.radius) {
+        return right;
+    }
+
+    const float radius = (distance + left.radius + right.radius) * 0.5F;
+    const auto direction =
+        distance > 0.0001F ? offset / distance : glm::vec3{1.0F, 0.0F, 0.0F};
+    const auto center = left.center + direction * (radius - left.radius);
+    return render::SphereBounds{.center = center, .radius = radius};
+}
+
 } // namespace
 
 std::string_view asset_kind_name(AssetKind kind) noexcept
@@ -87,6 +237,100 @@ MaterialViewerAssetPaths material_viewer_asset_paths()
         .fallback_base_color_texture = asset_path("textures/checker.ppm"),
         .fallback_normal_texture = asset_path("textures/flat_normal.ppm"),
     };
+}
+
+GltfScenePlan
+plan_gltf_render_scene(const ImportedScene& imported,
+                       std::span<const render::MeshHandle> primitive_meshes,
+                       std::span<const render::MaterialHandle> materials)
+{
+    if (primitive_meshes.size() < imported.primitives.size()) {
+        throw std::runtime_error(
+            "glTF scene plan has fewer mesh handles than primitives.");
+    }
+    if (materials.empty()) {
+        throw std::runtime_error("glTF scene plan requires a material handle.");
+    }
+
+    GltfScenePlan plan{};
+    plan.warnings = imported.warnings;
+    plan.stats.primitive_count =
+        static_cast<std::uint32_t>(imported.primitives.size());
+    plan.stats.material_count = static_cast<std::uint32_t>(materials.size());
+    plan.stats.texture_count =
+        static_cast<std::uint32_t>(imported.textures.size());
+
+    render::SphereBounds scene_bounds{};
+    bool has_bounds = false;
+    std::uint32_t sort_key = 0;
+    for (std::uint32_t node_index = 0;
+         node_index < static_cast<std::uint32_t>(imported.nodes.size());
+         ++node_index) {
+        const auto& node = imported.nodes[node_index];
+        for (const auto primitive_index : node.primitive_indices) {
+            if (primitive_index >= imported.primitives.size()) {
+                plan.warnings.push_back(
+                    "glTF node referenced an invalid primitive index.");
+                continue;
+            }
+
+            const auto& primitive = imported.primitives[primitive_index];
+            std::uint32_t material_index = primitive.material_index;
+            if (material_index >= materials.size()) {
+                material_index = 0;
+                plan.warnings.push_back(
+                    "glTF primitive referenced an invalid material index.");
+            }
+
+            const auto local_bounds = mesh_bounds(primitive.mesh);
+            const auto world_bounds =
+                render::transform_bounds(local_bounds, node.world_from_node);
+            scene_bounds = has_bounds
+                               ? combine_bounds(scene_bounds, world_bounds)
+                               : world_bounds;
+            has_bounds = true;
+
+            const auto name = node.name.empty()
+                                  ? primitive.name
+                                  : node.name + "/" + primitive.name;
+            plan.scene.add(scene::Renderable{
+                .name = name,
+                .mesh = primitive_meshes[primitive_index],
+                .material = materials[material_index],
+                .local_bounds_sphere = pack_bounds(local_bounds),
+                .sort_key = sort_key++,
+                .fixed_local_from_parent = node.world_from_node,
+            });
+        }
+    }
+
+    if (!has_bounds) {
+        plan.warnings.push_back("glTF scene plan produced no renderables.");
+    } else {
+        plan.stats.bounds_sphere = pack_bounds(scene_bounds);
+    }
+
+    const auto center = glm::vec3{plan.stats.bounds_sphere};
+    const float radius = std::max(plan.stats.bounds_sphere.w, 1.0F);
+    plan.scene.add_directional_light(scene::DirectionalLight{
+        .direction = {-0.35F, -0.85F, -0.45F},
+        .intensity = 2.0F,
+        .color = {1.0F, 0.96F, 0.86F},
+    });
+    plan.scene.add_point_light(scene::PointLight{
+        .position = center + glm::vec3{-radius, radius * 0.45F, radius * 0.3F},
+        .radius = radius * 3.0F,
+        .color = {0.55F, 0.7F, 1.0F},
+        .intensity = 2.2F,
+    });
+    plan.scene.add_point_light(scene::PointLight{
+        .position = center + glm::vec3{radius, radius * 0.35F, -radius},
+        .radius = radius * 2.6F,
+        .color = {1.0F, 0.65F, 0.38F},
+        .intensity = 1.8F,
+    });
+
+    return plan;
 }
 
 AssetManager::AssetManager(const vk::Device& device,
@@ -130,14 +374,23 @@ MaterialViewerAssets AssetManager::load_material_viewer_assets()
     render::MaterialGpuData material{};
     material.base_color = {0.92F, 0.96F, 1.0F, 1.0F};
     std::filesystem::path base_color_texture_path{};
+    std::filesystem::path metallic_roughness_texture_path{};
     std::filesystem::path normal_texture_path{};
+    std::filesystem::path occlusion_texture_path{};
+    std::filesystem::path emissive_texture_path{};
     if (!imported_gltf.materials.empty()) {
         const auto& first_material = imported_gltf.materials.front();
         material = material_gpu_data(first_material);
         base_color_texture_path = imported_texture_path(
             imported_gltf, first_material.base_color_texture);
+        metallic_roughness_texture_path = imported_texture_path(
+            imported_gltf, first_material.metallic_roughness_texture);
         normal_texture_path =
             imported_texture_path(imported_gltf, first_material.normal_texture);
+        occlusion_texture_path = imported_texture_path(
+            imported_gltf, first_material.occlusion_texture);
+        emissive_texture_path = imported_texture_path(
+            imported_gltf, first_material.emissive_texture);
     }
     if (base_color_texture_path.empty()) {
         base_color_texture_path = paths.fallback_base_color_texture;
@@ -145,8 +398,6 @@ MaterialViewerAssets AssetManager::load_material_viewer_assets()
     if (normal_texture_path.empty()) {
         normal_texture_path = paths.fallback_normal_texture;
     }
-    assets.material =
-        add_material("Material Viewer Material", material, paths.gltf_model);
 
     assets.base_color_texture =
         add_texture("Material Viewer Base Color Texture",
@@ -155,6 +406,27 @@ MaterialViewerAssets AssetManager::load_material_viewer_assets()
                                     load_rgba8_image(base_color_texture_path),
                                     "Material Viewer Base Color Texture"},
                     base_color_texture_path);
+    assets.metallic_roughness_texture =
+        metallic_roughness_texture_path.empty()
+            ? add_texture(
+                  "Material Viewer Metallic Roughness Fallback",
+                  render::Texture{*allocator_,
+                                  *device_,
+                                  solid_rgba8_image(std::byte{255},
+                                                    std::byte{255},
+                                                    std::byte{255},
+                                                    std::byte{255}),
+                                  "Material Viewer Metallic Roughness Fallback",
+                                  render::TextureColorSpace::linear},
+                  paths.gltf_model)
+            : add_texture("Material Viewer Metallic Roughness Texture",
+                          render::Texture{
+                              *allocator_,
+                              *device_,
+                              load_rgba8_image(metallic_roughness_texture_path),
+                              "Material Viewer Metallic Roughness Texture",
+                              render::TextureColorSpace::linear},
+                          metallic_roughness_texture_path);
     assets.normal_texture =
         add_texture("Material Viewer Normal Texture",
                     render::Texture{*allocator_,
@@ -163,6 +435,44 @@ MaterialViewerAssets AssetManager::load_material_viewer_assets()
                                     "Material Viewer Normal Texture",
                                     render::TextureColorSpace::linear},
                     normal_texture_path);
+    assets.occlusion_texture =
+        occlusion_texture_path.empty()
+            ? add_texture("Material Viewer Occlusion Fallback",
+                          render::Texture{*allocator_,
+                                          *device_,
+                                          solid_rgba8_image(std::byte{255},
+                                                            std::byte{255},
+                                                            std::byte{255},
+                                                            std::byte{255}),
+                                          "Material Viewer Occlusion Fallback",
+                                          render::TextureColorSpace::linear},
+                          paths.gltf_model)
+            : add_texture(
+                  "Material Viewer Occlusion Texture",
+                  render::Texture{*allocator_,
+                                  *device_,
+                                  load_rgba8_image(occlusion_texture_path),
+                                  "Material Viewer Occlusion Texture",
+                                  render::TextureColorSpace::linear},
+                  occlusion_texture_path);
+    assets.emissive_texture =
+        emissive_texture_path.empty()
+            ? add_texture("Material Viewer Emissive Fallback",
+                          render::Texture{*allocator_,
+                                          *device_,
+                                          solid_rgba8_image(std::byte{0},
+                                                            std::byte{0},
+                                                            std::byte{0},
+                                                            std::byte{255}),
+                                          "Material Viewer Emissive Fallback"},
+                          paths.gltf_model)
+            : add_texture(
+                  "Material Viewer Emissive Texture",
+                  render::Texture{*allocator_,
+                                  *device_,
+                                  load_rgba8_image(emissive_texture_path),
+                                  "Material Viewer Emissive Texture"},
+                  emissive_texture_path);
     assets.brdf_lut_texture =
         add_texture("Generated BRDF LUT",
                     render::Texture{*allocator_,
@@ -170,7 +480,202 @@ MaterialViewerAssets AssetManager::load_material_viewer_assets()
                                     render::create_brdf_lut_image(),
                                     "Generated BRDF LUT",
                                     render::TextureColorSpace::linear});
+    assets.material = add_material(
+        "Material Viewer Material",
+        render::MaterialDesc{
+            .gpu_data = material,
+            .textures =
+                render::MaterialTextureHandles{
+                    .base_color = assets.base_color_texture,
+                    .metallic_roughness = assets.metallic_roughness_texture,
+                    .normal = assets.normal_texture,
+                    .occlusion = assets.occlusion_texture,
+                    .emissive = assets.emissive_texture,
+                },
+        },
+        paths.gltf_model);
 
+    return assets;
+}
+
+GltfSceneAssets
+AssetManager::load_gltf_scene_assets(const std::filesystem::path& path)
+{
+    if (device_ == nullptr || allocator_ == nullptr) {
+        throw std::runtime_error(
+            "Cannot load glTF scene assets without Vulkan resources.");
+    }
+
+    const auto imported = load_gltf_scene(path);
+    GltfSceneAssets assets{};
+    assets.stats.primitive_count =
+        static_cast<std::uint32_t>(imported.primitives.size());
+    assets.stats.texture_count =
+        static_cast<std::uint32_t>(imported.textures.size());
+
+    assets.primitive_meshes.reserve(imported.primitives.size());
+    for (const auto& primitive : imported.primitives) {
+        const auto name = primitive.name.empty() ? std::string{"glTF primitive"}
+                                                 : primitive.name;
+        assets.primitive_meshes.push_back(
+            add_mesh(name,
+                     render::create_mesh_from_data(
+                         *allocator_, *device_, primitive.mesh, name),
+                     path));
+    }
+
+    const auto fallback_base_color = add_texture(
+        "glTF Fallback Base Color",
+        render::Texture{
+            *allocator_,
+            *device_,
+            solid_rgba8_image(
+                std::byte{255}, std::byte{255}, std::byte{255}, std::byte{255}),
+            "glTF Fallback Base Color"},
+        path);
+    const auto fallback_metallic_roughness = add_texture(
+        "glTF Fallback Metallic Roughness",
+        render::Texture{
+            *allocator_,
+            *device_,
+            solid_rgba8_image(
+                std::byte{255}, std::byte{255}, std::byte{255}, std::byte{255}),
+            "glTF Fallback Metallic Roughness",
+            render::TextureColorSpace::linear},
+        path);
+    const auto fallback_normal = add_texture(
+        "glTF Fallback Normal",
+        render::Texture{
+            *allocator_,
+            *device_,
+            solid_rgba8_image(
+                std::byte{128}, std::byte{128}, std::byte{255}, std::byte{255}),
+            "glTF Fallback Normal",
+            render::TextureColorSpace::linear},
+        path);
+    const auto fallback_occlusion = add_texture(
+        "glTF Fallback Occlusion",
+        render::Texture{
+            *allocator_,
+            *device_,
+            solid_rgba8_image(
+                std::byte{255}, std::byte{255}, std::byte{255}, std::byte{255}),
+            "glTF Fallback Occlusion",
+            render::TextureColorSpace::linear},
+        path);
+    const auto fallback_emissive = add_texture(
+        "glTF Fallback Emissive",
+        render::Texture{
+            *allocator_,
+            *device_,
+            solid_rgba8_image(
+                std::byte{0}, std::byte{0}, std::byte{0}, std::byte{255}),
+            "glTF Fallback Emissive"},
+        path);
+
+    std::map<std::tuple<std::string, int, int, int>, render::TextureHandle>
+        texture_cache{};
+    const auto load_texture = [&](std::optional<std::uint32_t> texture_index,
+                                  render::TextureHandle fallback) {
+        if (!texture_index || *texture_index >= imported.textures.size()) {
+            return fallback;
+        }
+        const auto& texture = imported.textures[*texture_index];
+        const auto source = resolve_texture_source(texture.source_path);
+        if (source.path.empty() ||
+            !std::filesystem::is_regular_file(source.path)) {
+            assets.warnings.push_back("glTF texture path is missing: " +
+                                      texture.source_path.string());
+            return fallback;
+        }
+
+        const auto key = std::tuple{source.path.lexically_normal().string(),
+                                    static_cast<int>(texture.semantic),
+                                    static_cast<int>(texture.sampler.wrap_s),
+                                    static_cast<int>(texture.sampler.wrap_t)};
+        if (const auto found = texture_cache.find(key);
+            found != texture_cache.end()) {
+            return found->second;
+        }
+
+        // Niagara's prepared Bistro glTF points at PNG names while shipping
+        // DDS sidecars. Prefer those sidecars when the PNG is absent so the
+        // runtime path stays native and does not depend on an offline cooker.
+        const auto name = "glTF Texture " + source.path.filename().string();
+        const auto handle =
+            source.dds
+                ? add_texture(
+                      name,
+                      render::Texture{*allocator_,
+                                      *device_,
+                                      load_dds_image(source.path),
+                                      name,
+                                      texture_color_space(texture.semantic),
+                                      texture_sampler_desc(texture.sampler)},
+                      source.path)
+                : add_texture(
+                      name,
+                      render::Texture{*allocator_,
+                                      *device_,
+                                      load_rgba8_image(source.path),
+                                      name,
+                                      texture_color_space(texture.semantic),
+                                      texture_sampler_desc(texture.sampler)},
+                      source.path);
+        texture_cache.emplace(key, handle);
+        assets.textures.push_back(handle);
+        return handle;
+    };
+
+    assets.materials.reserve(imported.materials.size());
+    for (const auto& material : imported.materials) {
+        render::MaterialDesc desc{
+            .gpu_data = material_gpu_data(material),
+            .textures =
+                render::MaterialTextureHandles{
+                    .base_color = load_texture(material.base_color_texture,
+                                               fallback_base_color),
+                    .metallic_roughness =
+                        load_texture(material.metallic_roughness_texture,
+                                     fallback_metallic_roughness),
+                    .normal =
+                        load_texture(material.normal_texture, fallback_normal),
+                    .occlusion = load_texture(material.occlusion_texture,
+                                              fallback_occlusion),
+                    .emissive = load_texture(material.emissive_texture,
+                                             fallback_emissive),
+                },
+            .alpha_mode = material_alpha_mode(material.alpha_mode),
+            .alpha_cutoff = material.alpha_cutoff,
+            .double_sided = material.double_sided,
+        };
+        const auto name = material.name.empty() ? std::string{"glTF Material"}
+                                                : material.name;
+        assets.materials.push_back(add_material(name, std::move(desc), path));
+    }
+    if (assets.materials.empty()) {
+        assets.materials.push_back(add_material(
+            "glTF Default Material",
+            render::MaterialDesc{
+                .gpu_data = render::MaterialGpuData{},
+                .textures =
+                    render::MaterialTextureHandles{
+                        .base_color = fallback_base_color,
+                        .metallic_roughness = fallback_metallic_roughness,
+                        .normal = fallback_normal,
+                        .occlusion = fallback_occlusion,
+                        .emissive = fallback_emissive,
+                    },
+            },
+            path));
+    }
+
+    auto plan = plan_gltf_render_scene(
+        imported, assets.primitive_meshes, assets.materials);
+    assets.stats = plan.stats;
+    assets.warnings.insert(
+        assets.warnings.end(), plan.warnings.begin(), plan.warnings.end());
+    assets.scene = add_scene("glTF Scene", std::move(plan.scene), path);
     return assets;
 }
 
@@ -213,9 +718,19 @@ AssetManager::add_material(std::string_view name,
                            render::MaterialGpuData material,
                            std::filesystem::path source_path)
 {
+    return add_material(name,
+                        render::MaterialDesc{.gpu_data = material},
+                        std::move(source_path));
+}
+
+render::MaterialHandle
+AssetManager::add_material(std::string_view name,
+                           render::MaterialDesc material,
+                           std::filesystem::path source_path)
+{
     return insert<render::MaterialHandle>(
         materials_,
-        material,
+        std::move(material),
         make_debug_record(
             AssetKind::material, name, std::move(source_path), 1U));
 }
@@ -323,11 +838,25 @@ AssetManager::cubemap(render::CubemapHandle handle) const noexcept
 render::MaterialGpuData*
 AssetManager::material(render::MaterialHandle handle) noexcept
 {
-    return resolve(materials_, handle);
+    auto* material = material_desc(handle);
+    return material == nullptr ? nullptr : &material->gpu_data;
 }
 
 const render::MaterialGpuData*
 AssetManager::material(render::MaterialHandle handle) const noexcept
+{
+    const auto* material = material_desc(handle);
+    return material == nullptr ? nullptr : &material->gpu_data;
+}
+
+render::MaterialDesc*
+AssetManager::material_desc(render::MaterialHandle handle) noexcept
+{
+    return resolve(materials_, handle);
+}
+
+const render::MaterialDesc*
+AssetManager::material_desc(render::MaterialHandle handle) const noexcept
 {
     return resolve(materials_, handle);
 }
@@ -390,6 +919,20 @@ AssetDebugSnapshot AssetManager::debug_snapshot() const
             return left.name < right.name;
         });
     return snapshot;
+}
+
+std::vector<render::MaterialHandle> AssetManager::live_material_handles() const
+{
+    std::vector<render::MaterialHandle> handles{};
+    handles.reserve(materials_.size());
+    for (std::size_t index = 0; index < materials_.size(); ++index) {
+        const auto& slot = materials_[index];
+        if (slot.debug.alive) {
+            handles.push_back(render::MaterialHandle{
+                static_cast<std::uint32_t>(index), slot.debug.generation});
+        }
+    }
+    return handles;
 }
 
 std::size_t AssetManager::live_asset_count() const noexcept

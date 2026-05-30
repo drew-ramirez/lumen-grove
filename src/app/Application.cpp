@@ -2,6 +2,7 @@
 
 #include "app/Time.hpp"
 #include "assets/AssetPaths.hpp"
+#include "assets/GltfLoader.hpp"
 #include "core/Logger.hpp"
 #include "platform/Window.hpp"
 #include "render/Renderer.hpp"
@@ -67,6 +68,12 @@ ApplicationConfig parse_arguments(std::span<const char* const> args)
             ++index;
             config.shadow_resolution = render::clamp_shadow_resolution(
                 parse_u32_option(args[index], "--shadow-resolution"));
+        } else if (arg == "--gltf") {
+            if (index + 1 >= args.size()) {
+                throw std::invalid_argument("--gltf requires a path.");
+            }
+            ++index;
+            config.gltf_scene_path = std::filesystem::path{args[index]};
         } else {
             throw std::invalid_argument("Unknown command-line option: " +
                                         std::string{arg});
@@ -138,6 +145,16 @@ int Application::run()
         require_existing_file(std::filesystem::path{LG_SHADER_DIR} /
                                   "compute/first_image.comp.spv",
                               "first compute image shader");
+        if (config_.gltf_scene_path) {
+            require_existing_file(*config_.gltf_scene_path, "glTF scene");
+            const auto scene =
+                assets::load_gltf_scene(*config_.gltf_scene_path);
+            log().info("Smoke glTF parse loaded {} primitive(s), {} "
+                       "material(s), and {} texture reference(s).",
+                       scene.primitives.size(),
+                       scene.materials.size(),
+                       scene.textures.size());
+        }
         log().info(
             "Smoke startup validation completed without creating a window.");
         log().info("Lumen Grove shutdown");
@@ -149,8 +166,12 @@ int Application::run()
         .height = config_.height,
         .title = std::string{config_.title},
     }};
-    Renderer renderer{
-        window, config_.validation_enabled, config_.shadow_resolution};
+    Renderer renderer{window,
+                      RendererConfig{
+                          .enable_validation = config_.validation_enabled,
+                          .shadow_resolution = config_.shadow_resolution,
+                          .gltf_scene_path = config_.gltf_scene_path,
+                      }};
     FrameTimer timer{};
 
     std::uint32_t rendered_frames = 0;

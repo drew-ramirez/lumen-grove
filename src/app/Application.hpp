@@ -3,6 +3,7 @@
 #include "render/ShadowConfig.hpp"
 
 #include <cstdint>
+#include <filesystem>
 #include <optional>
 #include <span>
 #include <string_view>
@@ -23,6 +24,7 @@ struct ApplicationConfig {
     };
     std::optional<std::uint32_t> max_frames{};
     std::uint32_t shadow_resolution{render::default_shadow_resolution};
+    std::optional<std::filesystem::path> gltf_scene_path{};
 };
 
 [[nodiscard]] ApplicationConfig
