@@ -5,6 +5,7 @@ set(LUMEN_GROVE_CORE_SOURCES
     src/app/Time.cpp
     src/assets/AssetManager.cpp
     src/assets/AssetPaths.cpp
+    src/assets/DdsLoader.cpp
     src/assets/GltfLoader.cpp
     src/assets/ImageLoader.cpp
     src/assets/ObjLoader.cpp
@@ -116,6 +117,7 @@ set(LUMEN_GROVE_CORE_HEADERS
     src/app/Time.hpp
     src/assets/AssetManager.hpp
     src/assets/AssetPaths.hpp
+    src/assets/DdsLoader.hpp
     src/assets/GltfLoader.hpp
     src/assets/ImageLoader.hpp
     src/assets/ObjLoader.hpp
