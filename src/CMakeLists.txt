@@ -72,6 +72,8 @@ set(LUMEN_GROVE_CORE_SOURCES
     src/raytracing/RayTracingStatus.cpp
     src/raytracing/ShaderBindingTable.cpp
     src/raytracing/TlasBuilder.cpp
+    src/spacetime/Integrator.cpp
+    src/spacetime/LensingToy.cpp
     src/render/AdvancedRasterPipeline.cpp
     src/render/Batcher.cpp
     src/render/Bounds.cpp
@@ -186,6 +188,8 @@ set(LUMEN_GROVE_CORE_HEADERS
     src/raytracing/RayTracingStatus.hpp
     src/raytracing/ShaderBindingTable.hpp
     src/raytracing/TlasBuilder.hpp
+    src/spacetime/Integrator.hpp
+    src/spacetime/LensingToy.hpp
     src/render/AdvancedRasterPipeline.hpp
     src/render/Batcher.hpp
     src/render/Bounds.hpp
