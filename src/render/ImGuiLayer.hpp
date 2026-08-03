@@ -10,6 +10,7 @@
 #include "compute/SimulationControls.hpp"
 #include "compute/SpatialHash.hpp"
 #include "compute/Terrain.hpp"
+#include "raytracing/PathTracer.hpp"
 #include "render/Camera.hpp"
 #include "render/Lighting.hpp"
 #include "render/Materials.hpp"
@@ -68,6 +69,10 @@ class ImGuiLayer {
     void set_compute_debug_image(VkSampler sampler,
                                  VkImageView image_view,
                                  VkImageLayout image_layout);
+    void set_path_trace_debug_images(VkSampler sampler,
+                                     VkImageView raw_view,
+                                     VkImageView denoised_view,
+                                     VkImageLayout image_layout);
     void build_debug_panel(
         const RendererStats& stats,
         std::span<DirectionalLight> directional_lights,
@@ -77,6 +82,8 @@ class ImGuiLayer {
         BloomSettings& bloom_settings,
         compute::ComputeImageSettings& compute_settings,
         const compute::ComputeImageStats& compute_stats,
+        rt::PathTraceSettings& path_trace_settings,
+        const compute::ComputeImageStats& path_trace_stats,
         const compute::ComputeQueueStats& compute_queue_stats,
         compute::AsyncComputeSettings& async_compute_settings,
         const compute::AsyncComputeDecision& async_compute_decision,
@@ -146,6 +153,8 @@ class ImGuiLayer {
     VkDescriptorSet shadow_debug_descriptor_{VK_NULL_HANDLE};
     VkDescriptorSet bloom_debug_descriptor_{VK_NULL_HANDLE};
     VkDescriptorSet compute_debug_descriptor_{VK_NULL_HANDLE};
+    VkDescriptorSet path_trace_raw_descriptor_{VK_NULL_HANDLE};
+    VkDescriptorSet path_trace_denoised_descriptor_{VK_NULL_HANDLE};
     std::vector<VkFramebuffer> framebuffers_{};
     VkExtent2D extent_{};
     VkFormat color_format_{VK_FORMAT_UNDEFINED};
@@ -154,6 +163,7 @@ class ImGuiLayer {
     bool show_shadow_debug_{false};
     bool show_bloom_debug_{false};
     bool show_compute_debug_{true};
+    bool show_path_trace_debug_{true};
     bool use_debug_clear_color_{false};
     std::array<float, 4> debug_clear_color_{0.03F, 0.08F, 0.12F, 1.0F};
 };

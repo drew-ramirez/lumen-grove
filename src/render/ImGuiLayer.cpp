@@ -269,6 +269,28 @@ void ImGuiLayer::set_compute_debug_image(VkSampler sampler,
         ImGui_ImplVulkan_AddTexture(sampler, image_view, image_layout);
 }
 
+void ImGuiLayer::set_path_trace_debug_images(VkSampler sampler,
+                                             VkImageView raw_view,
+                                             VkImageView denoised_view,
+                                             VkImageLayout image_layout)
+{
+    if (!initialized_) {
+        return;
+    }
+    if (path_trace_raw_descriptor_ != VK_NULL_HANDLE) {
+        ImGui_ImplVulkan_RemoveTexture(path_trace_raw_descriptor_);
+        path_trace_raw_descriptor_ = VK_NULL_HANDLE;
+    }
+    if (path_trace_denoised_descriptor_ != VK_NULL_HANDLE) {
+        ImGui_ImplVulkan_RemoveTexture(path_trace_denoised_descriptor_);
+        path_trace_denoised_descriptor_ = VK_NULL_HANDLE;
+    }
+    path_trace_raw_descriptor_ =
+        ImGui_ImplVulkan_AddTexture(sampler, raw_view, image_layout);
+    path_trace_denoised_descriptor_ =
+        ImGui_ImplVulkan_AddTexture(sampler, denoised_view, image_layout);
+}
+
 void ImGuiLayer::build_debug_panel(
     const RendererStats& stats,
     std::span<DirectionalLight> directional_lights,
@@ -278,6 +300,8 @@ void ImGuiLayer::build_debug_panel(
     BloomSettings& bloom_settings,
     compute::ComputeImageSettings& compute_settings,
     const compute::ComputeImageStats& compute_stats,
+    rt::PathTraceSettings& path_trace_settings,
+    const compute::ComputeImageStats& path_trace_stats,
     const compute::ComputeQueueStats& compute_queue_stats,
     compute::AsyncComputeSettings& async_compute_settings,
     const compute::AsyncComputeDecision& async_compute_decision,
@@ -482,6 +506,49 @@ void ImGuiLayer::build_debug_panel(
             const auto texture_id = static_cast<ImTextureID>(
                 reinterpret_cast<std::uintptr_t>(compute_debug_descriptor_));
             ImGui::Image(texture_id, ImVec2{192.0F, 108.0F});
+        }
+
+        ImGui::SeparatorText("Path tracing");
+        ImGui::Checkbox("Path trace dispatch", &path_trace_settings.enabled);
+        ImGui::Checkbox("Denoise preview",
+                        &path_trace_settings.denoise_enabled);
+        ImGui::Checkbox("Show raw path output",
+                        &path_trace_settings.show_raw_output);
+        int path_bounces = static_cast<int>(path_trace_settings.max_bounces);
+        ImGui::SliderInt("Path bounces", &path_bounces, 1, 12);
+        path_trace_settings.max_bounces =
+            static_cast<std::uint32_t>(std::max(path_bounces, 1));
+        int denoise_radius =
+            static_cast<int>(path_trace_settings.denoise_radius);
+        ImGui::SliderInt("Denoise radius", &denoise_radius, 0, 8);
+        path_trace_settings.denoise_radius =
+            static_cast<std::uint32_t>(std::clamp(denoise_radius, 0, 8));
+        int path_debug = static_cast<int>(path_trace_settings.debug_mode);
+        const char* path_debug_modes[] = {
+            "None", "RNG", "Pixel hash", "Hemisphere Z"};
+        if (ImGui::Combo("Path debug", &path_debug, path_debug_modes, 4)) {
+            path_trace_settings.debug_mode =
+                static_cast<rt::PathTraceSamplingDebugMode>(path_debug);
+        }
+        ImGui::Checkbox("Direct light",
+                        &path_trace_settings.direct_light_sampling);
+        ImGui::Checkbox("MIS",
+                        &path_trace_settings.multiple_importance_sampling);
+        ImGui::Text("Path image %ux%u, samples %u",
+                    path_trace_stats.extent.width,
+                    path_trace_stats.extent.height,
+                    path_trace_settings.accumulated_samples);
+        ImGui::Checkbox("Path trace debug image", &show_path_trace_debug_);
+        if (show_path_trace_debug_) {
+            const VkDescriptorSet descriptor =
+                path_trace_settings.show_raw_output
+                    ? path_trace_raw_descriptor_
+                    : path_trace_denoised_descriptor_;
+            if (descriptor != VK_NULL_HANDLE) {
+                const auto texture_id = static_cast<ImTextureID>(
+                    reinterpret_cast<std::uintptr_t>(descriptor));
+                ImGui::Image(texture_id, ImVec2{192.0F, 108.0F});
+            }
         }
 
         ImGui::SeparatorText("Structured buffer");

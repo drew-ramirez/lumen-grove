@@ -94,6 +94,7 @@ Renderer::Renderer(Window& window, RendererConfig config)
                   swapchain_.extent(),
                   render::hdr_scene_color_format},
       compute_image_pass_{device_, allocator_, swapchain_.extent()},
+      path_trace_pass_{device_, allocator_, swapchain_.extent()},
       particle_pass_{device_, allocator_, pipeline_cache_, swapchain_.format()}
 {
     try {
@@ -182,6 +183,11 @@ Renderer::Renderer(Window& window, RendererConfig config)
             compute_image_pass_.sampler(),
             compute_image_pass_.image_view(),
             compute_image_pass_.descriptor_layout());
+        imgui_layer_->set_path_trace_debug_images(
+            path_trace_pass_.sampler(),
+            path_trace_pass_.raw_view(),
+            path_trace_pass_.denoised_view(),
+            path_trace_pass_.descriptor_layout());
         update_post_process_descriptors();
         log().info("Renderer initialized");
     } catch (...) {
@@ -265,6 +271,17 @@ bool Renderer::draw_frame(double delta_seconds, double elapsed_seconds)
         compute::make_field_brush_stats(field_settings_, field_brush_settings_);
     simulation_counters_ = compute::make_simulation_debug_counters(
         particle_stats.particle_count, 0U, 0U, particle_stats.update_groups);
+    path_trace_settings_.extent = rt::RaygenDebugExtent{
+        .width = swapchain_.extent().width,
+        .height = swapchain_.extent().height,
+    };
+    ++path_trace_settings_.frame_index;
+    if (path_trace_settings_.enabled) {
+        path_trace_settings_.accumulated_samples +=
+            path_trace_settings_.samples_per_frame;
+    } else {
+        path_trace_settings_.accumulated_samples = 0U;
+    }
     imgui_layer_->build_debug_panel(stats_,
                                     scene.directional_lights(),
                                     scene.point_lights(),
@@ -273,6 +290,8 @@ bool Renderer::draw_frame(double delta_seconds, double elapsed_seconds)
                                     bloom_settings_,
                                     compute_image_settings_,
                                     compute_image_pass_.stats(),
+                                    path_trace_settings_,
+                                    path_trace_pass_.stats(),
                                     compute_queue_stats_,
                                     async_compute_settings_,
                                     async_compute_decision_,
@@ -573,6 +592,7 @@ void Renderer::recreate_swapchain()
     create_hdr_resources();
     bloom_pass_.recreate(swapchain_.extent(), render::hdr_scene_color_format);
     compute_image_pass_.recreate(swapchain_.extent());
+    path_trace_pass_.recreate(swapchain_.extent());
     particle_pass_.recreate(swapchain_.format());
     create_swapchain_sync();
     triangle_pass_.recreate(swapchain_.format(), depth_format_);
@@ -594,6 +614,11 @@ void Renderer::recreate_swapchain()
         compute_image_pass_.sampler(),
         compute_image_pass_.image_view(),
         compute_image_pass_.descriptor_layout());
+    imgui_layer_->set_path_trace_debug_images(
+        path_trace_pass_.sampler(),
+        path_trace_pass_.raw_view(),
+        path_trace_pass_.denoised_view(),
+        path_trace_pass_.descriptor_layout());
 }
 
 void Renderer::update_stats(double delta_seconds)
@@ -767,6 +792,15 @@ void Renderer::record_command_buffer(
                                                 compute_image_pass_.image(),
                                                 VK_IMAGE_ASPECT_COLOR_BIT,
                                                 VK_IMAGE_LAYOUT_UNDEFINED);
+    const auto path_trace_raw = graph.add_image("path_trace_raw",
+                                                path_trace_pass_.raw_image(),
+                                                VK_IMAGE_ASPECT_COLOR_BIT,
+                                                VK_IMAGE_LAYOUT_UNDEFINED);
+    const auto path_trace_denoised =
+        graph.add_image("path_trace_denoised",
+                        path_trace_pass_.denoised_image(),
+                        VK_IMAGE_ASPECT_COLOR_BIT,
+                        VK_IMAGE_LAYOUT_UNDEFINED);
     const auto gpu_particles =
         graph.add_buffer("gpu_particles",
                          particle_pass_.particle_buffer(),
@@ -792,6 +826,13 @@ void Renderer::record_command_buffer(
         mesh_pass, hdr_color, render::AccessKind::color_attachment_write);
     graph.use_image(
         mesh_pass, scene_depth, render::AccessKind::depth_attachment_write);
+    const auto path_trace_pass = graph.add_pass("Path Trace Pass");
+    graph.use_image(path_trace_pass,
+                    path_trace_raw,
+                    render::AccessKind::storage_image_write);
+    graph.use_image(path_trace_pass,
+                    path_trace_denoised,
+                    render::AccessKind::storage_image_write);
     const auto bloom_extract_pass = graph.add_pass("Bloom Extract Pass");
     graph.use_image(
         bloom_extract_pass, hdr_color, render::AccessKind::sampled_read);
@@ -838,6 +879,10 @@ void Renderer::record_command_buffer(
                     render::AccessKind::color_attachment_write);
     graph.use_image(
         imgui_pass, compute_output, render::AccessKind::sampled_read);
+    graph.use_image(
+        imgui_pass, path_trace_raw, render::AccessKind::sampled_read);
+    graph.use_image(
+        imgui_pass, path_trace_denoised, render::AccessKind::sampled_read);
     const auto present_pass = graph.add_pass("Present");
     graph.use_image(present_pass, swapchain_image, render::AccessKind::present);
     const auto compiled_graph = graph.compile();
@@ -900,6 +945,14 @@ void Renderer::record_command_buffer(
                               VK_ATTACHMENT_LOAD_OP_CLEAR);
             mesh_pass_.record(command_buffer, extent, frame, draws);
             clear_pass_.end(command_buffer);
+        }
+
+        {
+            compiled_graph.emit_barriers_for_pass(command_buffer,
+                                                  "Path Trace Pass");
+            const vk::ScopedCommandLabel path_trace_label{
+                command_buffer, "Path Trace Pass", 0.8F, 0.25F, 0.95F};
+            path_trace_pass_.record(command_buffer, path_trace_settings_);
         }
 
         {

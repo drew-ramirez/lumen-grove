@@ -137,6 +137,14 @@ struct ShaderValidationCase {
             .spec = lg::vk::make_field_brush_shader_spec(),
             .sources = {shader_path("compute/field_brush.comp")},
         },
+        ShaderValidationCase{
+            .spec = lg::vk::make_path_trace_shader_spec(),
+            .sources = {shader_path("compute/pathtrace_spheres.comp")},
+        },
+        ShaderValidationCase{
+            .spec = lg::vk::make_atrous_denoise_shader_spec(),
+            .sources = {shader_path("post/atrous_denoise.comp")},
+        },
     };
 }
 

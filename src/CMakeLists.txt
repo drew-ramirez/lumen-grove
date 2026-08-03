@@ -37,6 +37,7 @@ set(LUMEN_GROVE_CORE_SOURCES
     src/passes/GBufferPass.cpp
     src/passes/MeshPass.cpp
     src/passes/ParticlePass.cpp
+    src/passes/PathTracePass.cpp
     src/passes/ShadowPass.cpp
     src/passes/SkyboxPass.cpp
     src/passes/SsaoPass.cpp
@@ -150,6 +151,7 @@ set(LUMEN_GROVE_CORE_HEADERS
     src/passes/GBufferPass.hpp
     src/passes/MeshPass.hpp
     src/passes/ParticlePass.hpp
+    src/passes/PathTracePass.hpp
     src/passes/ShadowPass.hpp
     src/passes/SkyboxPass.hpp
     src/passes/SsaoPass.hpp

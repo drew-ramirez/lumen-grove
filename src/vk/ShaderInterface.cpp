@@ -966,4 +966,37 @@ ShaderInterfaceSpec make_field_brush_shader_spec()
     };
 }
 
+ShaderInterfaceSpec make_path_trace_shader_spec()
+{
+    return ShaderInterfaceSpec{
+        .name = "compute path trace",
+        .descriptors = {{0,
+                         0,
+                         VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
+                         VK_SHADER_STAGE_COMPUTE_BIT,
+                         "rawRadiance"}},
+        .push_constants = {{VK_SHADER_STAGE_COMPUTE_BIT,
+                            32,
+                            "PathTraceParams"}},
+    };
+}
+
+ShaderInterfaceSpec make_atrous_denoise_shader_spec()
+{
+    return ShaderInterfaceSpec{
+        .name = "a-trous denoise",
+        .descriptors = {{0,
+                         0,
+                         VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
+                         VK_SHADER_STAGE_COMPUTE_BIT,
+                         "rawRadiance"},
+                        {0,
+                         1,
+                         VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
+                         VK_SHADER_STAGE_COMPUTE_BIT,
+                         "denoisedRadiance"}},
+        .push_constants = {{VK_SHADER_STAGE_COMPUTE_BIT, 4, "DenoiseParams"}},
+    };
+}
+
 } // namespace lg::vk
