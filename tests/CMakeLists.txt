@@ -66,6 +66,7 @@ set(LUMEN_GROVE_TEST_SOURCES
     tests/smoke/basic_renderer_smoke.cpp
     tests/smoke/renderer_arch_smoke.cpp
     tests/smoke/windowed_renderer_smoke.cpp
+    tests/spacetime/BlackHoleTests.cpp
     tests/spacetime/IntegratorTests.cpp
     tests/spacetime/LensingToyTests.cpp
     tests/vk/DeletionQueueTests.cpp
