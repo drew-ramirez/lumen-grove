@@ -145,6 +145,10 @@ struct ShaderValidationCase {
             .spec = lg::vk::make_atrous_denoise_shader_spec(),
             .sources = {shader_path("post/atrous_denoise.comp")},
         },
+        ShaderValidationCase{
+            .spec = lg::vk::make_spacetime_black_hole_shader_spec(),
+            .sources = {shader_path("spacetime/showcase.comp")},
+        },
     };
 }
 

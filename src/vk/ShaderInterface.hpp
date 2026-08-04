@@ -116,5 +116,6 @@ void require_shader_sources(const ShaderInterfaceSpec& spec,
 [[nodiscard]] ShaderInterfaceSpec make_field_brush_shader_spec();
 [[nodiscard]] ShaderInterfaceSpec make_path_trace_shader_spec();
 [[nodiscard]] ShaderInterfaceSpec make_atrous_denoise_shader_spec();
+[[nodiscard]] ShaderInterfaceSpec make_spacetime_black_hole_shader_spec();
 
 } // namespace lg::vk

@@ -1,3 +1,4 @@
+#include "passes/SpacetimePass.hpp"
 #include "vk/ShaderInterface.hpp"
 
 #include <catch2/catch_test_macros.hpp>
@@ -95,6 +96,49 @@ layout(push_constant) uniform ComputeImagePushConstants {
     REQUIRE(diagnostics.empty());
     REQUIRE(scan.descriptors.front().descriptor_type ==
             VK_DESCRIPTOR_TYPE_STORAGE_IMAGE);
+}
+
+TEST_CASE("Spacetime shader interface requires LUTs and star map",
+          "[vk][shader-interface][spacetime]")
+{
+    const std::string compute = R"(
+#version 460
+layout(local_size_x = 16, local_size_y = 16, local_size_z = 1) in;
+layout(set = 0, binding = 0, rgba16f) uniform writeonly image2D outImage;
+layout(set = 0, binding = 1) uniform sampler2D sourceSceneColor;
+layout(set = 0, binding = 2) uniform sampler2D geodesicLut;
+layout(set = 0, binding = 3) uniform sampler2D geodesicDiagnosticsLut;
+layout(set = 0, binding = 4) uniform sampler2D starGalaxyMap;
+layout(std140, set = 0, binding = 5) uniform SpacetimeFrameBlock {
+    mat4 inverseViewProjection;
+} frameData;
+layout(set = 0, binding = 6) uniform sampler2D diskNoiseAtlas;
+layout(push_constant) uniform SpacetimePushConstants {
+    uint width;
+    uint height;
+    uint frameSlot;
+    uint flags;
+} params;
+)";
+    const auto scan =
+        lg::vk::scan_shader_source_text(compute, VK_SHADER_STAGE_COMPUTE_BIT);
+    const auto spec = lg::vk::make_spacetime_black_hole_shader_spec();
+
+    const std::array scans{scan};
+    const auto diagnostics = lg::vk::validate_shader_interface(spec, scans);
+
+    REQUIRE(diagnostics.empty());
+    REQUIRE(scan.descriptors.size() == 7);
+    REQUIRE(scan.descriptors[1].descriptor_type ==
+            VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER);
+    REQUIRE(spec.push_constants.front().size == 16U);
+    REQUIRE(spec.descriptors[2].name == "geodesicLut");
+    REQUIRE(spec.descriptors[3].name == "geodesicDiagnosticsLut");
+    REQUIRE(spec.descriptors[4].name == "starGalaxyMap");
+    REQUIRE(spec.descriptors[5].name == "frameData");
+    REQUIRE(spec.descriptors[6].name == "diskNoiseAtlas");
+    STATIC_REQUIRE(sizeof(lg::passes::SpacetimeFrameGpuData) % 16U == 0U);
+    STATIC_REQUIRE(sizeof(lg::passes::SpacetimePushConstants) <= 128U);
 }
 
 TEST_CASE("Shader interface scanner recognizes std430 storage buffers",

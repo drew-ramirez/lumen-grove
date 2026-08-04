@@ -999,4 +999,48 @@ ShaderInterfaceSpec make_atrous_denoise_shader_spec()
     };
 }
 
+ShaderInterfaceSpec make_spacetime_black_hole_shader_spec()
+{
+    return ShaderInterfaceSpec{
+        .name = "spacetime visualizations",
+        .descriptors = {{0,
+                         0,
+                         VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
+                         VK_SHADER_STAGE_COMPUTE_BIT,
+                         "outImage"},
+                        {0,
+                         1,
+                         VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+                         VK_SHADER_STAGE_COMPUTE_BIT,
+                         "sourceSceneColor"},
+                        {0,
+                         2,
+                         VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+                         VK_SHADER_STAGE_COMPUTE_BIT,
+                         "geodesicLut"},
+                        {0,
+                         3,
+                         VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+                         VK_SHADER_STAGE_COMPUTE_BIT,
+                         "geodesicDiagnosticsLut"},
+                        {0,
+                         4,
+                         VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+                         VK_SHADER_STAGE_COMPUTE_BIT,
+                         "starGalaxyMap"},
+                        {0,
+                         5,
+                         VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
+                         VK_SHADER_STAGE_COMPUTE_BIT,
+                         "frameData"},
+                        {0,
+                         6,
+                         VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+                         VK_SHADER_STAGE_COMPUTE_BIT,
+                         "diskNoiseAtlas"}},
+        .push_constants = {{VK_SHADER_STAGE_COMPUTE_BIT,
+                            16,
+                            "SpacetimePushConstants"}},
+    };
+}
 } // namespace lg::vk

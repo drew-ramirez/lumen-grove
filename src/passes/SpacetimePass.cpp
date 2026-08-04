@@ -519,3 +519,285 @@ make_disk_pixels(const spacetime::GeodesicLut& lut)
 }
 
 } // namespace
+
+SpacetimePass::SpacetimePass(const vk::Device& device,
+                             const vk::Allocator& allocator,
+                             std::size_t frame_count)
+    : device_{device.logical_device()}
+{
+    if (frame_count == 0U) {
+        throw std::invalid_argument(
+            "SpacetimePass requires at least one frame resource.");
+    }
+    create_samplers();
+    load_static_assets(device, allocator);
+
+    const VkDescriptorSetLayoutBinding output_binding{
+        .binding = 0,
+        .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
+        .descriptorCount = 1,
+        .stageFlags = VK_SHADER_STAGE_COMPUTE_BIT,
+        .pImmutableSamplers = nullptr,
+    };
+    const VkDescriptorSetLayoutBinding source_binding{
+        .binding = 1,
+        .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+        .descriptorCount = 1,
+        .stageFlags = VK_SHADER_STAGE_COMPUTE_BIT,
+        .pImmutableSamplers = nullptr,
+    };
+    const VkDescriptorSetLayoutBinding geodesic_binding{
+        .binding = 2,
+        .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+        .descriptorCount = 1,
+        .stageFlags = VK_SHADER_STAGE_COMPUTE_BIT,
+        .pImmutableSamplers = nullptr,
+    };
+    const VkDescriptorSetLayoutBinding disk_binding{
+        .binding = 3,
+        .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+        .descriptorCount = 1,
+        .stageFlags = VK_SHADER_STAGE_COMPUTE_BIT,
+        .pImmutableSamplers = nullptr,
+    };
+    const VkDescriptorSetLayoutBinding sky_binding{
+        .binding = 4,
+        .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+        .descriptorCount = 1,
+        .stageFlags = VK_SHADER_STAGE_COMPUTE_BIT,
+        .pImmutableSamplers = nullptr,
+    };
+    const VkDescriptorSetLayoutBinding frame_binding{
+        .binding = 5,
+        .descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
+        .descriptorCount = 1,
+        .stageFlags = VK_SHADER_STAGE_COMPUTE_BIT,
+        .pImmutableSamplers = nullptr,
+    };
+    const VkDescriptorSetLayoutBinding noise_binding{
+        .binding = 6,
+        .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+        .descriptorCount = 1,
+        .stageFlags = VK_SHADER_STAGE_COMPUTE_BIT,
+        .pImmutableSamplers = nullptr,
+    };
+    const VkPushConstantRange push_constants{
+        .stageFlags = VK_SHADER_STAGE_COMPUTE_BIT,
+        .offset = 0,
+        .size = sizeof(SpacetimePushConstants),
+    };
+    const auto shader_spec = vk::make_spacetime_black_hole_shader_spec();
+    const std::array descriptor_bindings{output_binding,
+                                         source_binding,
+                                         geodesic_binding,
+                                         disk_binding,
+                                         sky_binding,
+                                         frame_binding,
+                                         noise_binding};
+    pipeline_ = compute::ComputePipeline{compute::ComputePipelineCreateInfo{
+        .device = device_,
+        .shader_path = shader_path("spacetime/showcase.comp.spv"),
+        .shader_source_path = shader_source_path("spacetime/showcase.comp"),
+        .shader_include_root = std::filesystem::path{LG_SOURCE_DIR} / "shaders",
+        .descriptor_bindings = descriptor_bindings,
+        .push_constant_ranges = std::span{&push_constants, 1},
+        .shader_interface = &shader_spec,
+        .debug_name = "Spacetime Visualizations",
+    }};
+    const std::array pool_sizes{
+        VkDescriptorPoolSize{.type = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
+                             .descriptorCount =
+                                 static_cast<std::uint32_t>(frame_count)},
+        VkDescriptorPoolSize{.type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+                             .descriptorCount =
+                                 static_cast<std::uint32_t>(frame_count * 5U)},
+        VkDescriptorPoolSize{.type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
+                             .descriptorCount =
+                                 static_cast<std::uint32_t>(frame_count)},
+    };
+    descriptor_pool_ =
+        vk::DescriptorPool{device_,
+                           pool_sizes,
+                           static_cast<std::uint32_t>(frame_count),
+                           "Spacetime Descriptor Pool"};
+    const std::vector<VkDescriptorSetLayout> layouts(
+        frame_count, pipeline_.descriptor_set_layout());
+    descriptor_sets_ = descriptor_pool_.allocate(layouts);
+    frame_buffers_.reserve(frame_count);
+    for (std::size_t index = 0; index < frame_count; ++index) {
+        const auto name = "Spacetime Frame Uniform " + std::to_string(index);
+        frame_buffers_.emplace_back(
+            allocator,
+            vk::BufferCreateInfo{
+                .size = sizeof(SpacetimeFrameGpuData),
+                .usage = VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT,
+                .memory_usage = VMA_MEMORY_USAGE_AUTO,
+                .allocation_flags =
+                    VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT |
+                    VMA_ALLOCATION_CREATE_MAPPED_BIT,
+                .debug_name = name,
+            });
+        vk::write_uniform_buffer_descriptor(device_,
+                                            descriptor_sets_[index],
+                                            5,
+                                            frame_buffers_[index].handle(),
+                                            sizeof(SpacetimeFrameGpuData));
+    }
+    write_static_descriptors();
+}
+
+SpacetimePass::~SpacetimePass()
+{
+    destroy_samplers();
+}
+
+SpacetimePass::SpacetimePass(SpacetimePass&& other) noexcept
+    : device_{std::exchange(other.device_, VK_NULL_HANDLE)},
+      scene_sampler_{std::exchange(other.scene_sampler_, VK_NULL_HANDLE)},
+      lut_sampler_{std::exchange(other.lut_sampler_, VK_NULL_HANDLE)},
+      sky_sampler_{std::exchange(other.sky_sampler_, VK_NULL_HANDLE)},
+      geodesic_lut_image_{std::move(other.geodesic_lut_image_)},
+      geodesic_diagnostics_image_{std::move(other.geodesic_diagnostics_image_)},
+      starfield_map_image_{std::move(other.starfield_map_image_)},
+      disk_noise_atlas_image_{std::move(other.disk_noise_atlas_image_)},
+      lut_metadata_{other.lut_metadata_}, pipeline_{std::move(other.pipeline_)},
+      descriptor_pool_{std::move(other.descriptor_pool_)},
+      frame_buffers_{std::move(other.frame_buffers_)},
+      descriptor_sets_{std::move(other.descriptor_sets_)}
+{
+}
+
+SpacetimePass& SpacetimePass::operator=(SpacetimePass&& other) noexcept
+{
+    if (this != &other) {
+        destroy_samplers();
+        device_ = std::exchange(other.device_, VK_NULL_HANDLE);
+        scene_sampler_ = std::exchange(other.scene_sampler_, VK_NULL_HANDLE);
+        lut_sampler_ = std::exchange(other.lut_sampler_, VK_NULL_HANDLE);
+        sky_sampler_ = std::exchange(other.sky_sampler_, VK_NULL_HANDLE);
+        geodesic_lut_image_ = std::move(other.geodesic_lut_image_);
+        geodesic_diagnostics_image_ =
+            std::move(other.geodesic_diagnostics_image_);
+        starfield_map_image_ = std::move(other.starfield_map_image_);
+        disk_noise_atlas_image_ = std::move(other.disk_noise_atlas_image_);
+        lut_metadata_ = other.lut_metadata_;
+        pipeline_ = std::move(other.pipeline_);
+        descriptor_pool_ = std::move(other.descriptor_pool_);
+        frame_buffers_ = std::move(other.frame_buffers_);
+        descriptor_sets_ = std::move(other.descriptor_sets_);
+    }
+    return *this;
+}
+
+void SpacetimePass::set_output(VkImageView output_view)
+{
+    for (const auto descriptor_set : descriptor_sets_) {
+        vk::write_storage_image_descriptor(
+            device_, descriptor_set, 0, output_view, VK_IMAGE_LAYOUT_GENERAL);
+    }
+}
+
+void SpacetimePass::set_scene_source(VkImageView scene_view,
+                                     VkImageLayout scene_layout)
+{
+    for (const auto descriptor_set : descriptor_sets_) {
+        vk::write_combined_image_sampler_descriptor(device_,
+                                                    descriptor_set,
+                                                    1,
+                                                    scene_sampler_,
+                                                    scene_view,
+                                                    scene_layout);
+    }
+}
+
+void SpacetimePass::create_samplers()
+{
+    scene_sampler_ =
+        make_sampler(device_, false, "Spacetime Scene Source Sampler");
+    lut_sampler_ =
+        make_sampler(device_, false, "Spacetime Geodesic LUT Sampler");
+    sky_sampler_ =
+        make_sampler(device_, true, "Spacetime NASA Star Map Sampler");
+}
+
+void SpacetimePass::destroy_samplers() noexcept
+{
+    if (scene_sampler_ != VK_NULL_HANDLE) {
+        vkDestroySampler(device_, scene_sampler_, nullptr);
+        scene_sampler_ = VK_NULL_HANDLE;
+    }
+    if (lut_sampler_ != VK_NULL_HANDLE) {
+        vkDestroySampler(device_, lut_sampler_, nullptr);
+        lut_sampler_ = VK_NULL_HANDLE;
+    }
+    if (sky_sampler_ != VK_NULL_HANDLE) {
+        vkDestroySampler(device_, sky_sampler_, nullptr);
+        sky_sampler_ = VK_NULL_HANDLE;
+    }
+}
+
+void SpacetimePass::load_static_assets(const vk::Device& device,
+                                       const vk::Allocator& allocator)
+{
+    const auto lut = spacetime::read_geodesic_lut(
+        spacetime_data_path("showcase_geodesic_lut.txt"));
+    const auto sky = assets::load_rgba8_image(
+        spacetime_asset_path("TychoSkymapII.t5_08192x04096.jpg"));
+
+    lut_metadata_ = lut.metadata;
+    const VkExtent2D lut_extent{.width = lut.metadata.impact_samples,
+                                .height = lut.metadata.distance_samples};
+    const auto lens_pixels = make_lens_pixels(lut);
+    const auto disk_pixels = make_disk_pixels(lut);
+    geodesic_lut_image_ = upload_2d_rgba16f(
+        device, allocator, lut_extent, lens_pixels, "Spacetime Geodesic LUT");
+    geodesic_diagnostics_image_ =
+        upload_2d_rgba16f(device,
+                          allocator,
+                          lut_extent,
+                          disk_pixels,
+                          "Spacetime Geodesic Diagnostics LUT");
+    starfield_map_image_ = upload_2d_rgba8_texture(
+
+        device, allocator, sky, "Spacetime NASA Tycho Star Map");
+    disk_noise_atlas_image_ =
+        upload_2d_rgba8_texture(device,
+                                allocator,
+                                make_disk_noise_atlas(),
+                                "Spacetime Periodic Disk Noise Atlas",
+                                false);
+}
+
+void SpacetimePass::write_static_descriptors()
+{
+    for (const auto descriptor_set : descriptor_sets_) {
+        vk::write_combined_image_sampler_descriptor(
+            device_,
+            descriptor_set,
+            2,
+            lut_sampler_,
+            geodesic_lut_image_.view(),
+            VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+        vk::write_combined_image_sampler_descriptor(
+            device_,
+            descriptor_set,
+            3,
+            lut_sampler_,
+            geodesic_diagnostics_image_.view(),
+            VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+        vk::write_combined_image_sampler_descriptor(
+            device_,
+            descriptor_set,
+            4,
+            sky_sampler_,
+            starfield_map_image_.view(),
+            VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+        vk::write_combined_image_sampler_descriptor(
+            device_,
+            descriptor_set,
+            6,
+            lut_sampler_,
+            disk_noise_atlas_image_.view(),
+            VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    }
+}
