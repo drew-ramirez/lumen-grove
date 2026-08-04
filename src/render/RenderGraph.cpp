@@ -340,6 +340,7 @@ VkImageLayout access_layout(AccessKind access,
     case AccessKind::depth_attachment_write:
         return VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL;
     case AccessKind::sampled_read:
+    case AccessKind::compute_sampled_read:
         return (aspect & VK_IMAGE_ASPECT_DEPTH_BIT) != 0U
                    ? VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL
                    : VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
@@ -366,6 +367,8 @@ VkPipelineStageFlags2 access_stage(AccessKind access) noexcept
                VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT;
     case AccessKind::sampled_read:
         return VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
+    case AccessKind::compute_sampled_read:
+        return VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
     case AccessKind::storage_image_write:
     case AccessKind::storage_image_read:
         return VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
@@ -389,6 +392,7 @@ VkAccessFlags2 access_mask(AccessKind access) noexcept
     case AccessKind::depth_attachment_write:
         return VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
     case AccessKind::sampled_read:
+    case AccessKind::compute_sampled_read:
         return VK_ACCESS_2_SHADER_SAMPLED_READ_BIT;
     case AccessKind::storage_image_write:
         return VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
