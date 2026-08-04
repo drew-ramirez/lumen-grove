@@ -78,11 +78,13 @@ set(LUMEN_GROVE_CORE_SOURCES
     src/spacetime/Integrator.cpp
     src/spacetime/Kerr.cpp
     src/spacetime/LensingToy.cpp
+    src/spacetime/NBody.cpp
     src/spacetime/Observer.cpp
     src/spacetime/Schwarzschild.cpp
     src/spacetime/Spacetime.cpp
     src/spacetime/SpacetimeDebug.cpp
     src/spacetime/StarfieldCubemap.cpp
+    src/spacetime/TovSolver.cpp
     src/render/AdvancedRasterPipeline.cpp
     src/render/Batcher.cpp
     src/render/Bounds.cpp
@@ -203,11 +205,13 @@ set(LUMEN_GROVE_CORE_HEADERS
     src/spacetime/Integrator.hpp
     src/spacetime/Kerr.hpp
     src/spacetime/LensingToy.hpp
+    src/spacetime/NBody.hpp
     src/spacetime/Observer.hpp
     src/spacetime/Schwarzschild.hpp
     src/spacetime/Spacetime.hpp
     src/spacetime/SpacetimeDebug.hpp
     src/spacetime/StarfieldCubemap.hpp
+    src/spacetime/TovSolver.hpp
     src/render/AdvancedRasterPipeline.hpp
     src/render/Batcher.hpp
     src/render/Bounds.hpp

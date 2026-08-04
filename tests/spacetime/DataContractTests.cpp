@@ -1,10 +1,14 @@
 #include "spacetime/GeodesicLut.hpp"
+#include "spacetime/NBody.hpp"
 #include "spacetime/Schwarzschild.hpp"
 #include "spacetime/SpacetimeDebug.hpp"
 #include "spacetime/StarfieldCubemap.hpp"
+#include "spacetime/TovSolver.hpp"
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
+
+#include <glm/geometric.hpp>
 
 #include <cmath>
 #include <filesystem>
@@ -165,6 +169,67 @@ TEST_CASE("Generated starfield cubemap is deterministic HDR data",
 
     REQUIRE(loaded.metadata.face_size == metadata.face_size);
     REQUIRE(loaded.pixels == a.pixels);
+}
+
+TEST_CASE("N-body presets step deterministically and bound trails",
+          "[spacetime][nbody]")
+{
+    auto a = lg::spacetime::make_nbody_preset("binary");
+    auto b = lg::spacetime::make_nbody_preset("binary");
+    const lg::spacetime::NBodySettings settings{
+        .time_step = 0.01,
+        .max_trail_points = 2U,
+    };
+    lg::spacetime::step_nbody(a, settings);
+    lg::spacetime::step_nbody(b, settings);
+
+    REQUIRE(a.bodies.front().position.x == b.bodies.front().position.x);
+    REQUIRE(a.trail_points.size() == 2U);
+    lg::spacetime::reset_nbody_trails(a);
+    REQUIRE(a.trail_points.empty());
+}
+
+TEST_CASE("Figure-eight N-body preset conserves barycentric invariants",
+          "[spacetime][nbody]")
+{
+    auto state = lg::spacetime::make_nbody_preset("figure-eight");
+    const auto initial = lg::spacetime::nbody_diagnostics(state, 0.0001);
+    const lg::spacetime::NBodySettings settings{
+        .time_step = 1.0 / 480.0,
+        .softening = 0.0001,
+        .max_trail_points = 4096U,
+    };
+    for (int step = 0; step < 3000; ++step) {
+        lg::spacetime::step_nbody(state, settings);
+    }
+    const auto final =
+        lg::spacetime::nbody_diagnostics(state, settings.softening);
+
+    REQUIRE(state.bodies.size() == 3U);
+    REQUIRE(glm::length(final.center_of_mass) < 1.0e-9);
+    REQUIRE(glm::length(final.linear_momentum) < 1.0e-9);
+    REQUIRE(std::abs((final.total_energy - initial.total_energy) /
+                     initial.total_energy) < 5.0e-4);
+}
+
+TEST_CASE("TOV solver produces monotonic exportable profiles",
+          "[spacetime][tov]")
+{
+    const auto profile =
+        lg::spacetime::solve_tov_profile(lg::spacetime::TovSettings{});
+    REQUIRE(profile.status == lg::spacetime::TovSolveStatus::converged);
+    REQUIRE(profile.surface_radius > 0.0);
+    REQUIRE(profile.gravitational_mass > 0.0);
+    REQUIRE(profile.compactness > 0.0);
+    REQUIRE(profile.compactness < 0.5);
+    REQUIRE(lg::spacetime::tov_profile_is_monotonic(profile));
+
+    const auto path = temp_file("lumen_grove_tov_profile_test.txt");
+    lg::spacetime::write_tov_profile(profile, path);
+    const auto loaded = lg::spacetime::read_tov_profile(path);
+    std::filesystem::remove(path);
+
+    REQUIRE(lg::spacetime::tov_profile_is_monotonic(loaded));
 }
 
 TEST_CASE("Spacetime trace export writes CSV", "[spacetime][debug]")
