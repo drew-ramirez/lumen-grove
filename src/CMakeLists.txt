@@ -73,9 +73,14 @@ set(LUMEN_GROVE_CORE_SOURCES
     src/raytracing/ShaderBindingTable.cpp
     src/raytracing/TlasBuilder.cpp
     src/spacetime/AccretionDisk.cpp
+    src/spacetime/BlackHoleCpuTracer.cpp
+    src/spacetime/GeodesicLut.cpp
     src/spacetime/Integrator.cpp
+    src/spacetime/Kerr.cpp
     src/spacetime/LensingToy.cpp
+    src/spacetime/Observer.cpp
     src/spacetime/Schwarzschild.cpp
+    src/spacetime/SpacetimeDebug.cpp
     src/render/AdvancedRasterPipeline.cpp
     src/render/Batcher.cpp
     src/render/Bounds.cpp
@@ -191,9 +196,14 @@ set(LUMEN_GROVE_CORE_HEADERS
     src/raytracing/ShaderBindingTable.hpp
     src/raytracing/TlasBuilder.hpp
     src/spacetime/AccretionDisk.hpp
+    src/spacetime/BlackHoleCpuTracer.hpp
+    src/spacetime/GeodesicLut.hpp
     src/spacetime/Integrator.hpp
+    src/spacetime/Kerr.hpp
     src/spacetime/LensingToy.hpp
+    src/spacetime/Observer.hpp
     src/spacetime/Schwarzschild.hpp
+    src/spacetime/SpacetimeDebug.hpp
     src/render/AdvancedRasterPipeline.hpp
     src/render/Batcher.hpp
     src/render/Bounds.hpp

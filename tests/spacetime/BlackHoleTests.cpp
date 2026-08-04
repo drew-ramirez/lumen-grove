@@ -1,4 +1,7 @@
 #include "spacetime/AccretionDisk.hpp"
+#include "spacetime/BlackHoleCpuTracer.hpp"
+#include "spacetime/Kerr.hpp"
+#include "spacetime/Observer.hpp"
 #include "spacetime/Schwarzschild.hpp"
 
 #include <catch2/catch_approx.hpp>
@@ -129,6 +132,17 @@ TEST_CASE("Schwarzschild exhausted integration remains unresolved",
     REQUIRE(result.steps == settings.max_steps);
 }
 
+TEST_CASE("CPU black hole reference marks center black",
+          "[spacetime][blackhole]")
+{
+    const auto image = lg::spacetime::render_black_hole_cpu_reference(
+        3U, 3U, lg::spacetime::SchwarzschildSettings{});
+    REQUIRE(image.pixels.size() == 9U);
+    REQUIRE(image.pixels[4].r == Catch::Approx(0.0));
+    REQUIRE(image.pixels[4].g == Catch::Approx(0.0));
+    REQUIRE(image.pixels[4].b == Catch::Approx(0.0));
+}
+
 TEST_CASE("Accretion disk detects annulus hits", "[spacetime][disk]")
 {
     const auto hit = lg::spacetime::intersect_accretion_disk(
@@ -207,4 +221,25 @@ TEST_CASE("Accretion disk volume noise is deterministic and periodic",
     REQUIRE(value != Catch::Approx(lg::spacetime::periodic_accretion_disk_noise(
                                        point + glm::dvec3{0.173, 0.0, 0.0}))
                          .margin(1.0e-4));
+}
+
+TEST_CASE("Observer effects stay clamped", "[spacetime][observer]")
+{
+    const auto shifted = lg::spacetime::apply_observer_color_shift(
+        glm::dvec3{1.0},
+        8.0,
+        2.0,
+        1.0,
+        lg::spacetime::ObserverSettings{.velocity_fraction_c = 2.0});
+    REQUIRE(shifted.r > 0.0);
+    REQUIRE(shifted.r < 8.0);
+}
+
+TEST_CASE("Kerr spin zero matches Schwarzschild approximation",
+          "[spacetime][kerr]")
+{
+    REQUIRE(lg::spacetime::kerr_frame_drag_offset(
+                4.0, lg::spacetime::KerrSettings{.mass = 2.0, .spin = 0.0}) ==
+            Catch::Approx(
+                lg::spacetime::schwarzschild_equivalent_offset(4.0, 2.0)));
 }
