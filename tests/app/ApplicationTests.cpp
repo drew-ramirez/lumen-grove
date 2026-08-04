@@ -5,6 +5,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <array>
+#include <stdexcept>
 
 TEST_CASE("Application arguments support smoke and validation controls",
           "[app]")
@@ -18,6 +19,8 @@ TEST_CASE("Application arguments support smoke and validation controls",
         "2048",
         "--gltf",
         "assets/models/gltf/boombox/BoomBox.gltf",
+        "--spacetime",
+        "blackhole",
         "--no-validation",
     };
 
@@ -31,6 +34,8 @@ TEST_CASE("Application arguments support smoke and validation controls",
     REQUIRE(config.gltf_scene_path.has_value());
     REQUIRE(*config.gltf_scene_path ==
             "assets/models/gltf/boombox/BoomBox.gltf");
+    REQUIRE(config.spacetime_mode ==
+            lg::spacetime::SpacetimeDemoMode::blackhole);
 }
 
 TEST_CASE("Smoke run does not require a window or Vulkan device",
@@ -51,4 +56,29 @@ TEST_CASE("Smoke run parses an optional glTF scene without Vulkan",
     }};
 
     REQUIRE(app.run() == 0);
+}
+
+TEST_CASE("Application arguments default spacetime to none", "[app][spacetime]")
+{
+    const std::array args{"lumen_grove"};
+
+    const auto config = lg::parse_arguments(args);
+
+    REQUIRE(config.spacetime_mode == lg::spacetime::SpacetimeDemoMode::none);
+}
+
+TEST_CASE("Application arguments reject invalid spacetime modes",
+          "[app][spacetime]")
+{
+    const std::array args{"lumen_grove", "--spacetime", "warp"};
+
+    REQUIRE_THROWS_AS(lg::parse_arguments(args), std::invalid_argument);
+}
+
+TEST_CASE("Application arguments reject removed showcase mode",
+          "[app][spacetime]")
+{
+    const std::array args{"lumen_grove", "--spacetime", "showcase"};
+
+    REQUIRE_THROWS_AS(lg::parse_arguments(args), std::invalid_argument);
 }

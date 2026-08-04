@@ -74,6 +74,13 @@ ApplicationConfig parse_arguments(std::span<const char* const> args)
             }
             ++index;
             config.gltf_scene_path = std::filesystem::path{args[index]};
+        } else if (arg == "--spacetime") {
+            if (index + 1 >= args.size()) {
+                throw std::invalid_argument("--spacetime requires a value.");
+            }
+            ++index;
+            config.spacetime_mode =
+                spacetime::parse_spacetime_demo_mode(args[index]);
         } else {
             throw std::invalid_argument("Unknown command-line option: " +
                                         std::string{arg});

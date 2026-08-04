@@ -80,6 +80,7 @@ set(LUMEN_GROVE_CORE_SOURCES
     src/spacetime/LensingToy.cpp
     src/spacetime/Observer.cpp
     src/spacetime/Schwarzschild.cpp
+    src/spacetime/Spacetime.cpp
     src/spacetime/SpacetimeDebug.cpp
     src/spacetime/StarfieldCubemap.cpp
     src/render/AdvancedRasterPipeline.cpp
@@ -204,6 +205,7 @@ set(LUMEN_GROVE_CORE_HEADERS
     src/spacetime/LensingToy.hpp
     src/spacetime/Observer.hpp
     src/spacetime/Schwarzschild.hpp
+    src/spacetime/Spacetime.hpp
     src/spacetime/SpacetimeDebug.hpp
     src/spacetime/StarfieldCubemap.hpp
     src/render/AdvancedRasterPipeline.hpp

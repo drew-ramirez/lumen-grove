@@ -70,6 +70,7 @@ set(LUMEN_GROVE_TEST_SOURCES
     tests/spacetime/DataContractTests.cpp
     tests/spacetime/IntegratorTests.cpp
     tests/spacetime/LensingToyTests.cpp
+    tests/spacetime/SpacetimeTests.cpp
     tests/vk/DeletionQueueTests.cpp
     tests/vk/ShaderInterfaceTests.cpp)
 
