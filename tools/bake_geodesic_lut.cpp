@@ -1,4 +1,5 @@
 #include "spacetime/GeodesicLut.hpp"
+#include "spacetime/StarfieldCubemap.hpp"
 
 #include <filesystem>
 #include <iostream>
@@ -29,10 +30,19 @@ int main(int argc, char** argv)
             .integration_step = 0.002,
             .max_steps = 20000U,
         });
+    const auto sky = lg::spacetime::bake_starfield_cubemap(
+        lg::spacetime::StarfieldCubemapMetadata{
+            .face_size = 128U,
+            .seed = 104729U,
+            .exposure = 1.35F,
+        });
 
     const auto lut_path = output_dir / "showcase_geodesic_lut.txt";
+    const auto sky_path = output_dir / "showcase_starfield_cubemap.txt";
     lg::spacetime::write_geodesic_lut(lut, lut_path);
+    lg::spacetime::write_starfield_cubemap(sky, sky_path);
 
     std::cout << "Wrote " << lut_path.string() << '\n';
+    std::cout << "Wrote " << sky_path.string() << '\n';
     return 0;
 }

@@ -1,6 +1,7 @@
 #include "spacetime/GeodesicLut.hpp"
 #include "spacetime/Schwarzschild.hpp"
 #include "spacetime/SpacetimeDebug.hpp"
+#include "spacetime/StarfieldCubemap.hpp"
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -139,6 +140,31 @@ TEST_CASE("Geodesic LUT writes and reloads metadata", "[spacetime][lut]")
     REQUIRE(loaded.metadata.impact_samples == 2U);
     REQUIRE(loaded.entries.size() == 4U);
     REQUIRE(loaded.entries.front().closest_approach >= 1.0F);
+}
+
+TEST_CASE("Generated starfield cubemap is deterministic HDR data",
+          "[spacetime][sky]")
+{
+    const lg::spacetime::StarfieldCubemapMetadata metadata{
+        .face_size = 8U,
+        .seed = 17U,
+        .exposure = 1.25F,
+    };
+    const auto a = lg::spacetime::bake_starfield_cubemap(metadata);
+    const auto b = lg::spacetime::bake_starfield_cubemap(metadata);
+
+    REQUIRE(lg::spacetime::validate_starfield_cubemap(a).empty());
+    REQUIRE(a.pixels.size() == 8U * 8U * 6U);
+    REQUIRE(a.pixels == b.pixels);
+    REQUIRE(lg::spacetime::starfield_cubemap_max_luminance(a) > 1.0F);
+
+    const auto path = temp_file("lumen_grove_starfield_cubemap_test.txt");
+    lg::spacetime::write_starfield_cubemap(a, path);
+    const auto loaded = lg::spacetime::read_starfield_cubemap(path);
+    std::filesystem::remove(path);
+
+    REQUIRE(loaded.metadata.face_size == metadata.face_size);
+    REQUIRE(loaded.pixels == a.pixels);
 }
 
 TEST_CASE("Spacetime trace export writes CSV", "[spacetime][debug]")

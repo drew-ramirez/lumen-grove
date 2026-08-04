@@ -81,6 +81,7 @@ set(LUMEN_GROVE_CORE_SOURCES
     src/spacetime/Observer.cpp
     src/spacetime/Schwarzschild.cpp
     src/spacetime/SpacetimeDebug.cpp
+    src/spacetime/StarfieldCubemap.cpp
     src/render/AdvancedRasterPipeline.cpp
     src/render/Batcher.cpp
     src/render/Bounds.cpp
@@ -204,6 +205,7 @@ set(LUMEN_GROVE_CORE_HEADERS
     src/spacetime/Observer.hpp
     src/spacetime/Schwarzschild.hpp
     src/spacetime/SpacetimeDebug.hpp
+    src/spacetime/StarfieldCubemap.hpp
     src/render/AdvancedRasterPipeline.hpp
     src/render/Batcher.hpp
     src/render/Bounds.hpp
