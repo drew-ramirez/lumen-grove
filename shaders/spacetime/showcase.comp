@@ -1,0 +1,190 @@
+#version 460
+
+layout(local_size_x = 16, local_size_y = 16, local_size_z = 1) in;
+
+layout(set = 0, binding = 0, rgba16f) uniform writeonly image2D outImage;
+layout(set = 0, binding = 1) uniform sampler2D sourceSceneColor;
+layout(set = 0, binding = 2) uniform sampler2D geodesicLut;
+layout(set = 0, binding = 3) uniform sampler2D geodesicDiagnosticsLut;
+layout(set = 0, binding = 4) uniform sampler2D starGalaxyMap;
+layout(std140, set = 0, binding = 5) uniform SpacetimeFrameBlock {
+    mat4 inverseViewProjection;
+    vec4 cameraPosition;
+    vec4 blackHolePositionRadius;
+    vec4 diskAxisX;
+    vec4 diskAxisY;
+    vec4 diskNormalScaleHeight;
+    vec4 diskParameters;
+    vec4 turbulenceTimeExposureBloom;
+    uvec4 qualityModeDebug;
+    vec4 deltaMassLensing;
+    vec4 observerFlags;
+    vec4 displayParameters;
+    vec4 innerColor;
+    vec4 middleColor;
+    vec4 outerColor;
+    vec4 skyTint;
+    vec4 lutRanges;
+    vec4 modeParameters;
+    vec4 blackHoleTransport;
+    vec4 localizedLens;
+    vec4 localizedView;
+    vec4 localizedDiskNormal;
+    vec4 nbodyBodies[8];
+    vec4 nbodyTrails[96];
+    uvec4 nbodyCounts;
+    vec4 neutronParameters0;
+    vec4 neutronParameters1;
+    vec4 tovProfile[32];
+    uvec4 tovCounts;
+} frameData;
+layout(set = 0, binding = 6) uniform sampler2D diskNoiseAtlas;
+
+layout(push_constant) uniform SpacetimePushConstants {
+    uint width;
+    uint height;
+    uint frameSlot;
+    uint flags;
+} params;
+
+const float pi = 3.14159265358979323846;
+const float twoPi = 2.0 * pi;
+
+struct WorldRay {
+    vec3 origin;
+    vec3 direction;
+};
+
+struct DiskTransfer {
+    vec3 radiance;
+    float transmittance;
+    float densityIntegral;
+    bool hit;
+    int diskCrossings;
+    int maxImageOrder;
+    float maxOrbitalSpeed;
+};
+
+struct OrbitTrace {
+    bool captured;
+    bool escaped;
+    bool unresolved;
+    vec3 escapeDirection;
+    float closestApproach;
+    float maxInvariantError;
+    float diskDensity;
+    vec3 diskRadiance;
+    float transmittance;
+    int steps;
+    float branch;
+    float totalPhi;
+    float impactParameter;
+    int diskCrossings;
+    int maxImageOrder;
+    float maxOrbitalSpeed;
+};
+
+struct LutTrace {
+    bool captured;
+    bool unresolved;
+    float deflection;
+    float closestApproach;
+    float invariantError;
+};
+
+struct BlackHoleSample {
+    vec3 color;
+    OrbitTrace trace;
+    bool resolved;
+};
+
+float saturate(float value)
+{
+    return clamp(value, 0.0, 1.0);
+}
+
+WorldRay reconstructWorldRaySample(vec2 samplePosition)
+{
+    const vec2 uv = samplePosition / vec2(params.width, params.height);
+    const vec2 ndc = uv * 2.0 - 1.0;
+    vec4 world = frameData.inverseViewProjection * vec4(ndc, 1.0, 1.0);
+    world /= max(abs(world.w), 1.0e-6);
+    WorldRay ray;
+    ray.origin = frameData.cameraPosition.xyz;
+    ray.direction = normalize(world.xyz - ray.origin);
+    return ray;
+}
+
+WorldRay reconstructWorldRay(ivec2 pixel)
+{
+    return reconstructWorldRaySample(vec2(pixel) + 0.5);
+}
+
+vec2 skyUv(vec3 direction)
+{
+    const vec3 ray = normalize(direction);
+    return vec2(fract(atan(ray.z, ray.x) / twoPi + 0.5),
+                clamp(acos(clamp(ray.y, -1.0, 1.0)) / pi, 0.0, 1.0));
+}
+
+vec3 sampleSky(vec3 direction)
+{
+    const vec3 sky = texture(starGalaxyMap, skyUv(direction)).rgb;
+    const float luminance = dot(sky, vec3(0.2126, 0.7152, 0.0722));
+    const vec3 sparseSky = sky * smoothstep(0.018, 0.32, luminance);
+    return sparseSky * frameData.skyTint.rgb *
+           frameData.displayParameters.y;
+}
+
+vec2 orbitDerivative(vec2 state)
+{
+    return vec2(state.y, 1.5 * state.x * state.x - state.x);
+}
+
+vec2 rk4OrbitStep(vec2 state, float deltaPhi)
+{
+    const vec2 k1 = orbitDerivative(state);
+    const vec2 k2 = orbitDerivative(state + k1 * deltaPhi * 0.5);
+    const vec2 k3 = orbitDerivative(state + k2 * deltaPhi * 0.5);
+    const vec2 k4 = orbitDerivative(state + k3 * deltaPhi);
+    return state + deltaPhi / 6.0 *
+                       (k1 + 2.0 * k2 + 2.0 * k3 + k4);
+}
+
+float orbitInvariant(vec2 state)
+{
+    return state.y * state.y + state.x * state.x -
+           state.x * state.x * state.x;
+}
+
+vec3 orbitRadial(float phi, vec3 radialBasis, vec3 tangentBasis)
+{
+    return cos(phi) * radialBasis + sin(phi) * tangentBasis;
+}
+
+vec3 orbitPosition(vec2 state,
+                   float phi,
+                   vec3 radialBasis,
+                   vec3 tangentBasis)
+{
+    return orbitRadial(phi, radialBasis, tangentBasis) /
+           max(state.x, 1.0e-6);
+}
+
+vec3 orbitDirection(vec2 state,
+                    float phi,
+                    float orbitConstant,
+                    vec3 radialBasis,
+                    vec3 tangentBasis)
+{
+    const vec3 radial = orbitRadial(phi, radialBasis, tangentBasis);
+    const vec3 azimuthal =
+        -sin(phi) * radialBasis + cos(phi) * tangentBasis;
+    const float sine = clamp(state.x * sqrt(max(1.0 - state.x, 0.0)) /
+                                 sqrt(max(orbitConstant, 1.0e-8)),
+                             0.0,
+                             1.0);
+    const float cosine = (state.y > 0.0 ? -1.0 : 1.0) *
+                         sqrt(max(1.0 - sine * sine, 0.0));
+    return normalize(radial * cosine + azimuthal * sine);
+}
