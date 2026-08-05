@@ -18,6 +18,7 @@
 #include "render/RenderTargets.hpp"
 #include "render/RendererStats.hpp"
 #include "render/ShadowConfig.hpp"
+#include "spacetime/Spacetime.hpp"
 
 #include <volk.h>
 
@@ -84,6 +85,7 @@ class ImGuiLayer {
         const compute::ComputeImageStats& compute_stats,
         rt::PathTraceSettings& path_trace_settings,
         const compute::ComputeImageStats& path_trace_stats,
+        spacetime::SpacetimeSettings& spacetime_settings,
         const compute::ComputeQueueStats& compute_queue_stats,
         compute::AsyncComputeSettings& async_compute_settings,
         const compute::AsyncComputeDecision& async_compute_decision,

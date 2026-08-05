@@ -390,6 +390,7 @@ bool Renderer::draw_frame(double delta_seconds, double elapsed_seconds)
                                     compute_image_pass_.stats(),
                                     path_trace_settings_,
                                     path_trace_pass_.stats(),
+                                    spacetime_settings_,
                                     compute_queue_stats_,
                                     async_compute_settings_,
                                     async_compute_decision_,
