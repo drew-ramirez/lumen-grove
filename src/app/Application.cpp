@@ -178,6 +178,7 @@ int Application::run()
                           .enable_validation = config_.validation_enabled,
                           .shadow_resolution = config_.shadow_resolution,
                           .gltf_scene_path = config_.gltf_scene_path,
+                          .spacetime_mode = config_.spacetime_mode,
                       }};
     FrameTimer timer{};
 

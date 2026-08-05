@@ -9,6 +9,7 @@
 #include "passes/PathTracePass.hpp"
 #include "passes/ShadowPass.hpp"
 #include "passes/SkyboxPass.hpp"
+#include "passes/SpacetimePass.hpp"
 #include "passes/ToneMapPass.hpp"
 #include "passes/TrianglePass.hpp"
 #include "platform/Window.hpp"
@@ -18,6 +19,9 @@
 #include "render/RenderTargets.hpp"
 #include "render/RendererStats.hpp"
 #include "scene/Scene.hpp"
+#include "spacetime/NBody.hpp"
+#include "spacetime/Spacetime.hpp"
+#include "spacetime/TovSolver.hpp"
 #include "vk/Device.hpp"
 #include "vk/FrameContext.hpp"
 #include "vk/Image.hpp"
@@ -41,6 +45,8 @@ struct RendererConfig {
     bool enable_validation{true};
     std::uint32_t shadow_resolution{render::default_shadow_resolution};
     std::optional<std::filesystem::path> gltf_scene_path{};
+    spacetime::SpacetimeDemoMode spacetime_mode{
+        spacetime::SpacetimeDemoMode::none};
 };
 
 class Renderer {
@@ -71,6 +77,8 @@ class Renderer {
     void frame_camera_to_scene(glm::vec4 bounds_sphere);
     [[nodiscard]] scene::Scene& active_scene();
     [[nodiscard]] const scene::Scene& active_scene() const;
+    [[nodiscard]] spacetime::SpacetimeLensProjection
+    spacetime_lens_projection(const CameraGpuData& camera_data) const;
     [[nodiscard]] CameraGpuData update_camera_buffer(vk::FrameContext& frame,
                                                      double delta_seconds);
     void update_lighting_buffer(vk::FrameContext& frame);
@@ -80,6 +88,7 @@ class Renderer {
                                std::uint32_t image_index,
                                const vk::FrameContext& frame,
                                const render::ShadowGpuData& shadow_data,
+                               const CameraGpuData& camera_data,
                                const compute::SimulationStep& simulation_step,
                                double elapsed_seconds);
 
@@ -93,9 +102,11 @@ class Renderer {
     assets::MaterialViewerAssets material_viewer_assets_{};
     assets::GltfSceneAssets gltf_scene_assets_{};
     render::SceneHandle scene_handle_{};
+    render::SceneHandle spacetime_scene_handle_{};
     VkFormat depth_format_{VK_FORMAT_UNDEFINED};
     vk::Image depth_image_{};
     vk::Image hdr_color_image_{};
+    vk::Image spacetime_scene_color_image_{};
     passes::ClearPass clear_pass_{};
     passes::TrianglePass triangle_pass_;
     passes::MeshPass mesh_pass_;
@@ -105,6 +116,7 @@ class Renderer {
     passes::BloomPass bloom_pass_;
     passes::ComputeImagePass compute_image_pass_;
     passes::PathTracePass path_trace_pass_;
+    passes::SpacetimePass spacetime_pass_;
     passes::ParticlePass particle_pass_;
     std::unique_ptr<render::ImGuiLayer> imgui_layer_;
     std::array<vk::FrameContext, frames_in_flight> frames_{};
@@ -117,6 +129,18 @@ class Renderer {
     render::BloomSettings bloom_settings_{};
     compute::ComputeImageSettings compute_image_settings_{};
     rt::PathTraceSettings path_trace_settings_{};
+    spacetime::SpacetimeSettings spacetime_settings_{};
+    spacetime::SpacetimeBlackHolePreset spacetime_black_hole_preset_{};
+    spacetime::NBodySettings nbody_settings_{
+        .time_step = 1.0 / 480.0,
+        .softening = 0.0001,
+        .max_trail_points = 4608U,
+    };
+    spacetime::NBodyState nbody_state_{
+        spacetime::make_nbody_preset("figure-eight")};
+    double nbody_accumulator_{0.0};
+    spacetime::TovProfile neutron_profile_{
+        spacetime::solve_tov_profile(spacetime::TovSettings{})};
     compute::ComputeQueuePolicy compute_queue_policy_{};
     compute::ComputeQueueStats compute_queue_stats_{};
     compute::AsyncComputeSettings async_compute_settings_{};
