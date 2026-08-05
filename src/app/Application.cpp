@@ -74,6 +74,7 @@ ApplicationConfig parse_arguments(std::span<const char* const> args)
             }
             ++index;
             config.gltf_scene_path = std::filesystem::path{args[index]};
+            config.particle_overlay_enabled = false;
         } else if (arg == "--spacetime") {
             if (index + 1 >= args.size()) {
                 throw std::invalid_argument("--spacetime requires a value.");
@@ -173,13 +174,15 @@ int Application::run()
         .height = config_.height,
         .title = std::string{config_.title},
     }};
-    Renderer renderer{window,
-                      RendererConfig{
-                          .enable_validation = config_.validation_enabled,
-                          .shadow_resolution = config_.shadow_resolution,
-                          .gltf_scene_path = config_.gltf_scene_path,
-                          .spacetime_mode = config_.spacetime_mode,
-                      }};
+    Renderer renderer{
+        window,
+        RendererConfig{
+            .enable_validation = config_.validation_enabled,
+            .shadow_resolution = config_.shadow_resolution,
+            .gltf_scene_path = config_.gltf_scene_path,
+            .enable_particle_overlay = config_.particle_overlay_enabled,
+            .spacetime_mode = config_.spacetime_mode,
+        }};
     FrameTimer timer{};
 
     std::uint32_t rendered_frames = 0;

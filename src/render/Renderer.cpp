@@ -156,7 +156,9 @@ Renderer::Renderer(Window& window, RendererConfig config)
       compute_image_pass_{device_, allocator_, swapchain_.extent()},
       path_trace_pass_{device_, allocator_, swapchain_.extent()},
       spacetime_pass_{device_, allocator_, frames_in_flight},
-      particle_pass_{device_, allocator_, pipeline_cache_, swapchain_.format()}
+      particle_pass_{device_, allocator_, pipeline_cache_, swapchain_.format()},
+      particle_overlay_enabled_{config.enable_particle_overlay &&
+                                !config.gltf_scene_path.has_value()}
 {
     try {
         spacetime_settings_ =
@@ -419,10 +421,12 @@ bool Renderer::draw_frame(double delta_seconds, double elapsed_seconds)
                                     advanced_raster_settings_,
                                     asset_snapshot);
     auto simulation_step = compute::make_simulation_step(simulation_controls_);
-    particle_settings_.seed = simulation_step.seed;
-    particle_pass_.prepare(particle_settings_, simulation_step);
     const bool full_view_spacetime =
         spacetime::is_spacetime_enabled(spacetime_settings_.mode);
+    if (should_render_particle_overlay()) {
+        particle_settings_.seed = simulation_step.seed;
+        particle_pass_.prepare(particle_settings_, simulation_step);
+    }
     const auto camera_data = update_camera_buffer(frame, delta_seconds);
     update_lighting_buffer(frame);
     const auto shadow_data = update_shadow_buffer(frame);
@@ -823,6 +827,12 @@ const scene::Scene& Renderer::active_scene() const
     return *scene;
 }
 
+bool Renderer::should_render_particle_overlay() const noexcept
+{
+    return particle_overlay_enabled_ &&
+           !spacetime::is_spacetime_enabled(spacetime_settings_.mode);
+}
+
 spacetime::SpacetimeLensProjection
 Renderer::spacetime_lens_projection(const CameraGpuData& camera_data) const
 {
@@ -929,6 +939,7 @@ void Renderer::record_command_buffer(
     const auto extent = swapchain_.extent();
     const bool spacetime_enabled =
         spacetime::is_spacetime_enabled(spacetime_settings_.mode);
+    const bool render_particle_overlay = should_render_particle_overlay();
     const vk::Image& scene_color_image =
         spacetime_enabled ? spacetime_scene_color_image_ : hdr_color_image_;
     const auto draws = active_scene().build_draw_packets(
@@ -977,10 +988,6 @@ void Renderer::record_command_buffer(
                         path_trace_pass_.denoised_image(),
                         VK_IMAGE_ASPECT_COLOR_BIT,
                         VK_IMAGE_LAYOUT_UNDEFINED);
-    const auto gpu_particles =
-        graph.add_buffer("gpu_particles",
-                         particle_pass_.particle_buffer(),
-                         particle_pass_.particle_buffer_size());
     const auto swapchain_image = graph.add_image("swapchain",
                                                  image,
                                                  VK_IMAGE_ASPECT_COLOR_BIT,
@@ -1042,17 +1049,23 @@ void Renderer::record_command_buffer(
     graph.use_image(tone_map_pass,
                     swapchain_image,
                     render::AccessKind::color_attachment_write);
-    const auto particle_update_pass = graph.add_pass("GPU Particle Update");
-    graph.use_buffer(particle_update_pass,
-                     gpu_particles,
-                     render::AccessKind::storage_buffer_write);
-    const auto particle_render_pass = graph.add_pass("GPU Particle Render");
-    graph.use_buffer(particle_render_pass,
-                     gpu_particles,
-                     render::AccessKind::vertex_storage_buffer_read);
-    graph.use_image(particle_render_pass,
-                    swapchain_image,
-                    render::AccessKind::color_attachment_write);
+    if (render_particle_overlay) {
+        const auto gpu_particles =
+            graph.add_buffer("gpu_particles",
+                             particle_pass_.particle_buffer(),
+                             particle_pass_.particle_buffer_size());
+        const auto particle_update_pass = graph.add_pass("GPU Particle Update");
+        graph.use_buffer(particle_update_pass,
+                         gpu_particles,
+                         render::AccessKind::storage_buffer_write);
+        const auto particle_render_pass = graph.add_pass("GPU Particle Render");
+        graph.use_buffer(particle_render_pass,
+                         gpu_particles,
+                         render::AccessKind::vertex_storage_buffer_read);
+        graph.use_image(particle_render_pass,
+                        swapchain_image,
+                        render::AccessKind::color_attachment_write);
+    }
     const auto compute_image_pass = graph.add_pass("Compute Image Pass");
     graph.use_image(compute_image_pass,
                     compute_output,
@@ -1201,7 +1214,7 @@ void Renderer::record_command_buffer(
                                   bloom_intensity);
         }
 
-        {
+        if (render_particle_overlay) {
             compiled_graph.emit_barriers_for_pass(command_buffer,
                                                   "GPU Particle Update");
             const vk::ScopedCommandLabel particle_update_label{
@@ -1210,7 +1223,7 @@ void Renderer::record_command_buffer(
                 command_buffer, particle_settings_, simulation_step);
         }
 
-        {
+        if (render_particle_overlay) {
             compiled_graph.emit_barriers_for_pass(command_buffer,
                                                   "GPU Particle Render");
             const vk::ScopedCommandLabel particle_render_label{

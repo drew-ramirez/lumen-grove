@@ -45,6 +45,7 @@ struct RendererConfig {
     bool enable_validation{true};
     std::uint32_t shadow_resolution{render::default_shadow_resolution};
     std::optional<std::filesystem::path> gltf_scene_path{};
+    bool enable_particle_overlay{true};
     spacetime::SpacetimeDemoMode spacetime_mode{
         spacetime::SpacetimeDemoMode::none};
 };
@@ -77,6 +78,7 @@ class Renderer {
     void frame_camera_to_scene(glm::vec4 bounds_sphere);
     [[nodiscard]] scene::Scene& active_scene();
     [[nodiscard]] const scene::Scene& active_scene() const;
+    [[nodiscard]] bool should_render_particle_overlay() const noexcept;
     [[nodiscard]] spacetime::SpacetimeLensProjection
     spacetime_lens_projection(const CameraGpuData& camera_data) const;
     [[nodiscard]] CameraGpuData update_camera_buffer(vk::FrameContext& frame,
@@ -118,6 +120,7 @@ class Renderer {
     passes::PathTracePass path_trace_pass_;
     passes::SpacetimePass spacetime_pass_;
     passes::ParticlePass particle_pass_;
+    bool particle_overlay_enabled_{true};
     std::unique_ptr<render::ImGuiLayer> imgui_layer_;
     std::array<vk::FrameContext, frames_in_flight> frames_{};
     std::vector<VkSemaphore> image_render_finished_{};

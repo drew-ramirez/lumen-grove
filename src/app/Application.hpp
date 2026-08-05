@@ -26,6 +26,7 @@ struct ApplicationConfig {
     std::optional<std::uint32_t> max_frames{};
     std::uint32_t shadow_resolution{render::default_shadow_resolution};
     std::optional<std::filesystem::path> gltf_scene_path{};
+    bool particle_overlay_enabled{true};
     spacetime::SpacetimeDemoMode spacetime_mode{
         spacetime::SpacetimeDemoMode::none};
 };

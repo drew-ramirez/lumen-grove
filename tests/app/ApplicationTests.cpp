@@ -34,6 +34,7 @@ TEST_CASE("Application arguments support smoke and validation controls",
     REQUIRE(config.gltf_scene_path.has_value());
     REQUIRE(*config.gltf_scene_path ==
             "assets/models/gltf/boombox/BoomBox.gltf");
+    REQUIRE_FALSE(config.particle_overlay_enabled);
     REQUIRE(config.spacetime_mode ==
             lg::spacetime::SpacetimeDemoMode::blackhole);
 }
@@ -65,6 +66,7 @@ TEST_CASE("Application arguments default spacetime to none", "[app][spacetime]")
     const auto config = lg::parse_arguments(args);
 
     REQUIRE(config.spacetime_mode == lg::spacetime::SpacetimeDemoMode::none);
+    REQUIRE(config.particle_overlay_enabled);
 }
 
 TEST_CASE("Application arguments reject invalid spacetime modes",
