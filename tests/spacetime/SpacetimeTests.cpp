@@ -287,6 +287,31 @@ TEST_CASE("Lensing mode forms Einstein arcs from an animated source",
     REQUIRE(shader.find("animatedSource") != std::string_view::npos);
 }
 
+TEST_CASE("N-body mode consumes uploaded simulation positions and trails",
+          "[spacetime][shader][nbody]")
+{
+    const auto shader = read_text_file(std::filesystem::path{LG_SOURCE_DIR} /
+                                       "shaders/spacetime/showcase.comp");
+
+    REQUIRE(count_occurrences(shader, "nbodyBodies") >= 2U);
+    REQUIRE(count_occurrences(shader, "nbodyTrails") >= 2U);
+    REQUIRE(shader.find("time * (0.16 + float(body)") ==
+            std::string_view::npos);
+}
+
+TEST_CASE("Neutron-star mode traces a material surface and rotating hotspots",
+          "[spacetime][shader][neutron-star]")
+{
+    const auto shader = read_text_file(std::filesystem::path{LG_SOURCE_DIR} /
+                                       "shaders/spacetime/showcase.comp");
+
+    REQUIRE(count_occurrences(shader, "traceNeutronSurface(") >= 2U);
+    REQUIRE(shader.find("surfaceHit") != std::string_view::npos);
+    REQUIRE(shader.find("neutronMagneticAxis") != std::string_view::npos);
+    REQUIRE(shader.find("neutronMagnetosphere") != std::string_view::npos);
+    REQUIRE(shader.find("smoothstep(0.12, 0.135") == std::string_view::npos);
+}
+
 TEST_CASE("Spacetime showcase has no screen-space compositing boundary",
           "[spacetime][shader][world-space]")
 {

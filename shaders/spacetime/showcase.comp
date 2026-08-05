@@ -964,3 +964,343 @@ vec3 renderLensingToy(ivec2 pixel)
     }
     return color;
 }
+
+vec3 nbodyColor(uint index)
+{
+    if (index % 3U == 0U) {
+        return vec3(0.35, 0.72, 1.0);
+    }
+    if (index % 3U == 1U) {
+        return vec3(1.0, 0.38, 0.72);
+    }
+    return vec3(1.0, 0.78, 0.28);
+}
+
+float raySphere(WorldRay ray, vec3 center, float radius)
+{
+    const vec3 offset = ray.origin - center;
+    const float b = dot(offset, ray.direction);
+    const float c = dot(offset, offset) - radius * radius;
+    const float discriminant = b * b - c;
+    if (discriminant < 0.0) {
+        return -1.0;
+    }
+    const float root = sqrt(discriminant);
+    const float nearHit = -b - root;
+    return nearHit > 0.0 ? nearHit : -b + root;
+}
+
+vec3 renderNbody(ivec2 pixel)
+{
+    const WorldRay ray = reconstructWorldRay(pixel);
+    const vec3 center = frameData.blackHolePositionRadius.xyz;
+    const float scale = frameData.blackHolePositionRadius.w * 2.4;
+    vec3 color = sampleSky(ray.direction) * 0.22;
+
+    const uint trailCount = min(frameData.nbodyCounts.y, 96U);
+    const uint bodyCount = min(frameData.nbodyCounts.x, 8U);
+    for (uint index = bodyCount; index < trailCount; ++index) {
+        const vec4 current = frameData.nbodyTrails[index];
+        const vec4 previous = frameData.nbodyTrails[index - bodyCount];
+        if (uint(current.w + 0.5) != uint(previous.w + 0.5)) {
+            continue;
+        }
+        const vec3 segmentStart = center + previous.xyz * scale;
+        const vec3 segmentEnd = center + current.xyz * scale;
+        const vec3 segment = segmentEnd - segmentStart;
+        const vec3 offset = ray.origin - segmentStart;
+        const float raySegment = dot(ray.direction, segment);
+        const float segmentLengthSquared = max(dot(segment, segment), 1.0e-8);
+        const float denominator =
+            max(segmentLengthSquared - raySegment * raySegment, 1.0e-8);
+        const float segmentParameter =
+            clamp((dot(segment, offset) -
+                   raySegment * dot(ray.direction, offset)) /
+                      denominator,
+                  0.0,
+                  1.0);
+        const vec3 trailPoint = segmentStart + segment * segmentParameter;
+        const float along = dot(trailPoint - ray.origin, ray.direction);
+        if (along > 0.0) {
+            const float distanceToRay =
+                length(trailPoint - (ray.origin + along * ray.direction));
+            const float age = float(index + 1U) /
+                              max(float(trailCount), 1.0);
+            color += nbodyColor(uint(current.w + 0.5)) *
+                     exp(-distanceToRay * 52.0 / scale) * age * 0.45;
+        }
+    }
+
+    float nearest = 1.0e30;
+    vec3 bodyColor = vec3(0.0);
+    for (uint index = 0U; index < bodyCount; ++index) {
+        const vec4 body = frameData.nbodyBodies[index];
+        const vec3 bodyCenter = center + body.xyz * scale;
+        const float bodyRadius = scale * 0.075 *
+                                 pow(max(body.w, 0.05), 0.3333333);
+        const float hit = raySphere(ray, bodyCenter, bodyRadius);
+        if (hit > 0.0 && hit < nearest) {
+            nearest = hit;
+            const vec3 hitPosition = ray.origin + ray.direction * hit;
+            const vec3 normal = normalize(hitPosition - bodyCenter);
+            const float facing = 0.3 +
+                                 0.7 * max(dot(normal,
+                                               normalize(vec3(-0.4,
+                                                              0.7,
+                                                              0.55))),
+                                           0.0);
+            bodyColor = nbodyColor(index) * facing * 3.0;
+        }
+    }
+    if (nearest < 1.0e29) {
+        color = bodyColor;
+    }
+    return color;
+}
+
+struct NeutronTrace {
+    bool surfaceHit;
+    bool escaped;
+    bool unresolved;
+    vec3 surfacePosition;
+    int steps;
+};
+
+NeutronTrace traceNeutronSurface(vec3 origin,
+                                 vec3 direction,
+                                 float surfaceRadius)
+{
+    NeutronTrace result =
+        NeutronTrace(false, false, false, vec3(0.0), 0);
+    const float observerRadius = length(origin);
+    if (observerRadius <= surfaceRadius) {
+        result.surfaceHit = true;
+        result.surfacePosition = normalize(origin) * surfaceRadius;
+        return result;
+    }
+
+    const vec3 radialBasis = origin / observerRadius;
+    const float radialComponent = dot(direction, radialBasis);
+    const vec3 tangentVector = direction - radialBasis * radialComponent;
+    const float tangentLength = length(tangentVector);
+    if (tangentLength < 1.0e-5) {
+        result.surfaceHit = radialComponent < 0.0;
+        result.escaped = !result.surfaceHit;
+        result.surfacePosition = radialBasis * surfaceRadius;
+        return result;
+    }
+
+    const vec3 tangentBasis = tangentVector / tangentLength;
+    const float initialU = 1.0 / observerRadius;
+    const float surfaceU = 1.0 / surfaceRadius;
+    const float redshift = sqrt(max(1.0 - initialU, 0.0));
+    vec2 state = vec2(initialU,
+                      -initialU * redshift * radialComponent /
+                          tangentLength);
+    float phi = 0.0;
+    const int requestedSteps = int(frameData.qualityModeDebug.x);
+    for (int step = 0; step < maximumOrbitSteps; ++step) {
+        if (step >= requestedSteps) {
+            break;
+        }
+        const float nearWeight = smoothstep(0.03, 0.72, state.x);
+        const float deltaPhi = mix(frameData.deltaMassLensing.y,
+                                   frameData.deltaMassLensing.x,
+                                   nearWeight);
+        state = rk4OrbitStep(state, deltaPhi);
+        phi += deltaPhi;
+        result.steps = step + 1;
+        if (isnan(state.x) || isinf(state.x) ||
+            isnan(state.y) || isinf(state.y)) {
+            result.unresolved = true;
+            break;
+        }
+        if (state.x >= surfaceU) {
+            result.surfaceHit = true;
+            result.surfacePosition =
+                normalize(orbitPosition(state,
+                                        phi,
+                                        radialBasis,
+                                        tangentBasis)) *
+                surfaceRadius;
+            break;
+        }
+        if (state.x <= initialU && state.y < 0.0 && phi > 0.05) {
+            result.escaped = true;
+            break;
+        }
+    }
+    if (!result.surfaceHit && !result.escaped && !result.unresolved) {
+        result.unresolved = true;
+    }
+    return result;
+}
+
+vec3 neutronMagneticAxis(float time)
+{
+    const float obliquity = frameData.neutronParameters0.w;
+    const float phase = time * twoPi * frameData.neutronParameters0.z;
+    return normalize(vec3(sin(obliquity) * cos(phase),
+                          cos(obliquity),
+                          sin(obliquity) * sin(phase)));
+}
+
+vec3 neutronSurfaceEmission(vec3 position,
+                            vec3 magneticAxis,
+                            float surfaceRadius)
+{
+    const vec3 normal = normalize(position);
+    const float spotThreshold =
+        cos(frameData.neutronParameters1.x);
+    const float magneticAlignment = abs(dot(normal, magneticAxis));
+    const float hotspot = smoothstep(spotThreshold,
+                                     min(spotThreshold + 0.045, 0.9999),
+                                     magneticAlignment);
+    const float crust = 0.92 +
+                        0.08 * sin(normal.x * 13.0 + normal.z * 17.0) *
+                            sin(normal.y * 11.0 - normal.x * 7.0);
+    const float gravitationalRedshift =
+        sqrt(max(1.0 - 1.0 / surfaceRadius, 0.01));
+    const vec3 base = vec3(0.055, 0.14, 0.32) * crust;
+    const vec3 hot = vec3(0.72, 0.9, 1.0) * (4.0 + 4.0 * hotspot);
+    return mix(base, hot, hotspot) * gravitationalRedshift;
+}
+
+vec3 neutronMagnetosphere(vec3 origin,
+                          vec3 direction,
+                          vec3 magneticAxis,
+                          float surfaceRadius)
+{
+    const float closest = max(dot(-origin, direction), 0.0);
+    const float start = max(closest - surfaceRadius * 5.0, 0.0);
+    const float stepLength = surfaceRadius * 10.0 / 24.0;
+    float fieldGlow = 0.0;
+    float beamGlow = 0.0;
+    for (int sampleIndex = 0; sampleIndex < 24; ++sampleIndex) {
+        const vec3 point =
+            origin + direction *
+                         (start + (float(sampleIndex) + 0.5) * stepLength);
+        const float radius = length(point);
+        if (radius <= surfaceRadius || radius > surfaceRadius * 6.0) {
+            continue;
+        }
+        const vec3 radial = point / radius;
+        const float axisCosine = dot(radial, magneticAxis);
+        const float sineSquared = max(1.0 - axisCosine * axisCosine, 0.025);
+        const float shell = radius / (surfaceRadius * sineSquared);
+        const float fieldLine =
+            1.0 - smoothstep(0.035, 0.12, abs(fract(shell * 0.42) - 0.5));
+        fieldGlow += fieldLine *
+                     exp(-(radius - surfaceRadius) /
+                         (surfaceRadius * 1.8));
+        const float cone = pow(abs(axisCosine), 70.0);
+        beamGlow += cone * exp(-(radius - surfaceRadius) /
+                               (surfaceRadius * 3.0));
+    }
+    return vec3(0.12, 0.48, 1.0) * fieldGlow *
+               frameData.neutronParameters1.y * 0.035 +
+           vec3(0.55, 0.72, 1.0) * beamGlow *
+               frameData.neutronParameters1.z * 0.055;
+}
+
+vec3 renderNeutronStar(ivec2 pixel)
+{
+    const WorldRay worldRay = reconstructWorldRay(pixel);
+    const float horizonWorldRadius =
+        max(frameData.blackHolePositionRadius.w, 1.0e-5);
+    const vec3 origin =
+        (worldRay.origin - frameData.blackHolePositionRadius.xyz) /
+        horizonWorldRadius;
+    const float schwarzschildRadiusKm =
+        2.95325008 * frameData.neutronParameters0.x;
+    const float surfaceRadius =
+        max(frameData.neutronParameters0.y / schwarzschildRadiusKm, 2.26);
+    const float time = frameData.turbulenceTimeExposureBloom.y;
+    const vec3 magneticAxis = neutronMagneticAxis(time);
+    const NeutronTrace trace =
+        traceNeutronSurface(origin, worldRay.direction, surfaceRadius);
+
+    vec3 color = trace.escaped
+                     ? sampleSky(worldRay.direction) * 0.58
+                     : vec3(0.0);
+    if (trace.surfaceHit) {
+        color = neutronSurfaceEmission(trace.surfacePosition,
+                                       magneticAxis,
+                                       surfaceRadius);
+    }
+    color += neutronMagnetosphere(origin,
+                                  worldRay.direction,
+                                  magneticAxis,
+                                  surfaceRadius);
+
+    const uint debugMode = frameData.qualityModeDebug.w;
+    if (debugMode == 1U) {
+        return trace.surfaceHit ? vec3(0.12, 0.9, 0.35)
+                                : vec3(0.08, 0.18, 0.35);
+    }
+    if (debugMode == 2U) {
+        const float compactness = 1.0 / surfaceRadius;
+        return vec3(compactness,
+                    1.0 - compactness,
+                    trace.unresolved ? 1.0 : 0.0);
+    }
+    if (debugMode == 3U) {
+        return vec3(float(trace.steps) /
+                    max(float(frameData.qualityModeDebug.x), 1.0),
+                    trace.unresolved ? 1.0 : 0.0,
+                    0.2);
+    }
+    if (debugMode == 4U && trace.surfaceHit) {
+        const float hotspot =
+            abs(dot(normalize(trace.surfacePosition), magneticAxis));
+        return vec3(hotspot);
+    }
+    if (debugMode >= 11U && debugMode <= 13U) {
+        const float closest = max(dot(-origin, worldRay.direction), 0.0);
+        const float normalizedRadius =
+            length(origin + worldRay.direction * closest) / surfaceRadius;
+        if (normalizedRadius > 1.0 || frameData.tovCounts.x == 0U) {
+            return vec3(0.0);
+        }
+        const uint count = min(frameData.tovCounts.x, 32U);
+        const float samplePosition =
+            normalizedRadius * max(float(count - 1U), 0.0);
+        const uint lower = min(uint(floor(samplePosition)), count - 1U);
+        const uint upper = min(lower + 1U, count - 1U);
+        const vec4 profile = mix(frameData.tovProfile[lower],
+                                 frameData.tovProfile[upper],
+                                 fract(samplePosition));
+        const float value = debugMode == 11U
+                                ? profile.y
+                                : (debugMode == 12U ? profile.z : profile.w);
+        return debugMode == 13U
+                   ? mix(vec3(0.06, 0.12, 0.3),
+                         vec3(1.0, 0.42, 0.08),
+                         saturate(value))
+                   : mix(vec3(0.025, 0.08, 0.2),
+                         vec3(0.72, 0.92, 1.0),
+                         saturate(value));
+    }
+    return color;
+}
+
+void main()
+{
+    const ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+    if (pixel.x >= int(params.width) || pixel.y >= int(params.height)) {
+        return;
+    }
+    const vec2 uv = (vec2(pixel) + 0.5) / vec2(params.width, params.height);
+    const uint mode = frameData.qualityModeDebug.z;
+    vec3 color = texture(sourceSceneColor, uv).rgb;
+    if (mode == 1U) {
+        color = renderLensingToy(pixel);
+    } else if (mode == 2U) {
+        color = renderWorldSpaceBlackHole(pixel);
+    } else if (mode == 3U) {
+        color = renderNbody(pixel);
+    } else if (mode == 4U) {
+        color = renderNeutronStar(pixel);
+    }
+    imageStore(outImage, pixel, vec4(max(color, vec3(0.0)), 1.0));
+}

@@ -46,6 +46,7 @@ set(LUMEN_GROVE_SHADERS
     shaders/raytracing/shadowed_primary.rgen
     shaders/raytracing/shadowed_primary.rmiss
     shaders/raytracing/shadowed_shadow.rmiss
+    shaders/spacetime/showcase.comp
     shaders/raster/clustered_pbr.frag
     shaders/raster/clustered_pbr.vert
     shaders/raster/boid_billboard.frag
