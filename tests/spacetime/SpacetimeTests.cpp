@@ -10,6 +10,46 @@
 #include <cmath>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
+#include <string>
+#include <string_view>
+
+namespace {
+
+[[nodiscard]] std::string read_text_file(const std::filesystem::path& path)
+{
+    std::ifstream input{path, std::ios::binary};
+    return {std::istreambuf_iterator<char>{input},
+            std::istreambuf_iterator<char>{}};
+}
+
+[[nodiscard]] std::size_t count_occurrences(std::string_view text,
+                                            std::string_view needle) noexcept
+{
+    std::size_t count{0U};
+    std::size_t offset{0U};
+    while ((offset = text.find(needle, offset)) != std::string_view::npos) {
+        ++count;
+        offset += needle.size();
+    }
+    return count;
+}
+
+[[nodiscard]] std::string_view
+black_hole_shader_body(std::string_view shader) noexcept
+{
+    constexpr std::string_view start_marker{
+        "BlackHoleSample renderWorldSpaceBlackHoleSample"};
+    constexpr std::string_view end_marker{"float localizedLensInfluence"};
+    const auto start = shader.find(start_marker);
+    const auto end = shader.find(end_marker, start);
+    if (start == std::string_view::npos || end == std::string_view::npos) {
+        return {};
+    }
+    return shader.substr(start, end - start);
+}
+
+} // namespace
 
 TEST_CASE("Spacetime demo mode parses public CLI values", "[spacetime]")
 {
@@ -126,6 +166,51 @@ TEST_CASE("Malformed spacetime black hole preset reports startup error",
         lg::spacetime::load_spacetime_black_hole_preset(path),
         Catch::Matchers::ContainsSubstring("spacetime black hole preset"));
     std::filesystem::remove(path);
+}
+
+TEST_CASE("Spacetime showcase integrates explicit disk plane crossings",
+          "[spacetime][shader][disk]")
+{
+    const auto shader = read_text_file(std::filesystem::path{LG_SOURCE_DIR} /
+                                       "shaders/spacetime/showcase.comp");
+
+    REQUIRE(count_occurrences(shader, "accumulateDiskPlaneCrossing(") >= 2U);
+}
+
+TEST_CASE("Spacetime showcase samples turbulent disk volume",
+          "[spacetime][shader][disk]")
+{
+    const auto shader = read_text_file(std::filesystem::path{LG_SOURCE_DIR} /
+                                       "shaders/spacetime/showcase.comp");
+
+    REQUIRE(count_occurrences(shader, "diskVolumeDensity(") >= 2U);
+    REQUIRE(count_occurrences(shader, "sampleDiskNoiseAtlas(") >= 2U);
+    REQUIRE(count_occurrences(shader, "accumulateDiskSegment(") >= 2U);
+}
+
+TEST_CASE("Spacetime showcase disk noise is periodic across the azimuth seam",
+          "[spacetime][shader][disk]")
+{
+    const auto shader = read_text_file(std::filesystem::path{LG_SOURCE_DIR} /
+                                       "shaders/spacetime/showcase.comp");
+
+    REQUIRE(count_occurrences(shader, "periodicAtlasCoordinates(") >= 2U);
+}
+
+TEST_CASE(
+    "Black hole disk flow advects in the disk plane without vertical scrolling",
+    "[spacetime][shader][disk]")
+{
+    const auto shader = read_text_file(std::filesystem::path{LG_SOURCE_DIR} /
+                                       "shaders/spacetime/showcase.comp");
+
+    REQUIRE(shader.find("flowSpeed * 0.16") != std::string_view::npos);
+    REQUIRE(shader.find("radialInflow") != std::string_view::npos);
+    REQUIRE(shader.find("turbulenceEvolution") != std::string_view::npos);
+    REQUIRE(shader.find("warpedHeight") != std::string_view::npos);
+    REQUIRE(shader.find("spiralPitch") != std::string_view::npos);
+    REQUIRE(shader.find("height * 0.31 + time") == std::string_view::npos);
+    REQUIRE(shader.find("flowSpeed * 0.08") == std::string_view::npos);
 }
 
 TEST_CASE("Spacetime lens projection keeps black hole object local",

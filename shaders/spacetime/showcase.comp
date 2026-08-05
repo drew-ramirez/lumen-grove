@@ -188,3 +188,269 @@ vec3 orbitDirection(vec2 state,
                          sqrt(max(1.0 - sine * sine, 0.0));
     return normalize(radial * cosine + azimuthal * sine);
 }
+
+vec3 periodicAtlasCoordinates(vec3 diskPosition)
+{
+    const float angle =
+        atan(dot(diskPosition, frameData.diskAxisY.xyz),
+             dot(diskPosition, frameData.diskAxisX.xyz));
+    const float radius = length(vec2(dot(diskPosition,
+                                         frameData.diskAxisX.xyz),
+                                     dot(diskPosition,
+                                         frameData.diskAxisY.xyz)));
+    const float height = dot(diskPosition,
+                             frameData.diskNormalScaleHeight.xyz);
+    const float time = frameData.turbulenceTimeExposureBloom.y;
+    const float flowSpeed = frameData.modeParameters.x;
+    const float radialInflow = frameData.blackHoleTransport.y;
+    const float turbulenceEvolution = frameData.blackHoleTransport.z;
+    const float shear = time * flowSpeed * 0.16 /
+                        max(pow(max(radius, 1.0), 1.5), 1.0);
+    const float sourceRadius = radius + time * flowSpeed * radialInflow *
+                                            sqrt(3.0 / max(radius, 1.0));
+    const float evolution = time * flowSpeed * turbulenceEvolution;
+    const float materialAngle = angle / twoPi - shear;
+    const float spiralPitch = 5.0;
+    const float radialWarp =
+        0.14 * sin(materialAngle * twoPi * 3.0 + sourceRadius * 0.71 +
+                   evolution * twoPi) +
+        0.08 * sin(materialAngle * twoPi * 7.0 - sourceRadius * 0.23 -
+                   evolution * pi);
+    const float azimuthCoordinate = materialAngle + sourceRadius * 0.037;
+    const float spiralCoordinate = sourceRadius * 0.11 +
+                                   materialAngle * spiralPitch + radialWarp;
+    return vec3(fract(azimuthCoordinate),
+                fract(spiralCoordinate),
+                fract(height * 0.31));
+}
+
+float sampleDiskNoiseAtlas(vec3 coordinates)
+{
+    const float slicePosition = coordinates.z * 16.0;
+    const float slice0 = floor(slicePosition);
+    const float slice1 = mod(slice0 + 1.0, 16.0);
+    const vec2 tile0 = vec2(mod(slice0, 4.0), floor(slice0 / 4.0));
+    const vec2 tile1 = vec2(mod(slice1, 4.0), floor(slice1 / 4.0));
+    const vec2 atlasSize = vec2(textureSize(diskNoiseAtlas, 0));
+    const vec2 tileSize = atlasSize / 4.0;
+    const vec2 tileCoordinates =
+        (coordinates.xy * (tileSize - 1.0) + 0.5) / tileSize;
+    const vec2 uv0 = (tile0 + tileCoordinates) / 4.0;
+    const vec2 uv1 = (tile1 + tileCoordinates) / 4.0;
+    return mix(texture(diskNoiseAtlas, uv0).r,
+               texture(diskNoiseAtlas, uv1).r,
+               fract(slicePosition));
+}
+
+float diskVolumeDensity(vec3 diskPosition)
+{
+    const float x = dot(diskPosition, frameData.diskAxisX.xyz);
+    const float y = dot(diskPosition, frameData.diskAxisY.xyz);
+    const float radius = length(vec2(x, y));
+    const float height =
+        dot(diskPosition, frameData.diskNormalScaleHeight.xyz);
+    const vec3 noiseCoordinates = periodicAtlasCoordinates(diskPosition);
+    const float baseNoise = sampleDiskNoiseAtlas(noiseCoordinates);
+    const vec3 detailCoordinates =
+        vec3(fract(noiseCoordinates.x * 2.0 + noiseCoordinates.y * 0.07),
+             fract(noiseCoordinates.y * 2.17 + noiseCoordinates.z * 0.31),
+             fract(noiseCoordinates.z * 1.91 +
+                   frameData.turbulenceTimeExposureBloom.y *
+                       frameData.modeParameters.x *
+                       frameData.blackHoleTransport.z));
+    const float detailNoise = sampleDiskNoiseAtlas(detailCoordinates);
+    const float noise = mix(baseNoise, detailNoise, 0.42);
+    const float turbulence =
+        saturate(frameData.turbulenceTimeExposureBloom.x);
+    const float inner = frameData.diskParameters.x;
+    const float outer = frameData.diskParameters.y;
+    const float warpedRadius = radius + (noise - 0.5) * 0.55 * turbulence;
+    const float radialWindow =
+        smoothstep(inner, inner + 0.5, warpedRadius) *
+        (1.0 - smoothstep(outer - 1.1, outer, warpedRadius));
+    const float scaleHeight = max(frameData.diskNormalScaleHeight.w, 0.01);
+    const float warpedHeight =
+        height + (detailNoise - 0.5) * scaleHeight * 0.9 * turbulence;
+    const float normalizedHeight = warpedHeight / scaleHeight;
+    const float cloudProfile = exp(-0.5 * normalizedHeight * normalizedHeight);
+    const float coreSeparation = smoothstep(scaleHeight * 0.1,
+                                            scaleHeight * 0.32,
+                                            abs(warpedHeight));
+    const float vertical = cloudProfile * mix(0.22, 1.0, coreSeparation);
+    const float turbulent =
+        mix(0.5, 1.7 * noise * noise, turbulence);
+    return radialWindow * vertical * turbulent * frameData.diskParameters.z;
+}
+
+vec3 diskTemperature(float radius)
+{
+    const float t = saturate((radius - frameData.diskParameters.x) /
+                             max(frameData.diskParameters.y -
+                                     frameData.diskParameters.x,
+                                 0.01));
+    const vec3 innerToMiddle = mix(frameData.innerColor.rgb,
+                                   frameData.middleColor.rgb,
+                                   smoothstep(0.0, 0.52, t));
+    return mix(innerToMiddle,
+               frameData.outerColor.rgb,
+               smoothstep(0.42, 1.0, t));
+}
+
+float diskFrequencyShift(float radius, vec3 azimuthal, vec3 rayDirection)
+{
+    const float safeRadius = max(radius, 1.001);
+    const float orbitalSpeed = min(sqrt(0.5 / max(safeRadius - 1.0, 0.001)),
+                                   0.95);
+    const float gamma = inversesqrt(1.0 - orbitalSpeed * orbitalSpeed);
+    const vec3 photonToObserver = -normalize(rayDirection);
+    const float doppler = 1.0 /
+                          max(gamma *
+                                  (1.0 - orbitalSpeed *
+                                             dot(azimuthal, photonToObserver)),
+                              0.05);
+    const float gravitational = sqrt(max(1.0 - 1.0 / safeRadius, 0.001));
+    const float gravitationalFactor = frameData.displayParameters.z > 0.5
+                                          ? gravitational
+                                          : 1.0;
+    const float dopplerFactor = frameData.displayParameters.w > 0.5
+                                    ? doppler
+                                    : 1.0;
+    return clamp(gravitationalFactor * dopplerFactor, 0.08, 4.0);
+}
+
+void accumulateDiskSample(inout DiskTransfer transfer,
+                          vec3 position,
+                          float segmentLength,
+                          vec3 rayDirection)
+{
+    if (transfer.transmittance < 0.01) {
+        return;
+    }
+    const float density = diskVolumeDensity(position);
+    if (density <= 1.0e-5) {
+        return;
+    }
+    const float x = dot(position, frameData.diskAxisX.xyz);
+    const float y = dot(position, frameData.diskAxisY.xyz);
+    const float radius = length(vec2(x, y));
+    const float opacity = 1.0 -
+                          exp(-density * frameData.diskParameters.w *
+                              max(segmentLength, 0.001));
+    const vec3 azimuthal = normalize(-y * frameData.diskAxisX.xyz +
+                                     x * frameData.diskAxisY.xyz);
+    const float orbitalSpeed = min(sqrt(0.5 / max(radius - 1.0, 0.001)),
+                                   0.95);
+    const float frequencyShift =
+        diskFrequencyShift(radius, azimuthal, rayDirection);
+    const float transferBoost = frequencyShift * frequencyShift *
+                                frequencyShift;
+    const vec3 emission = diskTemperature(radius) * density *
+                          frameData.displayParameters.x * transferBoost;
+    transfer.radiance += transfer.transmittance * emission * opacity;
+    transfer.transmittance *= 1.0 - opacity;
+    transfer.densityIntegral += density * segmentLength;
+    transfer.hit = true;
+    transfer.maxOrbitalSpeed = max(transfer.maxOrbitalSpeed, orbitalSpeed);
+}
+
+void accumulateDiskSegment(inout DiskTransfer transfer,
+                           vec3 start,
+                           vec3 end,
+                           vec3 rayDirection)
+{
+    const vec3 normal = frameData.diskNormalScaleHeight.xyz;
+    const float startHeight = dot(start, normal);
+    const float endHeight = dot(end, normal);
+    const float volumeHeight = frameData.diskNormalScaleHeight.w * 4.0;
+    if (startHeight * endHeight > 0.0 &&
+        min(abs(startHeight), abs(endHeight)) > volumeHeight) {
+        return;
+    }
+
+    const float startRadius =
+        length(vec2(dot(start, frameData.diskAxisX.xyz),
+                    dot(start, frameData.diskAxisY.xyz)));
+    const float endRadius =
+        length(vec2(dot(end, frameData.diskAxisX.xyz),
+                    dot(end, frameData.diskAxisY.xyz)));
+    const float inner = frameData.diskParameters.x;
+    const float outer = frameData.diskParameters.y;
+    if (max(startRadius, endRadius) < inner - 0.75 ||
+        min(startRadius, endRadius) > outer + 0.75) {
+        return;
+    }
+
+    const float segmentLength = length(end - start);
+    const float quadratureLength = segmentLength / 3.0;
+    accumulateDiskSample(transfer,
+                         mix(start, end, 1.0 / 6.0),
+                         quadratureLength,
+                         rayDirection);
+    accumulateDiskSample(transfer,
+                         mix(start, end, 0.5),
+                         quadratureLength,
+                         rayDirection);
+    accumulateDiskSample(transfer,
+                         mix(start, end, 5.0 / 6.0),
+                         quadratureLength,
+                         rayDirection);
+}
+
+void accumulateDiskPlaneCrossing(inout DiskTransfer transfer,
+                                 vec3 start,
+                                 vec3 end,
+                                 vec3 rayDirection,
+                                 int imageOrder)
+{
+    const vec3 normal = frameData.diskNormalScaleHeight.xyz;
+    const float startHeight = dot(start, normal);
+    const float endHeight = dot(end, normal);
+    if (startHeight * endHeight > 0.0 ||
+        abs(startHeight - endHeight) < 1.0e-6) {
+        return;
+    }
+    const float t = saturate(startHeight / (startHeight - endHeight));
+    const vec3 crossing = mix(start, end, t);
+    const float radius = length(vec2(dot(crossing,
+                                         frameData.diskAxisX.xyz),
+                                     dot(crossing,
+                                         frameData.diskAxisY.xyz)));
+    if (radius < frameData.diskParameters.x ||
+        radius > frameData.diskParameters.y) {
+        return;
+    }
+    const float thinDensity =
+        frameData.diskParameters.z *
+        mix(0.4,
+            1.25,
+            sampleDiskNoiseAtlas(periodicAtlasCoordinates(crossing)));
+    const float coreHalfThickness =
+        max(frameData.diskNormalScaleHeight.w * 0.18, 0.01);
+    const float crossingCosine =
+        max(abs(dot(normalize(rayDirection), normal)), 0.08);
+    const float corePathLength =
+        min(2.0 * coreHalfThickness / crossingCosine,
+            coreHalfThickness * 8.0);
+    const float opacity = 1.0 -
+                          exp(-thinDensity * frameData.diskParameters.w *
+                              corePathLength);
+    const float x = dot(crossing, frameData.diskAxisX.xyz);
+    const float y = dot(crossing, frameData.diskAxisY.xyz);
+    const vec3 azimuthal = normalize(-y * frameData.diskAxisX.xyz +
+                                     x * frameData.diskAxisY.xyz);
+    const float frequencyShift =
+        diskFrequencyShift(radius, azimuthal, rayDirection);
+    const float transferBoost = frequencyShift * frequencyShift *
+                                frequencyShift;
+    transfer.radiance += transfer.transmittance * diskTemperature(radius) *
+                         frameData.displayParameters.x * transferBoost *
+                         opacity;
+    transfer.transmittance *= 1.0 - opacity;
+    transfer.densityIntegral += thinDensity * corePathLength;
+    transfer.hit = true;
+    transfer.diskCrossings += 1;
+    transfer.maxImageOrder = max(transfer.maxImageOrder, imageOrder);
+    transfer.maxOrbitalSpeed = max(
+        transfer.maxOrbitalSpeed,
+        min(sqrt(0.5 / max(radius - 1.0, 0.001)), 0.95));
+}
