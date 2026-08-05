@@ -49,6 +49,7 @@ layout(push_constant) uniform SpacetimePushConstants {
 
 const float pi = 3.14159265358979323846;
 const float twoPi = 2.0 * pi;
+const int maximumOrbitSteps = 2048;
 
 struct WorldRay {
     vec3 origin;
@@ -453,4 +454,268 @@ void accumulateDiskPlaneCrossing(inout DiskTransfer transfer,
     transfer.maxOrbitalSpeed = max(
         transfer.maxOrbitalSpeed,
         min(sqrt(0.5 / max(radius - 1.0, 0.001)), 0.95));
+}
+
+vec2 clipOrbitStateToBoundary(vec2 previousState,
+                              vec2 nextState,
+                              float boundaryU)
+{
+    const float denominator = nextState.x - previousState.x;
+    const float fraction = abs(denominator) > 1.0e-8
+                               ? saturate((boundaryU - previousState.x) /
+                                          denominator)
+                               : 1.0;
+    return mix(previousState, nextState, fraction);
+}
+
+OrbitTrace directOrbitTrace(vec3 origin, vec3 direction)
+{
+    OrbitTrace result;
+    result.captured = false;
+    result.escaped = false;
+    result.unresolved = false;
+    result.escapeDirection = direction;
+    result.closestApproach = length(origin);
+    result.maxInvariantError = 0.0;
+    result.diskDensity = 0.0;
+    result.diskRadiance = vec3(0.0);
+    result.transmittance = 1.0;
+    result.steps = 0;
+    result.branch = 0.0;
+    result.totalPhi = 0.0;
+    result.impactParameter = 0.0;
+    result.diskCrossings = 0;
+    result.maxImageOrder = 0;
+    result.maxOrbitalSpeed = 0.0;
+
+    const float observerRadius = length(origin);
+    if (observerRadius <= 1.0) {
+        result.captured = true;
+        return result;
+    }
+    const vec3 radialBasis = origin / observerRadius;
+    const float radialComponent = dot(direction, radialBasis);
+    const vec3 tangentVector = direction - radialBasis * radialComponent;
+    const float tangentLength = length(tangentVector);
+    if (tangentLength < 1.0e-5) {
+        result.captured = radialComponent < 0.0;
+        result.escaped = !result.captured;
+        return result;
+    }
+
+    const vec3 tangentBasis = tangentVector / tangentLength;
+    const float initialU = 1.0 / observerRadius;
+    const float redshift = sqrt(max(1.0 - initialU, 0.0));
+    result.impactParameter = observerRadius * tangentLength /
+                             max(redshift, 1.0e-6);
+    const float radialCaptureImpact = 0.035;
+    if (radialComponent < 0.0 &&
+        result.impactParameter < radialCaptureImpact) {
+        result.captured = true;
+        result.closestApproach = 1.0;
+        return result;
+    }
+    vec2 state = vec2(initialU,
+                      -initialU * redshift * radialComponent /
+                          tangentLength);
+    const float orbitConstant = orbitInvariant(state);
+    float phi = 0.0;
+    vec3 previousPosition = origin;
+    DiskTransfer disk = DiskTransfer(vec3(0.0),
+                                     1.0,
+                                     0.0,
+                                     false,
+                                     0,
+                                     0,
+                                     0.0);
+    const int requestedSteps = int(frameData.qualityModeDebug.x);
+    const float criticalImpact = 3.0 * sqrt(3.0) * 0.5;
+    const bool isNearCriticalOrbit =
+        abs(result.impactParameter - criticalImpact) < 0.20;
+    const int criticalStepBudget =
+        isNearCriticalOrbit
+            ? min(requestedSteps * 2, maximumOrbitSteps)
+            : requestedSteps;
+    const float escapeRadius = max(frameData.blackHoleTransport.x,
+                                   observerRadius + 1.0);
+    const float escapeU = 1.0 / escapeRadius;
+    const float invariantTolerance = frameData.blackHoleTransport.w;
+
+    for (int step = 0; step < maximumOrbitSteps; ++step) {
+        if (step >= criticalStepBudget) {
+            break;
+        }
+        const float nearWeight = smoothstep(0.03, 0.72, state.x);
+        const float baseDeltaPhi = mix(frameData.deltaMassLensing.y,
+                                       frameData.deltaMassLensing.x,
+                                       nearWeight);
+        const float photonOrbitWeight =
+            (1.0 - smoothstep(0.02, 0.12,
+                              abs(state.x - 2.0 / 3.0))) *
+            (1.0 - smoothstep(0.02, 0.15, abs(state.y)));
+        const float deltaPhi = mix(baseDeltaPhi,
+                                   frameData.deltaMassLensing.y,
+                                   photonOrbitWeight);
+        const vec2 previousState = state;
+        const vec2 nextState = rk4OrbitStep(previousState, deltaPhi);
+        result.steps = step + 1;
+        if (isnan(nextState.x) || isinf(nextState.x) ||
+            isnan(nextState.y) || isinf(nextState.y)) {
+            result.unresolved = true;
+            break;
+        }
+
+        const float currentInvariant = orbitInvariant(nextState);
+        result.maxInvariantError = max(result.maxInvariantError,
+                                       abs(currentInvariant - orbitConstant));
+        if (result.maxInvariantError > invariantTolerance) {
+            result.unresolved = true;
+            break;
+        }
+
+        const bool hitsHorizon = nextState.x >= 1.0;
+        const bool reachesEscape = nextState.x <= escapeU &&
+                                   nextState.y < 0.0 && phi > 0.05;
+        vec2 segmentState = nextState;
+        float segmentFraction = 1.0;
+        if (hitsHorizon || reachesEscape) {
+            const float boundaryU = hitsHorizon ? 1.0 : escapeU;
+            segmentState = clipOrbitStateToBoundary(previousState,
+                                                    nextState,
+                                                    boundaryU);
+            const float denominator = nextState.x - previousState.x;
+            segmentFraction = abs(denominator) > 1.0e-8
+                                  ? saturate((boundaryU - previousState.x) /
+                                             denominator)
+                                  : 1.0;
+        }
+        const float segmentPhi = phi + deltaPhi * segmentFraction;
+        if (segmentState.x > 1.0e-6) {
+            result.closestApproach = min(result.closestApproach,
+                                         1.0 / segmentState.x);
+        }
+        const vec3 position = orbitPosition(segmentState,
+                                            segmentPhi,
+                                            radialBasis,
+                                            tangentBasis);
+        const float segmentLength = length(position - previousPosition);
+        const vec3 segmentDirection = segmentLength > 1.0e-6
+                                          ? (position - previousPosition) /
+                                                segmentLength
+                                          : direction;
+        const int imageOrder = int(floor(segmentPhi / pi + 1.0e-4));
+        accumulateDiskSegment(disk,
+                              previousPosition,
+                              position,
+                              segmentDirection);
+        accumulateDiskPlaneCrossing(disk,
+                                    previousPosition,
+                                    position,
+                                    segmentDirection,
+                                    imageOrder);
+        previousPosition = position;
+        result.escapeDirection = orbitDirection(segmentState,
+                                                segmentPhi,
+                                                orbitConstant,
+                                                radialBasis,
+                                                tangentBasis);
+        state = segmentState;
+        phi = segmentPhi;
+
+        if (hitsHorizon) {
+            result.captured = true;
+            break;
+        }
+        if (reachesEscape) {
+            result.escaped = true;
+            break;
+        }
+    }
+    if (!result.captured && !result.escaped) {
+        result.unresolved = true;
+    }
+    result.diskDensity = disk.densityIntegral;
+    result.diskRadiance = disk.radiance;
+    result.transmittance = disk.transmittance;
+    result.totalPhi = phi;
+    result.diskCrossings = disk.diskCrossings;
+    result.maxImageOrder = disk.maxImageOrder;
+    result.maxOrbitalSpeed = disk.maxOrbitalSpeed;
+    return result;
+}
+
+LutTrace sampleGeodesic(float impact, float observerRadius)
+{
+    const vec2 normalizedCoordinates =
+        vec2(saturate((impact - frameData.lutRanges.x) /
+                      max(frameData.lutRanges.y - frameData.lutRanges.x,
+                          0.001)),
+             saturate((observerRadius - frameData.lutRanges.z) /
+                      max(frameData.lutRanges.w - frameData.lutRanges.z,
+                          0.001)));
+    const vec2 lutSize = vec2(textureSize(geodesicLut, 0));
+    const vec2 uv =
+        (normalizedCoordinates * (lutSize - 1.0) + 0.5) / lutSize;
+    const vec4 lens = texture(geodesicLut, uv);
+    const vec4 diagnostics = texture(geodesicDiagnosticsLut, uv);
+    LutTrace result;
+    result.captured = lens.r > 0.5;
+    result.unresolved = lens.g > 0.5;
+    result.deflection = lens.b;
+    result.closestApproach = lens.a;
+    result.invariantError = diagnostics.a;
+    return result;
+}
+
+vec3 rotateAroundAxis(vec3 value, vec3 axis, float angle)
+{
+    return value * cos(angle) + cross(axis, value) * sin(angle) +
+           axis * dot(axis, value) * (1.0 - cos(angle));
+}
+
+vec3 debugOrbit(OrbitTrace trace)
+{
+    const uint debugMode = frameData.qualityModeDebug.w;
+    if (debugMode == 1U) {
+        return trace.escaped ? vec3(0.12, 0.82, 0.34) : vec3(0.75, 0.08, 0.1);
+    }
+    if (debugMode == 2U) {
+        return trace.captured ? vec3(1.0) : vec3(0.0);
+    }
+    if (debugMode == 3U) {
+        return vec3(float(trace.steps) /
+                    max(float(frameData.qualityModeDebug.x), 1.0),
+                    trace.unresolved ? 1.0 : 0.0,
+                    0.15);
+    }
+    if (debugMode == 4U) {
+        return vec3(saturate(trace.diskDensity));
+    }
+    if (debugMode == 6U) {
+        return trace.branch < 0.25
+                   ? vec3(0.1, 0.55, 1.0)
+                   : (trace.branch > 0.75 ? vec3(1.0, 0.38, 0.08)
+                                          : vec3(0.75, 0.2, 1.0));
+    }
+    if (debugMode == 7U) {
+        return vec3(saturate(log2(1.0 + trace.maxInvariantError * 1.0e7)),
+                    trace.unresolved ? 1.0 : 0.0,
+                    0.0);
+    }
+    if (debugMode == 8U) {
+        const float order = saturate(float(trace.maxImageOrder) / 4.0);
+        return vec3(order,
+                    saturate(float(trace.diskCrossings) / 6.0),
+                    trace.diskCrossings > 0 ? 0.25 : 0.0);
+    }
+    if (debugMode == 9U) {
+        return trace.unresolved ? vec3(1.0, 0.0, 0.8)
+                                : vec3(0.05, 0.35, 0.12);
+    }
+    if (debugMode == 10U) {
+        return vec3(trace.maxOrbitalSpeed,
+                    trace.maxOrbitalSpeed * trace.maxOrbitalSpeed,
+                    1.0 - trace.maxOrbitalSpeed);
+    }
+    return vec3(-1.0);
 }

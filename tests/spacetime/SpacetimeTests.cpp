@@ -177,6 +177,30 @@ TEST_CASE("Spacetime showcase integrates explicit disk plane crossings",
     REQUIRE(count_occurrences(shader, "accumulateDiskPlaneCrossing(") >= 2U);
 }
 
+TEST_CASE("Spacetime showcase uses normalized Schwarzschild RK4 orbit",
+          "[spacetime][shader][geodesic]")
+{
+    const auto shader = read_text_file(std::filesystem::path{LG_SOURCE_DIR} /
+                                       "shaders/spacetime/showcase.comp");
+
+    REQUIRE(count_occurrences(shader, "rk4OrbitStep(") >= 2U);
+    REQUIRE(shader.find("1.5 * state.x * state.x - state.x") !=
+            std::string_view::npos);
+    REQUIRE(count_occurrences(shader, "trajectoryBlend") >= 2U);
+}
+
+TEST_CASE("Black hole critical rays receive a bounded continuation budget",
+          "[spacetime][shader][geodesic][critical]")
+{
+    const auto shader = read_text_file(std::filesystem::path{LG_SOURCE_DIR} /
+                                       "shaders/spacetime/showcase.comp");
+
+    REQUIRE(shader.find("photonOrbitWeight") != std::string_view::npos);
+    REQUIRE(shader.find("criticalStepBudget") != std::string_view::npos);
+    REQUIRE(shader.find("maximumOrbitSteps = 2048") != std::string_view::npos);
+    REQUIRE(shader.find("requestedSteps * 2") != std::string_view::npos);
+}
+
 TEST_CASE("Spacetime showcase samples turbulent disk volume",
           "[spacetime][shader][disk]")
 {
