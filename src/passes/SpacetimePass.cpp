@@ -801,3 +801,203 @@ void SpacetimePass::write_static_descriptors()
             VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
     }
 }
+
+void SpacetimePass::record(VkCommandBuffer command_buffer,
+                           VkExtent2D extent,
+                           std::size_t frame_index,
+                           std::uint32_t frame_number,
+                           double elapsed_seconds,
+                           const glm::mat4& inverse_view_projection,
+                           glm::vec3 camera_position,
+                           const spacetime::SpacetimeSettings& raw_settings,
+                           const spacetime::SpacetimeBlackHolePreset& preset,
+                           const spacetime::SpacetimeLensProjection& lens,
+                           const spacetime::NBodyState& nbody_state,
+                           const spacetime::TovProfile& tov_profile)
+{
+    const auto settings = spacetime::clamp_spacetime_settings(raw_settings);
+    if (!spacetime::is_spacetime_enabled(settings.mode)) {
+        return;
+    }
+
+    if (frame_index >= descriptor_sets_.size()) {
+        throw std::out_of_range("Spacetime frame index is out of range.");
+    }
+
+    const auto quality =
+        spacetime::spacetime_quality_profile(settings.quality_mode);
+    const glm::vec3 disk_normal = glm::normalize(preset.disk_normal);
+    const glm::vec3 reference = std::abs(disk_normal.y) < 0.95F
+                                    ? glm::vec3{0.0F, 1.0F, 0.0F}
+                                    : glm::vec3{1.0F, 0.0F, 0.0F};
+    const glm::vec3 disk_axis_x =
+        glm::normalize(glm::cross(reference, disk_normal));
+    const glm::vec3 disk_axis_y =
+        glm::normalize(glm::cross(disk_normal, disk_axis_x));
+    SpacetimeFrameGpuData frame_data{
+        .inverse_view_projection = inverse_view_projection,
+        .camera_position = glm::vec4{camera_position, 1.0F},
+        .black_hole_position_radius = glm::vec4{preset.black_hole_position,
+                                                preset.black_hole_world_radius},
+        .disk_axis_x = glm::vec4{disk_axis_x, 0.0F},
+        .disk_axis_y = glm::vec4{disk_axis_y, 0.0F},
+        .disk_normal_scale_height =
+            glm::vec4{disk_normal, settings.disk_scale_height},
+        .disk_parameters = {settings.disk_inner_radius,
+                            settings.disk_outer_radius,
+                            settings.disk_density,
+                            settings.disk_extinction},
+        .turbulence_time_exposure_bloom = {settings.disk_turbulence,
+                                           static_cast<float>(elapsed_seconds),
+                                           preset.exposure,
+                                           preset.bloom_intensity},
+        .quality_mode_debug = {quality.max_steps,
+                               frame_number,
+                               static_cast<std::uint32_t>(settings.mode),
+                               static_cast<std::uint32_t>(settings.debug_mode)},
+        .delta_mass_lensing = {quality.min_delta_phi,
+                               quality.max_delta_phi,
+                               settings.mass,
+                               settings.lensing_strength},
+        .observer_flags = {settings.observer_velocity,
+                           settings.kerr_spin,
+                           settings.use_geodesic_lut ? 1.0F : 0.0F,
+                           lens.source_scene_enabled ? 1.0F : 0.0F},
+        .display_parameters = {settings.disk_brightness,
+                               settings.starfield_brightness,
+                               settings.redshift_enabled ? 1.0F : 0.0F,
+                               settings.doppler_enabled ? 1.0F : 0.0F},
+        .inner_color = glm::vec4{preset.inner_color, 0.0F},
+        .middle_color = glm::vec4{preset.middle_color, 0.0F},
+        .outer_color = glm::vec4{preset.outer_color, 0.0F},
+        .sky_tint = glm::vec4{preset.sky_tint, 0.0F},
+        .lut_ranges = {static_cast<float>(lut_metadata_.min_impact),
+                       static_cast<float>(lut_metadata_.max_impact),
+                       static_cast<float>(lut_metadata_.min_distance),
+                       static_cast<float>(lut_metadata_.max_distance)},
+        .mode_parameters = {settings.disk_flow_speed,
+                            settings.lensing_einstein_radius,
+                            settings.lensing_external_shear,
+                            settings.lensing_source_speed},
+        .black_hole_transport = {80.0F,
+                                 settings.disk_radial_inflow_speed,
+                                 settings.disk_turbulence_evolution_speed,
+                                 1.0e-4F},
+        .localized_lens = {lens.center_uv.x,
+                           lens.center_uv.y,
+                           lens.horizon_uv_radius,
+                           lens.influence_uv_radius},
+        .localized_view = {lens.visibility,
+                           lens.view_distance,
+                           lens.object_radius,
+                           lens.source_scene_enabled ? 1.0F : 0.0F},
+        .localized_disk_normal = glm::vec4{lens.disk_normal, 0.0F},
+    };
+    const auto body_count =
+        std::min(nbody_state.bodies.size(), max_spacetime_bodies);
+    for (std::size_t index = 0; index < body_count; ++index) {
+        const auto& body = nbody_state.bodies[index];
+        frame_data.nbody_bodies[index] = {
+            static_cast<float>(body.position.x),
+            static_cast<float>(body.position.y),
+            static_cast<float>(body.position.z),
+            static_cast<float>(body.mass),
+        };
+    }
+    const auto available_snapshots =
+        body_count > 0U ? nbody_state.trail_points.size() / body_count : 0U;
+    const auto maximum_snapshots =
+        body_count > 0U ? max_spacetime_trail_points / body_count : 0U;
+    const auto snapshot_count =
+        std::min(available_snapshots, maximum_snapshots);
+    const auto trail_count = snapshot_count * body_count;
+    for (std::size_t snapshot = 0; snapshot < snapshot_count; ++snapshot) {
+        const auto source_snapshot =
+            snapshot * (available_snapshots - 1U) /
+            std::max(snapshot_count - 1U, std::size_t{1U});
+        for (std::size_t body = 0; body < body_count; ++body) {
+            const auto& point =
+                nbody_state.trail_points[source_snapshot * body_count + body];
+            const auto destination = snapshot * body_count + body;
+            frame_data.nbody_trails[destination] = {
+                static_cast<float>(point.x),
+                static_cast<float>(point.y),
+                static_cast<float>(point.z),
+                static_cast<float>(body),
+            };
+        }
+    }
+    frame_data.nbody_counts = {static_cast<std::uint32_t>(body_count),
+                               static_cast<std::uint32_t>(trail_count),
+                               0U,
+                               0U};
+    frame_data.neutron_parameters0 = {settings.neutron_mass_solar,
+                                      settings.neutron_radius_km,
+                                      settings.neutron_rotation_hz,
+                                      settings.neutron_magnetic_obliquity};
+    frame_data.neutron_parameters1 = {settings.neutron_hotspot_angle,
+                                      settings.neutron_field_brightness,
+                                      settings.neutron_beam_brightness,
+                                      0.0F};
+    const auto profile_count =
+        std::min(tov_profile.samples.size(), max_tov_profile_samples);
+    if (profile_count > 0U) {
+        const double max_radius = std::max(tov_profile.surface_radius,
+                                           tov_profile.samples.back().radius);
+        const double max_density =
+            std::max(tov_profile.samples.front().density, 1.0e-12);
+        const double max_pressure =
+            std::max(tov_profile.samples.front().pressure, 1.0e-12);
+        const double max_mass =
+            std::max(tov_profile.gravitational_mass,
+                     tov_profile.samples.back().enclosed_mass);
+        for (std::size_t index = 0; index < profile_count; ++index) {
+            const auto source_index =
+                index * (tov_profile.samples.size() - 1U) /
+                std::max(profile_count - 1U, std::size_t{1U});
+            const auto& sample = tov_profile.samples[source_index];
+            frame_data.tov_profile[index] = {
+                static_cast<float>(sample.radius / max_radius),
+                static_cast<float>(sample.density / max_density),
+                static_cast<float>(sample.pressure / max_pressure),
+                static_cast<float>(sample.enclosed_mass /
+                                   std::max(max_mass, 1.0e-12)),
+            };
+        }
+    }
+    frame_data.tov_counts = {
+        static_cast<std::uint32_t>(profile_count),
+        static_cast<std::uint32_t>(tov_profile.status),
+        0U,
+        0U,
+    };
+    frame_buffers_[frame_index].write(std::as_bytes(std::span{&frame_data, 1}));
+
+    pipeline_.bind(command_buffer);
+    vkCmdBindDescriptorSets(command_buffer,
+                            VK_PIPELINE_BIND_POINT_COMPUTE,
+                            pipeline_.layout(),
+                            0,
+                            1,
+                            &descriptor_sets_[frame_index],
+                            0,
+                            nullptr);
+    const SpacetimePushConstants push{
+        .width = extent.width,
+        .height = extent.height,
+        .frame_slot = static_cast<std::uint32_t>(frame_index),
+        .flags = lens.source_scene_enabled ? 1U : 0U,
+    };
+    vkCmdPushConstants(command_buffer,
+                       pipeline_.layout(),
+                       VK_SHADER_STAGE_COMPUTE_BIT,
+                       0,
+                       sizeof(SpacetimePushConstants),
+                       &push);
+    const auto groups = compute::make_dispatch_groups(
+        compute::DispatchExtent{.x = extent.width, .y = extent.height, .z = 1U},
+        compute::compute_image_local_size);
+    vkCmdDispatch(command_buffer, groups.x, groups.y, groups.z);
+}
+
+} // namespace lg::passes
