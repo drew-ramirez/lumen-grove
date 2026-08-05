@@ -177,6 +177,28 @@ TEST_CASE("Spacetime showcase integrates explicit disk plane crossings",
     REQUIRE(count_occurrences(shader, "accumulateDiskPlaneCrossing(") >= 2U);
 }
 
+TEST_CASE("Spacetime showcase does not classify exhausted rays as escaped",
+          "[spacetime][shader][geodesic]")
+{
+    const auto shader = read_text_file(std::filesystem::path{LG_SOURCE_DIR} /
+                                       "shaders/spacetime/showcase.comp");
+
+    REQUIRE(count_occurrences(black_hole_shader_body(shader), "unresolved") >=
+            2U);
+}
+
+TEST_CASE("Spacetime showcase photon ring comes from ray transport",
+          "[spacetime][shader][geodesic]")
+{
+    const auto shader = read_text_file(std::filesystem::path{LG_SOURCE_DIR} /
+                                       "shaders/spacetime/showcase.comp");
+
+    REQUIRE(black_hole_shader_body(shader).find("photonRing") ==
+            std::string_view::npos);
+    REQUIRE(black_hole_shader_body(shader).find("gaussian") ==
+            std::string_view::npos);
+}
+
 TEST_CASE("Spacetime showcase uses normalized Schwarzschild RK4 orbit",
           "[spacetime][shader][geodesic]")
 {
@@ -235,6 +257,47 @@ TEST_CASE(
     REQUIRE(shader.find("spiralPitch") != std::string_view::npos);
     REQUIRE(shader.find("height * 0.31 + time") == std::string_view::npos);
     REQUIRE(shader.find("flowSpeed * 0.08") == std::string_view::npos);
+}
+
+TEST_CASE("Black hole transport clips terminal segments and rejects partial "
+          "unresolved beauty",
+          "[spacetime][shader][geodesic]")
+{
+    const auto shader = read_text_file(std::filesystem::path{LG_SOURCE_DIR} /
+                                       "shaders/spacetime/showcase.comp");
+    const auto body = black_hole_shader_body(shader);
+
+    REQUIRE(shader.find("clipOrbitStateToBoundary") != std::string_view::npos);
+    REQUIRE(shader.find("diskCrossings") != std::string_view::npos);
+    REQUIRE(shader.find("totalPhi") != std::string_view::npos);
+    REQUIRE(shader.find("radialCaptureImpact") != std::string_view::npos);
+    REQUIRE(body.find("resolvedSampleCount") != std::string_view::npos);
+    REQUIRE(body.find("partial unresolved radiance") == std::string_view::npos);
+}
+
+TEST_CASE("Lensing mode forms Einstein arcs from an animated source",
+          "[spacetime][shader][lensing]")
+{
+    const auto shader = read_text_file(std::filesystem::path{LG_SOURCE_DIR} /
+                                       "shaders/spacetime/showcase.comp");
+
+    REQUIRE(shader.find("lensGalaxy(") != std::string_view::npos);
+    REQUIRE(shader.find("einsteinRadius * einsteinRadius") !=
+            std::string_view::npos);
+    REQUIRE(shader.find("animatedSource") != std::string_view::npos);
+}
+
+TEST_CASE("Spacetime showcase has no screen-space compositing boundary",
+          "[spacetime][shader][world-space]")
+{
+    const auto shader = read_text_file(std::filesystem::path{LG_SOURCE_DIR} /
+                                       "shaders/spacetime/showcase.comp");
+    const auto body = black_hole_shader_body(shader);
+
+    REQUIRE(body.find("reconstructWorldRay(") != std::string_view::npos);
+    REQUIRE(body.find("lensInfluence") == std::string_view::npos);
+    REQUIRE(body.find("12.5") == std::string_view::npos);
+    REQUIRE(body.find("sourceSceneColor") == std::string_view::npos);
 }
 
 TEST_CASE("Spacetime lens projection keeps black hole object local",
