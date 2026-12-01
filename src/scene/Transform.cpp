@@ -2,6 +2,7 @@
 
 #include <glm/ext/matrix_transform.hpp>
 #include <glm/geometric.hpp>
+#include <glm/gtc/quaternion.hpp>
 
 namespace lg::scene {
 
@@ -15,7 +16,8 @@ glm::mat4 local_matrix(const Transform& transform)
     const auto rotation =
         glm::rotate(glm::mat4{1.0F}, transform.rotation_radians, axis);
     const auto scale = glm::scale(glm::mat4{1.0F}, transform.scale);
-    return translation * rotation * scale;
+    return translation * glm::mat4_cast(transform.orientation) * rotation *
+           scale;
 }
 
 } // namespace lg::scene

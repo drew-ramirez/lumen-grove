@@ -7,7 +7,9 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <cstddef>
+#include <cstdint>
 #include <filesystem>
+#include <optional>
 #include <stdexcept>
 #include <string_view>
 
@@ -203,7 +205,7 @@ TEST_CASE("Scene JSON loads mesh references and parent names", "[scene]")
         0.0);
 
     REQUIRE(scene.renderable_count() == 2);
-    REQUIRE(scene.renderables()[1].parent == 0U);
+    REQUIRE(scene.renderables()[1].parent == scene.renderables()[0].id);
     REQUIRE(draws[1].mesh == &meshes.sphere);
     REQUIRE(draws[1].model[3].x == Catch::Approx(1.0F).margin(0.0001F));
     REQUIRE(draws[1].model[3].y == Catch::Approx(2.0F).margin(0.0001F));
@@ -217,11 +219,16 @@ TEST_CASE("Scene JSON round-trips renderable layout", "[scene]")
         .name = "root",
         .mesh = meshes.handles.cube,
         .position = {1.0F, 2.0F, 3.0F},
+        .rotation_speed = 0.75F,
+        .sort_key = 12,
     });
+    glm::mat4 imported{1.0F};
+    imported[3].y = 0.5F;
     const auto child = scene.add(lg::scene::Renderable{
         .name = "child",
         .mesh = meshes.handles.gltf_model,
         .position = {0.0F, 0.5F, 0.0F},
+        .fixed_local_from_parent = imported,
     });
     scene.set_parent(child, parent);
 
@@ -230,8 +237,11 @@ TEST_CASE("Scene JSON round-trips renderable layout", "[scene]")
 
     REQUIRE(loaded.renderable_count() == 2);
     REQUIRE(loaded.renderables()[0].name == "root");
+    REQUIRE(loaded.renderables()[0].rotation_speed == 0.75F);
+    REQUIRE(loaded.renderables()[0].sort_key == 12);
     REQUIRE(loaded.renderables()[1].mesh == meshes.handles.gltf_model);
-    REQUIRE(loaded.renderables()[1].parent == 0U);
+    REQUIRE(loaded.renderables()[1].parent == loaded.renderables()[0].id);
+    REQUIRE(loaded.renderables()[1].fixed_local_from_parent == imported);
 }
 
 TEST_CASE("Scene JSON reports bad mesh references", "[scene]")
@@ -250,8 +260,128 @@ TEST_CASE("Scene JSON reports bad mesh references", "[scene]")
     }
 }
 
-TEST_CASE("Scene JSON fixture is present", "[scene]")
+TEST_CASE("Legacy scene JSON fixture loads with its original hierarchy",
+          "[scene]")
 {
-    REQUIRE(std::filesystem::is_regular_file(
-        std::filesystem::path{LG_SOURCE_DIR} / "data/scenes/test_scene.json"));
+    const TestMeshes meshes{};
+    const auto scene = lg::scene::load_scene_file(
+        std::filesystem::path{LG_SOURCE_DIR} / "data/scenes/test_scene.json",
+        meshes.handles);
+    REQUIRE(scene.renderable_count() == 2);
+    REQUIRE(scene.renderables()[0].name == "root_cube");
+    REQUIRE(scene.renderables()[1].parent == scene.renderables()[0].id);
+}
+
+TEST_CASE("Scene entity slots reject stale parents and preserve live children",
+          "[scene]")
+{
+    lg::scene::SceneWorld scene{};
+    const auto removed = scene.add({.name = "removed"});
+    const auto child = scene.add({.name = "child", .parent = removed});
+    const auto grandchild = scene.add({.name = "grandchild", .parent = child});
+
+    SECTION("Remove by ID")
+    {
+        REQUIRE(scene.remove(removed));
+    }
+    SECTION("Remove by name")
+    {
+        REQUIRE(scene.remove(scene.renderable(removed)->name));
+    }
+    const auto replacement = scene.add({.name = "replacement"});
+
+    REQUIRE(replacement.index() == removed.index());
+    REQUIRE(replacement.generation() != removed.generation());
+    REQUIRE(scene.renderable(removed) == nullptr);
+    REQUIRE_FALSE(scene.remove(removed));
+    REQUIRE_THROWS_AS(scene.set_parent(child, removed), std::runtime_error);
+    REQUIRE_THROWS_AS(scene.add({.parent = removed}), std::runtime_error);
+    REQUIRE_FALSE(scene.renderable(child)->parent.has_value());
+    REQUIRE(scene.renderable(grandchild)->parent == child);
+
+    scene.set_parent(child, replacement);
+    REQUIRE_THROWS_AS(scene.set_parent(replacement, grandchild),
+                      std::runtime_error);
+    scene.set_parent(child, std::nullopt);
+    REQUIRE_FALSE(scene.renderable(child)->parent.has_value());
+}
+
+TEST_CASE("Scene resolves a deep hierarchy with parents added last", "[scene]")
+{
+    lg::scene::SceneWorld scene{};
+    constexpr std::uint32_t depth = 2048;
+    auto child = scene.add({.position = {1.0F, 0.0F, 0.0F}});
+    for (std::uint32_t level = 1; level < depth; ++level) {
+        const auto parent =
+            scene.add({.position = {1.0F, 0.0F, 0.0F}, .sort_key = level});
+        scene.set_parent(child, parent);
+        child = parent;
+    }
+
+    const auto draws = scene.build_draw_packets(
+        [](lg::render::MeshHandle) { return nullptr; }, 0.0);
+    REQUIRE(draws.size() == depth);
+    REQUIRE(draws.front().model[3].x == static_cast<float>(depth));
+    REQUIRE(draws.back().model[3].x == 1.0F);
+}
+
+TEST_CASE("Versioned scene JSON preserves IDs, escaped names and orientation",
+          "[scene]")
+{
+    const TestMeshes meshes{};
+    constexpr std::string_view name = R"(same "name" with braces })";
+    const auto scene = lg::scene::load_scene_json(
+        R"({
+          "schema": "lumen_grove.scene",
+          "version": 1,
+          "entities": [
+            {"id": "child", "name": "same \"name\" with braces }",
+             "mesh": "cube", "parent": "root",
+             "transform": {"translation": [1, 0, 0]}},
+            {"id": "root", "name": "same \"name\" with braces }",
+             "transform": {"rotation": [0, 0, 0.70710678, 0.70710678]}}
+          ],
+          "lights": {"point": [{"radius": 4.0, "intensity": 2.0}]}
+        })",
+        meshes.handles);
+    const auto saved = lg::scene::save_scene_json(scene, meshes.handles);
+    const auto loaded = lg::scene::load_scene_json(saved, meshes.handles);
+    const auto nodes = loaded.renderables();
+
+    REQUIRE(nodes.size() == 2);
+    REQUIRE(nodes[0].name == name);
+    REQUIRE(nodes[1].name == name);
+    REQUIRE(nodes[0].persistent_id == "child");
+    REQUIRE(nodes[1].persistent_id == "root");
+    REQUIRE(nodes[0].parent == nodes[1].id);
+    REQUIRE(loaded.point_light_count() == 1);
+    REQUIRE(loaded.point_lights().front().radius == 4.0F);
+    REQUIRE(loaded.point_lights().front().intensity == 2.0F);
+    const auto draws = loaded.build_draw_packets(
+        [&meshes](lg::render::MeshHandle handle) {
+            return meshes.resolve(handle);
+        },
+        0.0);
+    REQUIRE(draws.front().mesh == &meshes.cube);
+    REQUIRE(draws.front().model[3].x == Catch::Approx(0.0F).margin(0.0001F));
+    REQUIRE(draws.front().model[3].y == Catch::Approx(1.0F).margin(0.0001F));
+}
+
+TEST_CASE("Scene JSON rejects invalid versions and malformed entity fields",
+          "[scene]")
+{
+    const TestMeshes meshes{};
+    const auto load = [&meshes](std::string_view json) {
+        return lg::scene::load_scene_json(json, meshes.handles);
+    };
+    REQUIRE_THROWS_AS(
+        load(R"({"schema":"lumen_grove.scene","version":2,"entities":[]})"),
+        std::runtime_error);
+    REQUIRE_THROWS_AS(
+        load(R"({"objects":[{"name":"bad","mesh":"cube","scale":[1,"2",3]}]})"),
+        std::runtime_error);
+    REQUIRE_THROWS_AS(
+        load(R"({"schema":"lumen_grove.scene","version":1,"entities":
+          [{"id":"duplicate"},{"id":"duplicate"}]})"),
+        std::runtime_error);
 }

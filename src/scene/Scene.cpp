@@ -5,12 +5,16 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <limits>
 #include <numbers>
+#include <numeric>
 #include <stdexcept>
 #include <utility>
 
 namespace lg::scene {
 namespace {
+
+constexpr auto no_entity = render::invalid_handle_index;
 
 [[nodiscard]] Transform transform_for(const Renderable& renderable,
                                       double elapsed_seconds)
@@ -21,155 +25,241 @@ namespace {
         .rotation_axis = renderable.rotation_axis,
         .rotation_radians =
             static_cast<float>(elapsed_seconds) * renderable.rotation_speed,
+        .orientation = renderable.orientation,
     };
 }
 
 } // namespace
 
-std::uint32_t Scene::add(Renderable renderable)
+EntityId SceneWorld::add(Renderable renderable)
 {
-    renderables_.push_back(std::move(renderable));
-    return static_cast<std::uint32_t>(renderables_.size() - 1U);
+    if (renderable.parent && dense_index(*renderable.parent) == no_entity) {
+        throw std::runtime_error("Scene object references an invalid parent.");
+    }
+
+    const bool new_slot = first_free_ >= entities_.size();
+    if (new_slot && entities_.size() == no_entity) {
+        throw std::overflow_error("Scene entity slots are exhausted.");
+    }
+    const auto slot_index =
+        new_slot ? static_cast<std::uint32_t>(entities_.size()) : first_free_;
+    if (new_slot) {
+        entities_.emplace_back();
+    }
+
+    auto& slot = entities_[slot_index];
+    renderable.id = EntityId{slot_index, slot.generation};
+    try {
+        renderables_.push_back(std::move(renderable));
+    } catch (...) {
+        if (new_slot) {
+            entities_.pop_back();
+        }
+        throw;
+    }
+    first_free_ = std::exchange(slot.next_free, no_entity);
+    slot.dense_index = static_cast<std::uint32_t>(renderables_.size() - 1);
+    return renderables_.back().id;
 }
 
-bool Scene::remove(std::string_view name)
+std::uint32_t SceneWorld::dense_index(EntityId id) const noexcept
 {
-    const auto original_size = renderables_.size();
-    std::erase_if(renderables_, [name](const Renderable& renderable) {
-        return renderable.name == name;
-    });
-    return renderables_.size() != original_size;
+    if (!id || id.index() >= entities_.size()) {
+        return no_entity;
+    }
+    const auto& slot = entities_[id.index()];
+    return slot.generation == id.generation() ? slot.dense_index : no_entity;
 }
 
-std::size_t Scene::renderable_count() const noexcept
+const Renderable* SceneWorld::renderable(EntityId id) const noexcept
+{
+    const auto index = dense_index(id);
+    return index == no_entity ? nullptr : &renderables_[index];
+}
+
+void SceneWorld::retire_slot(EntityId id) noexcept
+{
+    auto& slot = entities_[id.index()];
+    slot.dense_index = no_entity;
+    if (slot.generation != std::numeric_limits<std::uint32_t>::max()) {
+        ++slot.generation;
+        slot.next_free = std::exchange(first_free_, id.index());
+    }
+}
+
+bool SceneWorld::remove(EntityId id) noexcept
+{
+    const auto index = dense_index(id);
+    if (index == no_entity) {
+        return false;
+    }
+
+    for (auto& renderable : renderables_) {
+        if (renderable.parent == id) {
+            renderable.parent.reset();
+        }
+    }
+    if (index != renderables_.size() - 1) {
+        renderables_[index] = std::move(renderables_.back());
+        entities_[renderables_[index].id.index()].dense_index = index;
+    }
+    renderables_.pop_back();
+    retire_slot(id);
+    return true;
+}
+
+bool SceneWorld::remove(std::string_view name)
+{
+    const std::string target{name};
+    const auto removed = std::erase_if(
+        renderables_, [this, &target](const Renderable& renderable) {
+            if (renderable.name != target) {
+                return false;
+            }
+            retire_slot(renderable.id);
+            return true;
+        });
+    if (removed == 0) {
+        return false;
+    }
+    for (std::uint32_t index = 0; index < renderables_.size(); ++index) {
+        auto& renderable = renderables_[index];
+        entities_[renderable.id.index()].dense_index = index;
+        if (renderable.parent && dense_index(*renderable.parent) == no_entity) {
+            renderable.parent.reset();
+        }
+    }
+    return true;
+}
+
+std::size_t SceneWorld::renderable_count() const noexcept
 {
     return renderables_.size();
 }
 
-std::span<const Renderable> Scene::renderables() const noexcept
+std::span<const Renderable> SceneWorld::renderables() const noexcept
 {
     return renderables_;
 }
 
-void Scene::set_parent(std::uint32_t child, std::uint32_t parent)
+void SceneWorld::set_parent(EntityId child, std::optional<EntityId> parent)
 {
-    if (child >= renderables_.size() || parent >= renderables_.size()) {
-        throw std::runtime_error("Scene parent relationship uses an invalid "
-                                 "renderable index.");
+    const auto child_index = dense_index(child);
+    if (child_index == no_entity || (parent && !renderable(*parent))) {
+        throw std::runtime_error(
+            "Scene parent relationship uses an invalid entity.");
     }
-    if (child == parent) {
-        throw std::runtime_error("Scene object cannot parent itself.");
-    }
-    for (auto cursor = renderables_[parent].parent; cursor;
-         cursor = renderables_[*cursor].parent) {
+    for (auto cursor = parent; cursor; cursor = renderable(*cursor)->parent) {
         if (*cursor == child) {
             throw std::runtime_error(
                 "Scene parent relationship would create a cycle.");
         }
     }
-    renderables_[child].parent = parent;
+    renderables_[child_index].parent = parent;
 }
 
-void Scene::add_directional_light(DirectionalLight light)
+void SceneWorld::add_directional_light(DirectionalLight light)
 {
     directional_lights_.push_back(light);
 }
 
-void Scene::add_point_light(PointLight light)
+void SceneWorld::add_point_light(PointLight light)
 {
     point_lights_.push_back(light);
 }
 
-std::size_t Scene::directional_light_count() const noexcept
+std::size_t SceneWorld::directional_light_count() const noexcept
 {
     return directional_lights_.size();
 }
 
-std::size_t Scene::point_light_count() const noexcept
+std::size_t SceneWorld::point_light_count() const noexcept
 {
     return point_lights_.size();
 }
 
-std::span<DirectionalLight> Scene::directional_lights() noexcept
+std::span<DirectionalLight> SceneWorld::directional_lights() noexcept
 {
     return directional_lights_;
 }
 
-std::span<const DirectionalLight> Scene::directional_lights() const noexcept
+std::span<const DirectionalLight>
+SceneWorld::directional_lights() const noexcept
 {
     return directional_lights_;
 }
 
-std::span<PointLight> Scene::point_lights() noexcept
+std::span<PointLight> SceneWorld::point_lights() noexcept
 {
     return point_lights_;
 }
 
-std::span<const PointLight> Scene::point_lights() const noexcept
+std::span<const PointLight> SceneWorld::point_lights() const noexcept
 {
     return point_lights_;
 }
 
-render::LightingGpuData Scene::lighting_gpu_data() const
+render::LightingGpuData SceneWorld::lighting_gpu_data() const
 {
     return render::build_lighting_gpu_data(directional_lights_, point_lights_);
 }
 
-std::vector<render::DrawPacket>
-Scene::build_draw_packets(const MeshResolver& resolve_mesh,
-                          double elapsed_seconds) const
+std::vector<glm::mat4> SceneWorld::world_matrices(double elapsed_seconds) const
 {
+    std::vector<glm::mat4> matrices(renderables_.size(), glm::mat4{1.0F});
+    std::vector<bool> resolved(renderables_.size(), false);
+    std::vector<std::uint32_t> ancestry{};
+
+    for (std::uint32_t index = 0; index < renderables_.size(); ++index) {
+        auto cursor = index;
+        while (cursor != no_entity && !resolved[cursor]) {
+            ancestry.push_back(cursor);
+            const auto parent = renderables_[cursor].parent;
+            cursor = parent ? dense_index(*parent) : no_entity;
+        }
+        auto world = cursor == no_entity ? glm::mat4{1.0F} : matrices[cursor];
+        while (!ancestry.empty()) {
+            const auto current = ancestry.back();
+            const auto& renderable = renderables_[current];
+            const auto& fixed = renderable.fixed_local_from_parent;
+            world *=
+                fixed
+                    ? *fixed
+                    : local_matrix(transform_for(renderable, elapsed_seconds));
+            matrices[current] = world;
+            resolved[current] = true;
+            ancestry.pop_back();
+        }
+    }
+    return matrices;
+}
+
+std::vector<render::DrawPacket>
+SceneWorld::build_draw_packets(const MeshResolver& resolve_mesh,
+                               double elapsed_seconds) const
+{
+    const auto matrices = world_matrices(elapsed_seconds);
+    std::vector<std::size_t> draw_order(renderables_.size());
+    std::iota(draw_order.begin(), draw_order.end(), std::size_t{0});
+    std::stable_sort(draw_order.begin(),
+                     draw_order.end(),
+                     [this](std::size_t left, std::size_t right) {
+                         return renderables_[left].sort_key <
+                                renderables_[right].sort_key;
+                     });
+
     std::vector<render::DrawPacket> packets{};
     packets.reserve(renderables_.size());
-
-    std::vector<const Renderable*> sorted{};
-    sorted.reserve(renderables_.size());
-    for (const auto& renderable : renderables_) {
-        sorted.push_back(&renderable);
-    }
-    std::stable_sort(
-        sorted.begin(), sorted.end(), [](const auto* left, const auto* right) {
-            return left->sort_key < right->sort_key;
-        });
-
-    std::vector<glm::mat4> local_matrices{};
-    local_matrices.reserve(renderables_.size());
-    for (const auto& renderable : renderables_) {
-        local_matrices.push_back(renderable.fixed_local_from_parent.value_or(
-            local_matrix(transform_for(renderable, elapsed_seconds))));
-    }
-
-    std::vector<glm::mat4> world_matrices(renderables_.size(), glm::mat4{1.0F});
-    std::vector<bool> resolved(renderables_.size(), false);
-    const auto resolve_world = [&](auto&& self,
-                                   std::uint32_t index) -> const glm::mat4& {
-        if (resolved[index]) {
-            return world_matrices[index];
-        }
+    for (const auto index : draw_order) {
         const auto& renderable = renderables_[index];
-        if (renderable.parent &&
-            *renderable.parent <
-                static_cast<std::uint32_t>(renderables_.size())) {
-            world_matrices[index] =
-                self(self, *renderable.parent) * local_matrices[index];
-        } else {
-            world_matrices[index] = local_matrices[index];
-        }
-        resolved[index] = true;
-        return world_matrices[index];
-    };
-
-    for (const auto* renderable : sorted) {
-        const auto index = static_cast<std::uint32_t>(
-            static_cast<std::size_t>(renderable - renderables_.data()));
         packets.push_back(render::DrawPacket{
-            .mesh_handle = renderable->mesh,
-            .material_handle = renderable->material,
-            .pipeline_handle = renderable->pipeline,
-            .mesh = resolve_mesh(renderable->mesh),
-            .model = resolve_world(resolve_world, index),
-            .local_bounds_sphere = renderable->local_bounds_sphere,
-            .sort_key = renderable->sort_key,
+            .mesh_handle = renderable.mesh,
+            .material_handle = renderable.material,
+            .pipeline_handle = renderable.pipeline,
+            .mesh = resolve_mesh(renderable.mesh),
+            .model = matrices[index],
+            .local_bounds_sphere = renderable.local_bounds_sphere,
+            .sort_key = renderable.sort_key,
         });
     }
     return packets;

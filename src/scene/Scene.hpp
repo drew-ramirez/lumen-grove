@@ -11,15 +11,17 @@
 
 namespace lg::scene {
 
-class Scene {
+class SceneWorld {
   public:
     using MeshResolver = std::function<const render::Mesh*(render::MeshHandle)>;
 
-    std::uint32_t add(Renderable renderable);
+    EntityId add(Renderable renderable);
+    [[nodiscard]] bool remove(EntityId id) noexcept;
     [[nodiscard]] bool remove(std::string_view name);
+    [[nodiscard]] const Renderable* renderable(EntityId id) const noexcept;
     [[nodiscard]] std::size_t renderable_count() const noexcept;
     [[nodiscard]] std::span<const Renderable> renderables() const noexcept;
-    void set_parent(std::uint32_t child, std::uint32_t parent);
+    void set_parent(EntityId child, std::optional<EntityId> parent);
     void add_directional_light(DirectionalLight light);
     void add_point_light(PointLight light);
     [[nodiscard]] std::size_t directional_light_count() const noexcept;
@@ -35,10 +37,25 @@ class Scene {
                        double elapsed_seconds) const;
 
   private:
+    struct EntitySlot {
+        std::uint32_t dense_index{render::invalid_handle_index};
+        std::uint32_t generation{1};
+        std::uint32_t next_free{render::invalid_handle_index};
+    };
+
+    [[nodiscard]] std::uint32_t dense_index(EntityId id) const noexcept;
+    void retire_slot(EntityId id) noexcept;
+    [[nodiscard]] std::vector<glm::mat4>
+    world_matrices(double elapsed_seconds) const;
+
     std::vector<Renderable> renderables_{};
+    std::vector<EntitySlot> entities_{};
+    std::uint32_t first_free_{render::invalid_handle_index};
     std::vector<DirectionalLight> directional_lights_{};
     std::vector<PointLight> point_lights_{};
 };
+
+using Scene = SceneWorld;
 
 [[nodiscard]] Scene create_demo_scene(const SceneMeshHandles& meshes);
 
