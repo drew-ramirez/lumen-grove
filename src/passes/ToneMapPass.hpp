@@ -52,6 +52,7 @@ class ToneMapPass {
     vk::DescriptorPool descriptor_pool_{};
     VkDescriptorSet descriptor_set_{VK_NULL_HANDLE};
     vk::GraphicsPipeline pipeline_{};
+    bool encode_srgb_{true};
 };
 
 } // namespace lg::passes

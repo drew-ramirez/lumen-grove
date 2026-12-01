@@ -5,6 +5,7 @@
 #include "vk/Device.hpp"
 
 #include <array>
+#include <cstdint>
 #include <filesystem>
 #include <stdexcept>
 #include <utility>
@@ -16,8 +17,26 @@ struct ToneMapPushConstants {
     float exposure{1.0F};
     float bloom_intensity{0.0F};
     int debug_mode{0};
-    float padding{0.0F};
+    std::uint32_t encode_srgb{1U};
 };
+
+static_assert(sizeof(ToneMapPushConstants) == 16);
+
+[[nodiscard]] bool attachment_encodes_srgb(VkFormat format) noexcept
+{
+    switch (format) {
+    case VK_FORMAT_R8_SRGB:
+    case VK_FORMAT_R8G8_SRGB:
+    case VK_FORMAT_R8G8B8_SRGB:
+    case VK_FORMAT_B8G8R8_SRGB:
+    case VK_FORMAT_R8G8B8A8_SRGB:
+    case VK_FORMAT_B8G8R8A8_SRGB:
+    case VK_FORMAT_A8B8G8R8_SRGB_PACK32:
+        return true;
+    default:
+        return false;
+    }
+}
 
 std::filesystem::path shader_path(const char* relative_path)
 {
@@ -70,7 +89,7 @@ ToneMapPass::ToneMapPass(ToneMapPass&& other) noexcept
       descriptor_layout_{std::move(other.descriptor_layout_)},
       descriptor_pool_{std::move(other.descriptor_pool_)},
       descriptor_set_{std::exchange(other.descriptor_set_, VK_NULL_HANDLE)},
-      pipeline_{std::move(other.pipeline_)}
+      pipeline_{std::move(other.pipeline_)}, encode_srgb_{other.encode_srgb_}
 {
 }
 
@@ -86,6 +105,7 @@ ToneMapPass& ToneMapPass::operator=(ToneMapPass&& other) noexcept
         descriptor_pool_ = std::move(other.descriptor_pool_);
         descriptor_set_ = std::exchange(other.descriptor_set_, VK_NULL_HANDLE);
         pipeline_ = std::move(other.pipeline_);
+        encode_srgb_ = other.encode_srgb_;
     }
     return *this;
 }
@@ -135,7 +155,7 @@ void ToneMapPass::record(VkCommandBuffer command_buffer,
         .exposure = clamped.exposure,
         .bloom_intensity = std::max(bloom_intensity, 0.0F),
         .debug_mode = clamped.debug_mode,
-        .padding = 0.0F,
+        .encode_srgb = static_cast<std::uint32_t>(encode_srgb_),
     };
 
     const VkRenderingAttachmentInfo color_attachment{
@@ -247,6 +267,7 @@ void ToneMapPass::create_pipeline(VkFormat color_format,
             .depth_test_enabled = false,
         },
         pipeline_cache};
+    encode_srgb_ = !attachment_encodes_srgb(color_format);
 }
 
 void ToneMapPass::create_sampler()

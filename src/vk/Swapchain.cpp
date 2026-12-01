@@ -20,7 +20,7 @@ Swapchain::Swapchain(const Device& device,
                      WindowExtent extent)
     : device_{device}, context_{context}
 {
-    build(extent, VK_NULL_HANDLE);
+    build(extent);
 }
 
 Swapchain::~Swapchain()
@@ -30,22 +30,10 @@ Swapchain::~Swapchain()
 
 void Swapchain::recreate(WindowExtent extent)
 {
-    const VkSwapchainKHR old_swapchain = swapchain_;
-    auto old_image_views = std::move(image_views_);
-
-    swapchain_ = VK_NULL_HANDLE;
-    images_.clear();
-    build(extent, old_swapchain);
-
-    for (const auto image_view : old_image_views) {
-        vkDestroyImageView(device_.logical_device(), image_view, nullptr);
-    }
-    if (old_swapchain != VK_NULL_HANDLE) {
-        vkDestroySwapchainKHR(device_.logical_device(), old_swapchain, nullptr);
-    }
+    build(extent);
 }
 
-void Swapchain::build(WindowExtent extent, VkSwapchainKHR old_swapchain)
+void Swapchain::build(WindowExtent extent)
 {
     vkb::SwapchainBuilder builder{device_.physical_device(),
                                   device_.logical_device(),
@@ -55,6 +43,14 @@ void Swapchain::build(WindowExtent extent, VkSwapchainKHR old_swapchain)
 
     builder.set_desired_extent(extent.width, extent.height)
         .set_desired_format(VkSurfaceFormatKHR{
+            .format = VK_FORMAT_B8G8R8A8_UNORM,
+            .colorSpace = VK_COLOR_SPACE_SRGB_NONLINEAR_KHR,
+        })
+        .add_fallback_format(VkSurfaceFormatKHR{
+            .format = VK_FORMAT_R8G8B8A8_UNORM,
+            .colorSpace = VK_COLOR_SPACE_SRGB_NONLINEAR_KHR,
+        })
+        .add_fallback_format(VkSurfaceFormatKHR{
             .format = VK_FORMAT_B8G8R8A8_SRGB,
             .colorSpace = VK_COLOR_SPACE_SRGB_NONLINEAR_KHR,
         })
@@ -67,8 +63,8 @@ void Swapchain::build(WindowExtent extent, VkSwapchainKHR old_swapchain)
         .set_desired_min_image_count(vkb::SwapchainBuilder::TRIPLE_BUFFERING)
         .set_image_usage_flags(VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT);
 
-    if (old_swapchain != VK_NULL_HANDLE) {
-        builder.set_old_swapchain(old_swapchain);
+    if (swapchain_ != VK_NULL_HANDLE) {
+        builder.set_old_swapchain(swapchain_);
     }
 
     auto swapchain_result = builder.build();
@@ -78,19 +74,29 @@ void Swapchain::build(WindowExtent extent, VkSwapchainKHR old_swapchain)
     }
 
     auto vkb_swapchain = swapchain_result.value();
+    if (vkb_swapchain.color_space != VK_COLOR_SPACE_SRGB_NONLINEAR_KHR) {
+        vkb::destroy_swapchain(vkb_swapchain);
+        throw std::runtime_error("The swapchain requires an sRGB color space.");
+    }
+
+    auto images_result = vkb_swapchain.get_images();
+    if (!images_result) {
+        vkb::destroy_swapchain(vkb_swapchain);
+        throw std::runtime_error("Failed to retrieve Vulkan swapchain images.");
+    }
+    auto image_views_result = vkb_swapchain.get_image_views();
+    if (!image_views_result) {
+        vkb::destroy_swapchain(vkb_swapchain);
+        throw std::runtime_error(
+            "Failed to create Vulkan swapchain image views.");
+    }
+
+    destroy_swapchain_resources();
     swapchain_ = vkb_swapchain.swapchain;
     format_ = vkb_swapchain.image_format;
     extent_ = vkb_swapchain.extent;
-
-    auto images_result = vkb_swapchain.get_images();
-    auto image_views_result = vkb_swapchain.get_image_views();
-    if (!images_result || !image_views_result) {
-        throw std::runtime_error(
-            "Failed to retrieve Vulkan swapchain images/views.");
-    }
-
-    images_ = images_result.value();
-    image_views_ = image_views_result.value();
+    images_ = std::move(images_result.value());
+    image_views_ = std::move(image_views_result.value());
     name_resources();
 
     log().info("Swapchain created: {} image(s), format={}, extent={}x{}",
