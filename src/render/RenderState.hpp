@@ -10,6 +10,21 @@
 
 namespace lg::render {
 
+inline constexpr float reversed_depth_clear_value = 0.0F;
+
+[[nodiscard]] inline VkViewport world_viewport(VkExtent2D extent) noexcept
+{
+    const auto height = static_cast<float>(extent.height);
+    return VkViewport{
+        .x = 0.0F,
+        .y = height,
+        .width = static_cast<float>(extent.width),
+        .height = -height,
+        .minDepth = 0.0F,
+        .maxDepth = 1.0F,
+    };
+}
+
 enum class MaterialVariant : std::uint8_t {
     opaque,
     alpha_mask,
@@ -26,10 +41,11 @@ struct RenderStateDesc {
     MaterialVariant variant{MaterialVariant::opaque};
     VkPrimitiveTopology topology{VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST};
     VkCullModeFlags cull_mode{VK_CULL_MODE_NONE};
+    // A negative-height world viewport preserves authored CCW front faces.
     VkFrontFace front_face{VK_FRONT_FACE_COUNTER_CLOCKWISE};
     bool depth_test_enabled{false};
     bool depth_write_enabled{false};
-    VkCompareOp depth_compare_op{VK_COMPARE_OP_LESS};
+    VkCompareOp depth_compare_op{VK_COMPARE_OP_GREATER_OR_EQUAL};
     bool color_blend_enabled{false};
     VkFormat color_format{VK_FORMAT_UNDEFINED};
     VkFormat depth_format{VK_FORMAT_UNDEFINED};

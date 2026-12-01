@@ -59,7 +59,8 @@ std::filesystem::path shader_path(const char* relative_path)
 ParticlePass::ParticlePass(const vk::Device& device,
                            const vk::Allocator& allocator,
                            vk::PipelineCache& pipeline_cache,
-                           VkFormat color_format)
+                           VkFormat color_format,
+                           VkFormat depth_format)
     : device_{device.logical_device()}, allocator_{&allocator},
       pipeline_cache_{&pipeline_cache},
       vertex_shader_{device_,
@@ -67,32 +68,26 @@ ParticlePass::ParticlePass(const vk::Device& device,
       fragment_shader_{device_,
                        shader_path("raster/particle_billboard.frag.spv")}
 {
-    create_pipelines(color_format);
-    create_descriptor_set();
-    create_particle_buffer(compute::ParticleSimSettings{});
-    reset_particles(compute::ParticleSimSettings{});
-}
-
-void ParticlePass::recreate(VkFormat color_format)
-{
-    create_pipelines(color_format);
+    create_pipelines(color_format, depth_format);
+    storage_ = create_storage(current_settings_);
 }
 
 void ParticlePass::prepare(const compute::ParticleSimSettings& settings,
-                           const compute::SimulationStep& step)
+                           const compute::SimulationStep& step,
+                           vk::DeferredDeletionQueue& deletions,
+                           std::uint64_t last_submission)
 {
     const auto clamped = compute::clamp_particle_sim_settings(settings);
-    const bool missing_buffer = particle_buffer_.handle() == VK_NULL_HANDLE;
-    const bool count_changed =
-        current_settings_.has_value() &&
-        current_settings_->particle_count != clamped.particle_count;
-    if (missing_buffer || count_changed) {
-        create_particle_buffer(clamped);
-    }
-
-    if (!current_settings_.has_value() ||
-        !same_settings(*current_settings_, clamped) || step.reset_requested) {
-        reset_particles(clamped);
+    if (!storage_ || !same_settings(current_settings_, clamped) ||
+        step.reset_requested) {
+        auto replacement = create_storage(clamped);
+        if (storage_) {
+            deletions.retire(last_submission, [retired = storage_]() mutable {
+                retired.reset();
+            });
+        }
+        storage_ = std::move(replacement);
+        current_settings_ = clamped;
     }
 
     stats_ = compute::make_particle_render_stats(clamped, true);
@@ -102,8 +97,7 @@ void ParticlePass::record_update(VkCommandBuffer command_buffer,
                                  const compute::ParticleSimSettings& settings,
                                  const compute::SimulationStep& step)
 {
-    if (descriptor_set_ == VK_NULL_HANDLE ||
-        particle_buffer_.handle() == VK_NULL_HANDLE || !step.should_dispatch) {
+    if (!storage_ || !step.should_dispatch) {
         return;
     }
 
@@ -115,7 +109,7 @@ void ParticlePass::record_update(VkCommandBuffer command_buffer,
                             update_pipeline_.layout(),
                             0,
                             1,
-                            &descriptor_set_,
+                            &storage_->set,
                             0,
                             nullptr);
     const ParticleUpdatePushConstants push_constants{
@@ -141,14 +135,10 @@ void ParticlePass::record_update(VkCommandBuffer command_buffer,
 
 void ParticlePass::record_render(
     VkCommandBuffer command_buffer,
-    VkImageView target_view,
     VkExtent2D extent,
     const compute::ParticleSimSettings& settings) const
 {
-    if (descriptor_set_ == VK_NULL_HANDLE ||
-        render_pipeline_.pipeline == nullptr ||
-        particle_buffer_.handle() == VK_NULL_HANDLE ||
-        target_view == VK_NULL_HANDLE) {
+    if (!storage_ || render_pipeline_.pipeline == nullptr) {
         return;
     }
 
@@ -163,33 +153,6 @@ void ParticlePass::record_render(
         .world_scale = std::max(clamped.spawn_radius * 2.75F, 1.0F),
         .alpha_scale = 0.85F,
     };
-    const VkRenderingAttachmentInfo color_attachment{
-        .sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
-        .pNext = nullptr,
-        .imageView = target_view,
-        .imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-        .resolveMode = VK_RESOLVE_MODE_NONE,
-        .resolveImageView = VK_NULL_HANDLE,
-        .resolveImageLayout = VK_IMAGE_LAYOUT_UNDEFINED,
-        .loadOp = VK_ATTACHMENT_LOAD_OP_LOAD,
-        .storeOp = VK_ATTACHMENT_STORE_OP_STORE,
-        .clearValue = VkClearValue{},
-    };
-    const VkRenderingInfo rendering_info{
-        .sType = VK_STRUCTURE_TYPE_RENDERING_INFO,
-        .pNext = nullptr,
-        .flags = 0,
-        .renderArea = VkRect2D{.offset = VkOffset2D{}, .extent = extent},
-        .layerCount = 1,
-        .viewMask = 0,
-        .colorAttachmentCount = 1,
-        .pColorAttachments = &color_attachment,
-        .pDepthAttachment = nullptr,
-        .pStencilAttachment = nullptr,
-    };
-
-    vkCmdBeginRendering(command_buffer, &rendering_info);
-
     const VkViewport viewport{
         .x = 0.0F,
         .y = 0.0F,
@@ -209,7 +172,7 @@ void ParticlePass::record_render(
                             render_pipeline_.pipeline->layout(),
                             0,
                             1,
-                            &descriptor_set_,
+                            &storage_->set,
                             0,
                             nullptr);
     vkCmdPushConstants(command_buffer,
@@ -219,10 +182,10 @@ void ParticlePass::record_render(
                        sizeof(ParticleRenderPushConstants),
                        &push_constants);
     vkCmdDraw(command_buffer, 6, clamped.particle_count, 0, 0);
-    vkCmdEndRendering(command_buffer);
 }
 
-void ParticlePass::create_pipelines(VkFormat color_format)
+void ParticlePass::create_pipelines(VkFormat color_format,
+                                    VkFormat depth_format)
 {
     if (device_ == VK_NULL_HANDLE || pipeline_cache_ == nullptr) {
         throw std::runtime_error("Cannot create particle pipelines.");
@@ -249,6 +212,7 @@ void ParticlePass::create_pipelines(VkFormat color_format)
             .descriptor_bindings = bindings,
             .push_constant_ranges = std::span{&update_push_constants, 1},
             .shader_interface = &update_shader_spec,
+            .pipeline_cache = pipeline_cache_->handle(),
             .debug_name = "GPU Particle Update",
         }};
 
@@ -263,7 +227,7 @@ void ParticlePass::create_pipelines(VkFormat color_format)
     auto render_state =
         render::make_render_state_desc(render::MaterialVariant::transparent,
                                        color_format,
-                                       VK_FORMAT_UNDEFINED,
+                                       depth_format,
                                        "raster/particle_billboard.vert",
                                        "raster/particle_billboard.frag");
     render_state.depth_test_enabled = false;
@@ -276,7 +240,7 @@ void ParticlePass::create_pipelines(VkFormat color_format)
         device_,
         vk::GraphicsPipelineCreateInfo{
             .color_format = color_format,
-            .depth_format = VK_FORMAT_UNDEFINED,
+            .depth_format = depth_format,
             .render_state = std::move(render_state),
             .vertex_shader = &vertex_shader_,
             .fragment_shader = &fragment_shader_,
@@ -290,25 +254,22 @@ void ParticlePass::create_pipelines(VkFormat color_format)
         });
 }
 
-void ParticlePass::create_descriptor_set()
+std::shared_ptr<ParticlePass::Storage>
+ParticlePass::create_storage(const compute::ParticleSimSettings& settings) const
 {
+    auto storage = std::make_shared<Storage>();
     const std::array pool_sizes{
         VkDescriptorPoolSize{
             .type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
             .descriptorCount = 1,
         },
     };
-    descriptor_pool_ = vk::DescriptorPool{
+    storage->descriptors = vk::DescriptorPool{
         device_, pool_sizes, 1, "GPU Particle Descriptor Pool"};
     const std::array layouts{update_pipeline_.descriptor_set_layout()};
-    descriptor_set_ = descriptor_pool_.allocate(layouts).front();
-}
-
-void ParticlePass::create_particle_buffer(
-    const compute::ParticleSimSettings& settings)
-{
+    storage->set = storage->descriptors.allocate(layouts).front();
     const auto desc = compute::make_particle_storage_desc(settings);
-    particle_buffer_ = vk::Buffer{
+    storage->buffer = vk::Buffer{
         *allocator_,
         vk::BufferCreateInfo{
             .size = desc.byte_size,
@@ -321,14 +282,10 @@ void ParticlePass::create_particle_buffer(
         },
     };
     vk::write_storage_buffer_descriptor(device_,
-                                        descriptor_set_,
+                                        storage->set,
                                         0,
-                                        particle_buffer_.handle(),
-                                        particle_buffer_.size());
-}
-
-void ParticlePass::reset_particles(const compute::ParticleSimSettings& settings)
-{
+                                        storage->buffer.handle(),
+                                        storage->buffer.size());
     const auto clamped = compute::clamp_particle_sim_settings(settings);
     std::vector<compute::GpuParticle> particles{};
     particles.reserve(clamped.particle_count);
@@ -337,8 +294,8 @@ void ParticlePass::reset_particles(const compute::ParticleSimSettings& settings)
     }
     const std::span<const compute::GpuParticle> particle_span{particles.data(),
                                                               particles.size()};
-    particle_buffer_.write(compute::as_storage_bytes(particle_span));
-    current_settings_ = clamped;
+    storage->buffer.write(compute::as_storage_bytes(particle_span));
+    return storage;
 }
 
 void ParticlePass::emit_host_to_compute_barrier(
@@ -354,9 +311,9 @@ void ParticlePass::emit_host_to_compute_barrier(
                          VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
         .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
         .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
-        .buffer = particle_buffer_.handle(),
+        .buffer = storage_->buffer.handle(),
         .offset = 0,
-        .size = particle_buffer_.size(),
+        .size = storage_->buffer.size(),
     };
     const VkDependencyInfo dependency_info{
         .sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,

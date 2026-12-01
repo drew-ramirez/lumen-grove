@@ -14,9 +14,11 @@
 #include "render/Camera.hpp"
 #include "render/ImGuiLayer.hpp"
 #include "render/RenderFeatures.hpp"
+#include "render/RenderGraph.hpp"
 #include "render/RenderTargets.hpp"
 #include "render/RendererStats.hpp"
 #include "scene/Scene.hpp"
+#include "vk/DeletionQueue.hpp"
 #include "vk/Device.hpp"
 #include "vk/FrameContext.hpp"
 #include "vk/Image.hpp"
@@ -78,12 +80,13 @@ class Renderer {
     void update_lighting_buffer(vk::FrameContext& frame);
     [[nodiscard]] render::ShadowGpuData
     update_shadow_buffer(vk::FrameContext& frame);
-    void record_command_buffer(VkCommandBuffer command_buffer,
-                               std::uint32_t image_index,
-                               const vk::FrameContext& frame,
-                               const render::ShadowGpuData& shadow_data,
-                               const compute::SimulationStep& simulation_step,
-                               double elapsed_seconds);
+    [[nodiscard]] render::RenderGraphImageStates
+    record_command_buffer(VkCommandBuffer command_buffer,
+                          std::uint32_t image_index,
+                          const vk::FrameContext& frame,
+                          const render::ShadowGpuData& shadow_data,
+                          const compute::SimulationStep& simulation_step,
+                          double elapsed_seconds);
 
     Window& window_;
     vk::VulkanContext context_;
@@ -109,6 +112,10 @@ class Renderer {
     passes::ParticlePass particle_pass_;
     std::unique_ptr<render::ImGuiLayer> imgui_layer_;
     std::array<vk::FrameContext, frames_in_flight> frames_{};
+    vk::DeferredDeletionQueue deferred_deletions_{};
+    render::RenderGraphImageStates image_states_{};
+    std::uint64_t last_submission_{0};
+    std::uint64_t completed_submission_{0};
     std::vector<VkSemaphore> image_render_finished_{};
     Camera camera_{};
     CameraController camera_controller_{};

@@ -24,7 +24,8 @@ class ShadowPass {
     ShadowPass(const vk::Device& device,
                const vk::Allocator& allocator,
                VkFormat depth_format,
-               std::uint32_t resolution);
+               std::uint32_t resolution,
+               VkPipelineCache native_cache = VK_NULL_HANDLE);
     ~ShadowPass();
 
     ShadowPass(const ShadowPass&) = delete;

@@ -13,7 +13,8 @@ set(LUMEN_GROVE_CORE_SHADERS
     shaders/raster/textured.frag
     shaders/raster/textured.vert
     shaders/raster/triangle.frag
-    shaders/raster/triangle.vert)
+    shaders/raster/triangle.vert
+    shaders/raster/validation_depth.vert)
 
 set(LUMEN_GROVE_PLAYGROUND_SHADERS
     shaders/compute/boids_update.comp

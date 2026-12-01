@@ -1,6 +1,7 @@
 #include "passes/ShadowPass.hpp"
 
 #include "render/Mesh.hpp"
+#include "render/RenderState.hpp"
 #include "vk/Commands.hpp"
 #include "vk/DebugUtils.hpp"
 #include "vk/Device.hpp"
@@ -46,10 +47,10 @@ std::filesystem::path shader_path(const char* relative_path)
         .anisotropyEnable = VK_FALSE,
         .maxAnisotropy = 1.0F,
         .compareEnable = VK_FALSE,
-        .compareOp = VK_COMPARE_OP_LESS,
+        .compareOp = VK_COMPARE_OP_ALWAYS,
         .minLod = 0.0F,
         .maxLod = 1.0F,
-        .borderColor = VK_BORDER_COLOR_FLOAT_OPAQUE_WHITE,
+        .borderColor = VK_BORDER_COLOR_FLOAT_OPAQUE_BLACK,
         .unnormalizedCoordinates = VK_FALSE,
     };
 
@@ -82,7 +83,9 @@ void ShadowPass::record(VkCommandBuffer command_buffer,
         .loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR,
         .storeOp = VK_ATTACHMENT_STORE_OP_STORE,
         .clearValue =
-            VkClearValue{.depthStencil = {.depth = 1.0F, .stencil = 0}},
+            VkClearValue{
+                .depthStencil = {.depth = render::reversed_depth_clear_value,
+                                 .stencil = 0}},
     };
     const VkRenderingInfo rendering_info{
         .sType = VK_STRUCTURE_TYPE_RENDERING_INFO,
@@ -98,14 +101,7 @@ void ShadowPass::record(VkCommandBuffer command_buffer,
     };
 
     vkCmdBeginRendering(command_buffer, &rendering_info);
-    const VkViewport viewport{
-        .x = 0.0F,
-        .y = 0.0F,
-        .width = static_cast<float>(extent_.width),
-        .height = static_cast<float>(extent_.height),
-        .minDepth = 0.0F,
-        .maxDepth = 1.0F,
-    };
+    const auto viewport = render::world_viewport(extent_);
     const VkRect2D scissor{.offset = VkOffset2D{}, .extent = extent_};
     vkCmdBindPipeline(
         command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline_.handle());
@@ -143,7 +139,8 @@ void ShadowPass::record(VkCommandBuffer command_buffer,
 ShadowPass::ShadowPass(const vk::Device& device,
                        const vk::Allocator& allocator,
                        VkFormat depth_format,
-                       std::uint32_t resolution)
+                       std::uint32_t resolution,
+                       VkPipelineCache native_cache)
     : device_{device.logical_device()},
       extent_{VkExtent2D{
           .width = render::clamp_shadow_resolution(resolution),
@@ -191,7 +188,8 @@ ShadowPass::ShadowPass(const vk::Device& device,
             .shader_interface = &shader_spec,
             .debug_name = "Directional Shadow",
             .depth_test_enabled = true,
-        }};
+        },
+        native_cache};
 }
 
 ShadowPass::~ShadowPass()

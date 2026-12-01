@@ -1,3 +1,4 @@
+#include "render/Camera.hpp"
 #include "render/LightGizmos.hpp"
 
 #include <catch2/catch_test_macros.hpp>
@@ -44,4 +45,23 @@ TEST_CASE("Directional gizmo anchor is opposite the light ray direction",
 
     REQUIRE(anchor.y > 0.0F);
     REQUIRE(glm::length(anchor) == 2.0F);
+}
+
+TEST_CASE("Gizmo projects world up and reports reversed depth",
+          "[render][gizmos]")
+{
+    const lg::Camera camera{.position = {0.0F, 0.0F, 0.0F}};
+    const auto view_projection =
+        lg::camera_gpu_data(camera, 1.0F).view_projection;
+    const VkExtent2D extent{600, 600};
+    const auto above = lg::render::project_world_to_screen(
+        {0.0F, 0.5F, -2.0F}, view_projection, extent);
+    const auto below = lg::render::project_world_to_screen(
+        {0.0F, -0.5F, -4.0F}, view_projection, extent);
+
+    REQUIRE(above.visible);
+    REQUIRE(below.visible);
+    REQUIRE(above.screen.y < 300.0F);
+    REQUIRE(below.screen.y > 300.0F);
+    REQUIRE(above.depth > below.depth);
 }

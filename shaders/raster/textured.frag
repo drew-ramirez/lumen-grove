@@ -72,10 +72,9 @@ float sampleShadowVisibility(vec4 shadowPosition)
         return 1.0;
     }
 
-    vec2 uv = projected.xy * 0.5 + 0.5;
-    float closestDepth = texture(shadowMap, uv).r;
-    float currentDepth = projected.z - shadowData.parameters.y;
-    return currentDepth <= closestDepth ? 1.0 : 0.35;
+    vec2 uv = vec2(projected.x, -projected.y) * 0.5 + 0.5;
+    float biasedOccluderDepth = texture(shadowMap, uv).r - shadowData.parameters.y;
+    return projected.z >= biasedOccluderDepth ? 1.0 : 0.35;
 }
 
 vec3 evaluateDirectLighting(vec3 baseColor,

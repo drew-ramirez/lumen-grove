@@ -9,6 +9,7 @@
 #include "vk/Image.hpp"
 #include "vk/Sync.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -16,6 +17,7 @@
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <utility>
 
 #include <glm/vec3.hpp>
 
@@ -31,23 +33,16 @@ void check_vk(VkResult result, const char* message)
 
 VkFormat select_depth_format(VkPhysicalDevice physical_device)
 {
-    constexpr std::array candidates{
-        VK_FORMAT_D32_SFLOAT,
-        VK_FORMAT_D32_SFLOAT_S8_UINT,
-        VK_FORMAT_D24_UNORM_S8_UINT,
-    };
-
-    for (const auto format : candidates) {
-        VkFormatProperties properties{};
-        vkGetPhysicalDeviceFormatProperties(
-            physical_device, format, &properties);
-        if ((properties.optimalTilingFeatures &
-             VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT) != 0U) {
-            return format;
-        }
+    constexpr auto format = VK_FORMAT_D32_SFLOAT;
+    constexpr auto features = VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT |
+                              VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT;
+    VkFormatProperties properties{};
+    vkGetPhysicalDeviceFormatProperties(physical_device, format, &properties);
+    if ((properties.optimalTilingFeatures & features) != features) {
+        throw std::runtime_error(
+            "D32_SFLOAT depth attachment and sampling support is required.");
     }
-
-    throw std::runtime_error("Failed to find a supported depth format.");
+    return format;
 }
 
 [[nodiscard]] std::span<const std::byte>
@@ -72,19 +67,33 @@ Renderer::Renderer(Window& window, RendererConfig config)
       device_{context_}, allocator_{context_, device_},
       swapchain_{device_, context_, window.framebuffer_extent()},
       asset_manager_{device_, allocator_},
+      pipeline_cache_{device_, vk::default_pipeline_cache_path()},
       depth_format_{select_depth_format(device_.physical_device())},
       triangle_pass_{
           device_, pipeline_cache_, swapchain_.format(), depth_format_},
-      shadow_pass_{
-          device_, allocator_, depth_format_, config.shadow_resolution},
-      skybox_pass_{device_, allocator_, render::hdr_scene_color_format},
-      tone_map_pass_{device_, swapchain_.format()},
+      shadow_pass_{device_,
+                   allocator_,
+                   depth_format_,
+                   config.shadow_resolution,
+                   pipeline_cache_.handle()},
+      skybox_pass_{device_,
+                   allocator_,
+                   render::hdr_scene_color_format,
+                   depth_format_,
+                   pipeline_cache_.handle()},
+      tone_map_pass_{device_, swapchain_.format(), pipeline_cache_.handle()},
       bloom_pass_{device_,
                   allocator_,
                   swapchain_.extent(),
-                  render::hdr_scene_color_format},
-      compute_image_pass_{device_, allocator_, swapchain_.extent()},
-      particle_pass_{device_, allocator_, pipeline_cache_, swapchain_.format()}
+                  render::hdr_scene_color_format,
+                  pipeline_cache_.handle()},
+      compute_image_pass_{
+          device_, allocator_, swapchain_.extent(), pipeline_cache_.handle()},
+      particle_pass_{device_,
+                     allocator_,
+                     pipeline_cache_,
+                     render::hdr_scene_color_format,
+                     depth_format_}
 {
     try {
         compute_queue_policy_ = compute::choose_compute_queue_policy(
@@ -185,6 +194,7 @@ Renderer::Renderer(Window& window, RendererConfig config)
 Renderer::~Renderer()
 {
     wait_idle();
+    deferred_deletions_.collect(last_submission_);
     destroy_frame_contexts();
     destroy_swapchain_sync();
 }
@@ -205,7 +215,9 @@ bool Renderer::draw_frame(double delta_seconds, double elapsed_seconds)
                              VK_TRUE,
                              std::numeric_limits<std::uint64_t>::max()),
              "Failed while waiting for a frame fence.");
-    frame.deferred_deletions.flush();
+    completed_submission_ =
+        std::max(completed_submission_, frame.submission_serial);
+    deferred_deletions_.collect(completed_submission_);
 
     std::uint32_t image_index = 0;
     const VkResult acquire_result =
@@ -292,7 +304,10 @@ bool Renderer::draw_frame(double delta_seconds, double elapsed_seconds)
                                     asset_snapshot);
     auto simulation_step = compute::make_simulation_step(simulation_controls_);
     particle_settings_.seed = simulation_step.seed;
-    particle_pass_.prepare(particle_settings_, simulation_step);
+    particle_pass_.prepare(particle_settings_,
+                           simulation_step,
+                           deferred_deletions_,
+                           last_submission_);
     const auto camera_data = update_camera_buffer(frame, delta_seconds);
     update_lighting_buffer(frame);
     const auto shadow_data = update_shadow_buffer(frame);
@@ -308,12 +323,12 @@ bool Renderer::draw_frame(double delta_seconds, double elapsed_seconds)
                                      swapchain_.extent(),
                                      scene.directional_lights(),
                                      scene.point_lights());
-    record_command_buffer(frame.command_buffer,
-                          image_index,
-                          frame,
-                          shadow_data,
-                          simulation_step,
-                          elapsed_seconds);
+    auto image_states = record_command_buffer(frame.command_buffer,
+                                              image_index,
+                                              frame,
+                                              shadow_data,
+                                              simulation_step,
+                                              elapsed_seconds);
 
     // Chain both swapchain transitions to the semaphore operations.
     const auto swapchain_stage =
@@ -354,6 +369,8 @@ bool Renderer::draw_frame(double delta_seconds, double elapsed_seconds)
     check_vk(vkQueueSubmit2(
                  device_.graphics_queue(), 1, &submit_info, frame.in_flight),
              "Failed to submit graphics work.");
+    frame.submission_serial = ++last_submission_;
+    image_states_ = std::move(image_states);
 
     const VkSwapchainKHR swapchain_handle = swapchain_.handle();
     const VkPresentInfoKHR present_info{
@@ -519,7 +536,6 @@ void Renderer::destroy_frame_contexts() noexcept
 {
     const auto device = device_.logical_device();
     for (auto& frame : frames_) {
-        frame.deferred_deletions.flush();
         if (frame.in_flight != VK_NULL_HANDLE) {
             vkDestroyFence(device, frame.in_flight, nullptr);
             frame.in_flight = VK_NULL_HANDLE;
@@ -556,19 +572,29 @@ void Renderer::recreate_swapchain()
     }
 
     wait_idle();
+    completed_submission_ = last_submission_;
+    deferred_deletions_.collect(completed_submission_);
+    for (std::uint32_t index = 0; index < swapchain_.image_count(); ++index) {
+        image_states_.forget(swapchain_.image(index));
+    }
+    image_states_.forget(depth_image_.handle());
+    image_states_.forget(hdr_color_image_.handle());
+    image_states_.forget(bloom_pass_.extract_image());
+    image_states_.forget(bloom_pass_.blur_image());
+    image_states_.forget(compute_image_pass_.image());
     imgui_layer_->clear_debug_images();
     destroy_swapchain_sync();
     swapchain_.recreate(extent);
     create_depth_resources();
     create_hdr_resources();
-    bloom_pass_.recreate(swapchain_.extent(), render::hdr_scene_color_format);
+    bloom_pass_.recreate(swapchain_.extent(),
+                         render::hdr_scene_color_format,
+                         pipeline_cache_.handle());
     compute_image_pass_.recreate(swapchain_.extent());
-    particle_pass_.recreate(swapchain_.format());
     create_swapchain_sync();
     triangle_pass_.recreate(swapchain_.format(), depth_format_);
     mesh_pass_.recreate(render::hdr_scene_color_format, depth_format_);
-    skybox_pass_.recreate(render::hdr_scene_color_format);
-    tone_map_pass_.recreate(swapchain_.format());
+    tone_map_pass_.recreate(swapchain_.format(), pipeline_cache_.handle());
     update_post_process_descriptors();
     imgui_layer_->on_swapchain_recreated(
         swapchain_.format(),
@@ -706,13 +732,13 @@ render::ShadowGpuData Renderer::update_shadow_buffer(vk::FrameContext& frame)
     return shadow_data;
 }
 
-void Renderer::record_command_buffer(
-    VkCommandBuffer command_buffer,
-    std::uint32_t image_index,
-    const vk::FrameContext& frame,
-    const render::ShadowGpuData& shadow_data,
-    const compute::SimulationStep& simulation_step,
-    double elapsed_seconds)
+render::RenderGraphImageStates
+Renderer::record_command_buffer(VkCommandBuffer command_buffer,
+                                std::uint32_t image_index,
+                                const vk::FrameContext& frame,
+                                const render::ShadowGpuData& shadow_data,
+                                const compute::SimulationStep& simulation_step,
+                                double elapsed_seconds)
 {
     const VkCommandBufferBeginInfo begin_info{
         .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
@@ -740,13 +766,10 @@ void Renderer::record_command_buffer(
                                            hdr_color_image_.handle(),
                                            VK_IMAGE_ASPECT_COLOR_BIT,
                                            VK_IMAGE_LAYOUT_UNDEFINED);
-    // The mesh pass discards depth contents after the previous frame's writes.
-    const auto scene_depth =
-        graph.add_image("scene_depth",
-                        depth_image_.handle(),
-                        VK_IMAGE_ASPECT_DEPTH_BIT,
-                        VK_IMAGE_LAYOUT_UNDEFINED,
-                        render::AccessKind::depth_attachment_write);
+    const auto scene_depth = graph.add_image("scene_depth",
+                                             depth_image_.handle(),
+                                             VK_IMAGE_ASPECT_DEPTH_BIT,
+                                             VK_IMAGE_LAYOUT_UNDEFINED);
     const auto bloom_extract = graph.add_image("bloom_extract",
                                                bloom_pass_.extract_image(),
                                                VK_IMAGE_ASPECT_COLOR_BIT,
@@ -762,8 +785,11 @@ void Renderer::record_command_buffer(
     const auto gpu_particles =
         graph.add_buffer("gpu_particles",
                          particle_pass_.particle_buffer(),
-                         particle_pass_.particle_buffer_size());
-    // Discard the acquired image contents after the presentation engine is done.
+                         particle_pass_.particle_buffer_size(),
+                         render::AccessKind::storage_buffer_read_write,
+                         VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT |
+                             VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT);
+    // The acquire semaphore provides the execution scope for the presented image.
     const auto swapchain_image = graph.add_image("swapchain",
                                                  image,
                                                  VK_IMAGE_ASPECT_COLOR_BIT,
@@ -772,19 +798,28 @@ void Renderer::record_command_buffer(
     const auto shadow_pass = graph.add_pass("Directional Shadow Pass");
     graph.use_image(
         shadow_pass, shadow_depth, render::AccessKind::depth_attachment_write);
-    const auto clear_pass = graph.add_pass("HDR Clear Pass");
+    const auto particle_update_pass = graph.add_pass("GPU Particle Update");
+    if (simulation_step.should_dispatch) {
+        graph.use_buffer(particle_update_pass,
+                         gpu_particles,
+                         render::AccessKind::storage_buffer_read_write);
+    }
+    const auto compute_image_pass = graph.add_pass("Compute Image Pass");
+    graph.use_image(compute_image_pass,
+                    compute_output,
+                    render::AccessKind::storage_image_write);
+    const auto hdr_scene_pass = graph.add_pass("HDR Scene Pass");
     graph.use_image(
-        clear_pass, hdr_color, render::AccessKind::color_attachment_write);
-    const auto skybox_pass = graph.add_pass("Skybox Pass");
-    graph.use_image(skybox_pass,
+        hdr_scene_pass, shadow_depth, render::AccessKind::sampled_read);
+    graph.use_image(hdr_scene_pass,
                     hdr_color,
                     render::AccessKind::color_attachment_read_write);
-    const auto mesh_pass = graph.add_pass("Mesh Pass");
-    graph.use_image(mesh_pass, shadow_depth, render::AccessKind::sampled_read);
-    graph.use_image(
-        mesh_pass, hdr_color, render::AccessKind::color_attachment_read_write);
-    graph.use_image(
-        mesh_pass, scene_depth, render::AccessKind::depth_attachment_write);
+    graph.use_image(hdr_scene_pass,
+                    scene_depth,
+                    render::AccessKind::depth_attachment_write);
+    graph.use_buffer(hdr_scene_pass,
+                     gpu_particles,
+                     render::AccessKind::vertex_storage_buffer_read);
     const auto bloom_extract_pass = graph.add_pass("Bloom Extract Pass");
     graph.use_image(
         bloom_extract_pass, hdr_color, render::AccessKind::sampled_read);
@@ -810,21 +845,6 @@ void Renderer::record_command_buffer(
     graph.use_image(tone_map_pass,
                     swapchain_image,
                     render::AccessKind::color_attachment_write);
-    const auto particle_update_pass = graph.add_pass("GPU Particle Update");
-    graph.use_buffer(particle_update_pass,
-                     gpu_particles,
-                     render::AccessKind::storage_buffer_read_write);
-    const auto particle_render_pass = graph.add_pass("GPU Particle Render");
-    graph.use_buffer(particle_render_pass,
-                     gpu_particles,
-                     render::AccessKind::vertex_storage_buffer_read);
-    graph.use_image(particle_render_pass,
-                    swapchain_image,
-                    render::AccessKind::color_attachment_read_write);
-    const auto compute_image_pass = graph.add_pass("Compute Image Pass");
-    graph.use_image(compute_image_pass,
-                    compute_output,
-                    render::AccessKind::storage_image_write);
     const auto imgui_pass = graph.add_pass("Dear ImGui Overlay");
     graph.use_image(imgui_pass,
                     swapchain_image,
@@ -836,7 +856,7 @@ void Renderer::record_command_buffer(
     graph.use_image(imgui_pass, shadow_depth, render::AccessKind::sampled_read);
     const auto present_pass = graph.add_pass("Present");
     graph.use_image(present_pass, swapchain_image, render::AccessKind::present);
-    const auto compiled_graph = graph.compile();
+    auto compiled_graph = graph.compile(image_states_);
 
     {
         const vk::ScopedCommandLabel frame_label{
@@ -851,38 +871,28 @@ void Renderer::record_command_buffer(
         }
 
         {
-            const vk::ScopedCommandLabel clear_label{
-                command_buffer, "HDR Clear Pass", 0.2F, 0.8F, 0.3F};
             compiled_graph.emit_barriers_for_pass(command_buffer,
-                                                  "HDR Clear Pass");
-            const auto clear_color =
-                imgui_layer_->use_debug_clear_color()
-                    ? imgui_layer_->debug_clear_color()
-                    : passes::animated_clear_color(elapsed_seconds);
-            clear_pass_.begin(command_buffer,
-                              hdr_color_image_.view(),
-                              VK_NULL_HANDLE,
-                              extent,
-                              clear_color);
-            clear_pass_.end(command_buffer);
+                                                  "GPU Particle Update");
+            const vk::ScopedCommandLabel particle_update_label{
+                command_buffer, "GPU Particle Update", 1.0F, 0.45F, 0.1F};
+            particle_pass_.record_update(
+                command_buffer, particle_settings_, simulation_step);
         }
 
         {
             compiled_graph.emit_barriers_for_pass(command_buffer,
-                                                  "Skybox Pass");
-            const vk::ScopedCommandLabel skybox_label{
-                command_buffer, "Skybox Pass", 0.15F, 0.3F, 0.95F};
-            skybox_pass_.record(command_buffer,
-                                hdr_color_image_.view(),
-                                extent,
-                                frame,
-                                environment_settings_.skybox_enabled);
+                                                  "Compute Image Pass");
+            const vk::ScopedCommandLabel compute_label{
+                command_buffer, "Compute Image Pass", 0.1F, 0.7F, 0.95F};
+            compute_image_pass_.record(
+                command_buffer, elapsed_seconds, compute_image_settings_);
         }
 
         {
-            compiled_graph.emit_barriers_for_pass(command_buffer, "Mesh Pass");
-            const vk::ScopedCommandLabel mesh_label{
-                command_buffer, "Mesh Pass", 0.2F, 0.8F, 0.3F};
+            compiled_graph.emit_barriers_for_pass(command_buffer,
+                                                  "HDR Scene Pass");
+            const vk::ScopedCommandLabel scene_label{
+                command_buffer, "HDR Scene Pass", 0.2F, 0.8F, 0.3F};
             const auto clear_color =
                 imgui_layer_->use_debug_clear_color()
                     ? imgui_layer_->debug_clear_color()
@@ -891,10 +901,14 @@ void Renderer::record_command_buffer(
                               hdr_color_image_.view(),
                               depth_image_.view(),
                               extent,
-                              clear_color,
-                              VK_ATTACHMENT_LOAD_OP_LOAD,
-                              VK_ATTACHMENT_LOAD_OP_CLEAR);
+                              clear_color);
+            skybox_pass_.record(command_buffer,
+                                extent,
+                                frame,
+                                environment_settings_.skybox_enabled);
             mesh_pass_.record(command_buffer, extent, frame, draws);
+            particle_pass_.record_render(
+                command_buffer, extent, particle_settings_);
             clear_pass_.end(command_buffer);
         }
 
@@ -940,33 +954,6 @@ void Renderer::record_command_buffer(
 
         {
             compiled_graph.emit_barriers_for_pass(command_buffer,
-                                                  "GPU Particle Update");
-            const vk::ScopedCommandLabel particle_update_label{
-                command_buffer, "GPU Particle Update", 1.0F, 0.45F, 0.1F};
-            particle_pass_.record_update(
-                command_buffer, particle_settings_, simulation_step);
-        }
-
-        {
-            compiled_graph.emit_barriers_for_pass(command_buffer,
-                                                  "GPU Particle Render");
-            const vk::ScopedCommandLabel particle_render_label{
-                command_buffer, "GPU Particle Render", 1.0F, 0.55F, 0.15F};
-            particle_pass_.record_render(
-                command_buffer, image_view, extent, particle_settings_);
-        }
-
-        {
-            compiled_graph.emit_barriers_for_pass(command_buffer,
-                                                  "Compute Image Pass");
-            const vk::ScopedCommandLabel compute_label{
-                command_buffer, "Compute Image Pass", 0.1F, 0.7F, 0.95F};
-            compute_image_pass_.record(
-                command_buffer, elapsed_seconds, compute_image_settings_);
-        }
-
-        {
-            compiled_graph.emit_barriers_for_pass(command_buffer,
                                                   "Dear ImGui Overlay");
             imgui_layer_->render(command_buffer, image_view, extent);
         }
@@ -976,6 +963,7 @@ void Renderer::record_command_buffer(
 
     check_vk(vkEndCommandBuffer(command_buffer),
              "Failed to end command buffer.");
+    return std::move(compiled_graph.final_image_states);
 }
 
 } // namespace lg

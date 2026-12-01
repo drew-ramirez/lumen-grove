@@ -14,10 +14,10 @@ namespace {
 [[nodiscard]] glm::mat4 shadow_projection()
 {
     constexpr float bounds = 8.0F;
-    auto projection =
-        glm::orthoRH_ZO(-bounds, bounds, -bounds, bounds, 0.1F, 24.0F);
-    projection[1][1] *= -1.0F;
-    return projection;
+    constexpr float near_plane = 0.1F;
+    constexpr float far_plane = 24.0F;
+    return glm::orthoRH_ZO(
+        -bounds, bounds, -bounds, bounds, far_plane, near_plane);
 }
 
 [[nodiscard]] glm::mat4 directional_light_view_projection(glm::vec3 direction)

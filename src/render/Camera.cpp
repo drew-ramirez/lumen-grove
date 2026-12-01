@@ -39,10 +39,10 @@ glm::mat4 camera_view_matrix(const Camera& camera)
 
 glm::mat4 camera_projection_matrix(const Camera& camera, float aspect_ratio)
 {
-    return math::vulkan_perspective_rh(camera.vertical_fov_radians,
-                                       aspect_ratio,
-                                       camera.near_plane,
-                                       camera.far_plane);
+    return math::vulkan_reversed_perspective_rh(camera.vertical_fov_radians,
+                                                aspect_ratio,
+                                                camera.near_plane,
+                                                camera.far_plane);
 }
 
 CameraGpuData camera_gpu_data(const Camera& camera, float aspect_ratio)

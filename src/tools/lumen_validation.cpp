@@ -1,14 +1,16 @@
 #include "app/Application.hpp"
 #include "core/Logger.hpp"
 #include "passes/ClearPass.hpp"
-#include "passes/TrianglePass.hpp"
+#include "render/Camera.hpp"
 #include "render/RenderGraph.hpp"
+#include "render/RenderState.hpp"
 #include "vk/Buffer.hpp"
 #include "vk/Commands.hpp"
 #include "vk/Device.hpp"
 #include "vk/Image.hpp"
 #include "vk/Memory.hpp"
-#include "vk/PipelineCache.hpp"
+#include "vk/Pipeline.hpp"
+#include "vk/ShaderModule.hpp"
 #include "vk/Validation.hpp"
 #include "vk/VulkanContext.hpp"
 
@@ -16,22 +18,39 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
+#include <filesystem>
 #include <iostream>
 #include <span>
 #include <stdexcept>
 #include <string_view>
 #include <vector>
 
+#include <glm/gtc/constants.hpp>
+
 namespace {
 
 constexpr VkExtent2D extent{.width = 64, .height = 64};
 constexpr VkFormat color_format = VK_FORMAT_R8G8B8A8_UNORM;
+constexpr VkFormat depth_format = VK_FORMAT_D32_SFLOAT;
 constexpr std::size_t pixel_bytes = 4;
 constexpr std::size_t image_bytes = extent.width * extent.height * pixel_bytes;
 constexpr std::string_view clear_pass_name = "Offscreen clear";
 constexpr std::string_view triangle_pass_name = "Offscreen triangle";
 constexpr std::string_view copy_pass_name = "Offscreen copy";
 constexpr std::string_view host_pass_name = "Offscreen readback";
+
+struct DepthDraw {
+    glm::mat4 projection;
+    glm::vec4 color_distance;
+    glm::vec4 placement;
+};
+
+static_assert(sizeof(DepthDraw) == 96);
+constexpr VkPushConstantRange depth_draw_range{
+    .stageFlags = VK_SHADER_STAGE_VERTEX_BIT,
+    .offset = 0,
+    .size = sizeof(DepthDraw),
+};
 
 void check_vk(VkResult result, const char* message)
 {
@@ -40,9 +59,49 @@ void check_vk(VkResult result, const char* message)
     }
 }
 
+void draw_depth_triangles(VkCommandBuffer command_buffer,
+                          const lg::vk::GraphicsPipeline& pipeline)
+{
+    const auto viewport = lg::render::world_viewport(extent);
+    const VkRect2D scissor{.offset = VkOffset2D{}, .extent = extent};
+    vkCmdBindPipeline(
+        command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline.handle());
+    vkCmdSetViewport(command_buffer, 0, 1, &viewport);
+    vkCmdSetScissor(command_buffer, 0, 1, &scissor);
+
+    const lg::Camera camera{
+        .vertical_fov_radians = glm::half_pi<float>(),
+        .near_plane = 0.1F,
+        .far_plane = 16.0F,
+    };
+    const auto projection = lg::camera_projection_matrix(camera, 1.0F);
+    constexpr glm::vec4 near_green{0.0F, 1.0F, 0.0F, 1.0F};
+    constexpr glm::vec4 far_red{1.0F, 0.0F, 0.0F, 4.0F};
+    constexpr glm::vec4 left{-0.47F, 0.25F, 0.0F, 0.0F};
+    constexpr glm::vec4 right{0.47F, 0.25F, 0.0F, 0.0F};
+    constexpr glm::vec4 back_facing{0.0F, -0.5F, 1.0F, 0.0F};
+    const std::array draws{
+        DepthDraw{projection, near_green, left},
+        DepthDraw{projection, far_red, left},
+        DepthDraw{projection, far_red, right},
+        DepthDraw{projection, near_green, right},
+        DepthDraw{projection, near_green, back_facing},
+    };
+    for (const auto& draw : draws) {
+        vkCmdPushConstants(command_buffer,
+                           pipeline.layout(),
+                           depth_draw_range.stageFlags,
+                           depth_draw_range.offset,
+                           depth_draw_range.size,
+                           &draw);
+        vkCmdDraw(command_buffer, 3, 1, 0, 0);
+    }
+}
+
 void record_offscreen_triangle(VkCommandBuffer command_buffer,
-                               const lg::passes::TrianglePass& triangle,
+                               const lg::vk::GraphicsPipeline& pipeline,
                                const lg::vk::Image& color,
+                               const lg::vk::Image& depth,
                                const lg::vk::Buffer& readback)
 {
     using lg::render::AccessKind;
@@ -52,6 +111,10 @@ void record_offscreen_triangle(VkCommandBuffer command_buffer,
                                        color.handle(),
                                        VK_IMAGE_ASPECT_COLOR_BIT,
                                        VK_IMAGE_LAYOUT_UNDEFINED);
+    const auto depth_image = graph.add_image("Validation depth",
+                                             depth.handle(),
+                                             VK_IMAGE_ASPECT_DEPTH_BIT,
+                                             VK_IMAGE_LAYOUT_UNDEFINED);
     const auto buffer = graph.add_buffer(
         "Validation readback", readback.handle(), readback.size());
     const auto clear_pass = graph.add_pass(clear_pass_name);
@@ -59,6 +122,8 @@ void record_offscreen_triangle(VkCommandBuffer command_buffer,
     const auto triangle_pass = graph.add_pass(triangle_pass_name);
     graph.use_image(
         triangle_pass, image, AccessKind::color_attachment_read_write);
+    graph.use_image(
+        triangle_pass, depth_image, AccessKind::depth_attachment_write);
     const auto copy_pass = graph.add_pass(copy_pass_name);
     graph.use_image(copy_pass, image, AccessKind::transfer_image_read);
     graph.use_buffer(copy_pass, buffer, AccessKind::transfer_buffer_write);
@@ -75,11 +140,11 @@ void record_offscreen_triangle(VkCommandBuffer command_buffer,
     compiled.emit_barriers_for_pass(command_buffer, triangle_pass_name);
     clear.begin(command_buffer,
                 color.view(),
-                VK_NULL_HANDLE,
+                depth.view(),
                 extent,
                 black,
                 VK_ATTACHMENT_LOAD_OP_LOAD);
-    triangle.record(command_buffer, extent);
+    draw_depth_triangles(command_buffer, pipeline);
     clear.end(command_buffer);
 
     compiled.emit_barriers_for_pass(command_buffer, copy_pass_name);
@@ -120,6 +185,16 @@ void draw_and_read_back(const lg::vk::Device& device,
             .debug_name = "Validation color",
         },
     };
+    const lg::vk::Image depth{
+        allocator,
+        lg::vk::ImageCreateInfo{
+            .extent = extent,
+            .format = depth_format,
+            .usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT,
+            .aspect = VK_IMAGE_ASPECT_DEPTH_BIT,
+            .debug_name = "Validation depth",
+        },
+    };
     const lg::vk::Buffer readback{
         allocator,
         lg::vk::BufferCreateInfo{
@@ -131,11 +206,32 @@ void draw_and_read_back(const lg::vk::Device& device,
             .debug_name = "Validation readback",
         },
     };
-    lg::vk::PipelineCache pipeline_cache{};
-    const lg::passes::TrianglePass triangle{
-        device, pipeline_cache, color_format, VK_FORMAT_UNDEFINED};
-
     const auto vk_device = device.logical_device();
+    const std::filesystem::path shader_dir{LG_SHADER_DIR};
+    const lg::vk::ShaderModule vertex_shader{
+        vk_device, shader_dir / "raster/validation_depth.vert.spv"};
+    const lg::vk::ShaderModule fragment_shader{
+        vk_device, shader_dir / "raster/triangle.frag.spv"};
+    const lg::vk::ShaderInterfaceSpec shader_spec{
+        .name = "Validation depth",
+        .push_constants = {{.stages = depth_draw_range.stageFlags,
+                            .size = depth_draw_range.size,
+                            .name = "DepthDraw"}},
+    };
+    const lg::vk::GraphicsPipeline pipeline{
+        vk_device,
+        lg::vk::GraphicsPipelineCreateInfo{
+            .color_format = color_format,
+            .depth_format = depth_format,
+            .render_state = {.cull_mode = VK_CULL_MODE_BACK_BIT,
+                             .depth_test_enabled = true,
+                             .depth_write_enabled = true},
+            .vertex_shader = &vertex_shader,
+            .fragment_shader = &fragment_shader,
+            .push_constant_ranges = std::span{&depth_draw_range, 1},
+            .shader_interface = &shader_spec,
+            .debug_name = "Validation depth",
+        }};
     const auto pool = lg::vk::create_command_pool(
         vk_device, device.queue_families().graphics);
     try {
@@ -149,7 +245,8 @@ void draw_and_read_back(const lg::vk::Device& device,
         };
         check_vk(vkBeginCommandBuffer(command_buffer, &begin),
                  "Failed to begin validation command buffer.");
-        record_offscreen_triangle(command_buffer, triangle, color, readback);
+        record_offscreen_triangle(
+            command_buffer, pipeline, color, depth, readback);
         check_vk(vkEndCommandBuffer(command_buffer),
                  "Failed to end validation command buffer.");
 
@@ -183,15 +280,25 @@ void draw_and_read_back(const lg::vk::Device& device,
 
     std::array<std::uint8_t, image_bytes> pixels{};
     readback.read(std::as_writable_bytes(std::span{pixels}));
-    constexpr auto center =
-        ((extent.height / 2) * extent.width + extent.width / 2) * pixel_bytes;
-    if (pixels.at(0) != 0 || pixels.at(1) != 0 || pixels.at(2) != 0 ||
-        pixels.at(3) != 255 || pixels.at(center) <= 32 ||
-        pixels.at(center + 1) <= 32 || pixels.at(center + 2) <= 32 ||
-        pixels.at(center + 3) != 255) {
-        throw std::runtime_error("Offscreen triangle readback did not match.");
+    const auto pixel = [&pixels](std::size_t x, std::size_t y) {
+        const auto index = (y * extent.width + x) * pixel_bytes;
+        return std::array{pixels.at(index),
+                          pixels.at(index + 1),
+                          pixels.at(index + 2),
+                          pixels.at(index + 3)};
+    };
+    constexpr std::array<std::uint8_t, 4> black{0, 0, 0, 255};
+    constexpr std::array<std::uint8_t, 4> green{0, 255, 0, 255};
+    if (pixel(17, 24) != green || pixel(47, 24) != green) {
+        throw std::runtime_error(
+            "Offscreen reversed-Z draw order or viewport did not match.");
     }
-    lg::log().info("Offscreen triangle readback passed");
+    if (pixel(32, 48) != black || pixel(0, 0) != black) {
+        throw std::runtime_error(
+            "Offscreen back-face culling or clear color did not match.");
+    }
+    lg::log().info("Offscreen triangle readback passed with reversed-Z and "
+                   "back-face culling");
 }
 
 int run(int argc, char** argv)

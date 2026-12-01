@@ -1,9 +1,9 @@
 #pragma once
 
 #include "vk/Buffer.hpp"
-#include "vk/DeletionQueue.hpp"
-
 #include <volk.h>
+
+#include <cstdint>
 
 namespace lg::vk {
 
@@ -17,7 +17,7 @@ struct FrameContext {
     Buffer shadow_buffer{};
     VkDescriptorSet global_descriptor_set{VK_NULL_HANDLE};
     VkDescriptorSet skybox_descriptor_set{VK_NULL_HANDLE};
-    DeletionQueue deferred_deletions{};
+    std::uint64_t submission_serial{0};
 };
 
 } // namespace lg::vk

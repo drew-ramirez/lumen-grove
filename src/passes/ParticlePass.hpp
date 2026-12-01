@@ -4,13 +4,14 @@
 #include "compute/ParticleSim.hpp"
 #include "compute/SimulationControls.hpp"
 #include "vk/Buffer.hpp"
+#include "vk/DeletionQueue.hpp"
 #include "vk/Descriptor.hpp"
 #include "vk/PipelineCache.hpp"
 #include "vk/ShaderModule.hpp"
 
 #include <volk.h>
 
-#include <optional>
+#include <memory>
 
 namespace lg::vk {
 class Allocator;
@@ -25,31 +26,32 @@ class ParticlePass {
     ParticlePass(const vk::Device& device,
                  const vk::Allocator& allocator,
                  vk::PipelineCache& pipeline_cache,
-                 VkFormat color_format);
+                 VkFormat color_format,
+                 VkFormat depth_format);
 
     ParticlePass(const ParticlePass&) = delete;
     ParticlePass& operator=(const ParticlePass&) = delete;
     ParticlePass(ParticlePass&&) = delete;
     ParticlePass& operator=(ParticlePass&&) = delete;
 
-    void recreate(VkFormat color_format);
     void prepare(const compute::ParticleSimSettings& settings,
-                 const compute::SimulationStep& step);
+                 const compute::SimulationStep& step,
+                 vk::DeferredDeletionQueue& deletions,
+                 std::uint64_t last_submission);
     void record_update(VkCommandBuffer command_buffer,
                        const compute::ParticleSimSettings& settings,
                        const compute::SimulationStep& step);
     void record_render(VkCommandBuffer command_buffer,
-                       VkImageView target_view,
                        VkExtent2D extent,
                        const compute::ParticleSimSettings& settings) const;
 
     [[nodiscard]] VkBuffer particle_buffer() const noexcept
     {
-        return particle_buffer_.handle();
+        return storage_ ? storage_->buffer.handle() : VK_NULL_HANDLE;
     }
     [[nodiscard]] VkDeviceSize particle_buffer_size() const noexcept
     {
-        return particle_buffer_.size();
+        return storage_ ? storage_->buffer.size() : 0;
     }
     [[nodiscard]] const compute::ParticleRenderStats& stats() const noexcept
     {
@@ -57,10 +59,15 @@ class ParticlePass {
     }
 
   private:
-    void create_pipelines(VkFormat color_format);
-    void create_descriptor_set();
-    void create_particle_buffer(const compute::ParticleSimSettings& settings);
-    void reset_particles(const compute::ParticleSimSettings& settings);
+    struct Storage {
+        vk::Buffer buffer{};
+        vk::DescriptorPool descriptors{};
+        VkDescriptorSet set{VK_NULL_HANDLE};
+    };
+
+    void create_pipelines(VkFormat color_format, VkFormat depth_format);
+    [[nodiscard]] std::shared_ptr<Storage>
+    create_storage(const compute::ParticleSimSettings& settings) const;
     void emit_host_to_compute_barrier(VkCommandBuffer command_buffer) const;
 
     VkDevice device_{VK_NULL_HANDLE};
@@ -70,10 +77,8 @@ class ParticlePass {
     vk::PipelineView render_pipeline_{};
     vk::ShaderModule vertex_shader_{};
     vk::ShaderModule fragment_shader_{};
-    vk::DescriptorPool descriptor_pool_{};
-    VkDescriptorSet descriptor_set_{VK_NULL_HANDLE};
-    vk::Buffer particle_buffer_{};
-    std::optional<compute::ParticleSimSettings> current_settings_{};
+    std::shared_ptr<Storage> storage_{};
+    compute::ParticleSimSettings current_settings_{};
     compute::ParticleRenderStats stats_{};
 };
 

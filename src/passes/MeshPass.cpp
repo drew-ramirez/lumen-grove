@@ -306,14 +306,7 @@ void MeshPass::record(VkCommandBuffer command_buffer,
         throw std::runtime_error("Mesh descriptors were not created.");
     }
 
-    const VkViewport viewport{
-        .x = 0.0F,
-        .y = 0.0F,
-        .width = static_cast<float>(extent.width),
-        .height = static_cast<float>(extent.height),
-        .minDepth = 0.0F,
-        .maxDepth = 1.0F,
-    };
+    const auto viewport = render::world_viewport(extent);
     const VkRect2D scissor{
         .offset = VkOffset2D{.x = 0, .y = 0},
         .extent = extent,
