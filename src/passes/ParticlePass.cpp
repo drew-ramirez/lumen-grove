@@ -64,7 +64,6 @@ ParticlePass::ParticlePass(const vk::Device& device,
           device_, assets::shader_path("raster/particle_billboard.frag.spv")}
 {
     create_pipelines(color_format, depth_format);
-    storage_ = create_storage(current_settings_);
 }
 
 void ParticlePass::prepare(const compute::ParticleSimSettings& settings,

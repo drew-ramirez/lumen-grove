@@ -719,6 +719,12 @@ void verify_scene_switch(const lg::ApplicationConfig& config,
     }
     draw_until(frames);
     const auto& stats = renderer.stats();
+    if (std::ranges::any_of(stats.gpu_pass_timings, [](const auto& pass) {
+            return pass.name == "GPU Particle Update";
+        })) {
+        throw std::runtime_error(
+            "The particle preview ran during scene loading.");
+    }
     if (stats.gpu_memory.heap_count == 0 ||
         (stats.gpu_timestamps_supported &&
          (stats.gpu_pass_timings.empty() || stats.gpu_frame_time_ms <= 0.0))) {

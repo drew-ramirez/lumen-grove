@@ -260,6 +260,7 @@ void Renderer::activate_scene(assets::GltfSceneAssets candidate,
     scene_assets_ = std::move(candidate);
     physics_ = std::move(next_physics);
     audio_ = std::move(next_audio);
+    particle_settings_.preview_enabled = false;
     frame_camera_to_scene(scene_assets_.stats.bounds_sphere);
     if (const auto exposure = active_scene().metadata().exposure) {
         tone_map_settings_.exposure = *exposure;
@@ -370,7 +371,9 @@ bool Renderer::draw_frame(double delta_seconds,
         compute_queue_policy_, async_compute_settings_);
     buffer_update_stats_ = compute::make_buffer_update_stats(
         buffer_update_settings_, static_cast<float>(elapsed_seconds));
-    const auto particle_stats = particle_pass_.stats();
+    const auto particle_stats = particle_settings_.preview_enabled
+                                    ? particle_pass_.stats()
+                                    : compute::ParticleRenderStats{};
     spatial_hash_settings_.max_items = particle_settings_.particle_count;
     spatial_hash_stats_ = compute::make_spatial_hash_debug_stats(
         spatial_hash_settings_, particle_settings_.particle_count);
@@ -424,11 +427,13 @@ bool Renderer::draw_frame(double delta_seconds,
                                     advanced_raster_settings_,
                                     asset_snapshot);
     auto simulation_step = compute::make_simulation_step(simulation_controls_);
-    particle_settings_.seed = simulation_step.seed;
-    particle_pass_.prepare(particle_settings_,
-                           simulation_step,
-                           deferred_deletions_,
-                           last_submission_);
+    if (particle_settings_.preview_enabled) {
+        particle_settings_.seed = simulation_step.seed;
+        particle_pass_.prepare(particle_settings_,
+                               simulation_step,
+                               deferred_deletions_,
+                               last_submission_);
+    }
     const auto camera_data =
         update_camera_buffer(frame, delta_seconds, interpolation);
     update_lighting_buffer(frame);
@@ -940,13 +945,6 @@ Renderer::record_command_buffer(VkCommandBuffer command_buffer,
                                                 compute_image_pass_.image(),
                                                 VK_IMAGE_ASPECT_COLOR_BIT,
                                                 VK_IMAGE_LAYOUT_UNDEFINED);
-    const auto gpu_particles =
-        graph.add_buffer("gpu_particles",
-                         particle_pass_.particle_buffer(),
-                         particle_pass_.particle_buffer_size(),
-                         render::AccessKind::storage_buffer_read_write,
-                         VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT |
-                             VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT);
     // The acquire semaphore provides the execution scope for the presented image.
     const auto swapchain_image = graph.add_image("swapchain",
                                                  image,
@@ -956,11 +954,22 @@ Renderer::record_command_buffer(VkCommandBuffer command_buffer,
     const auto shadow_pass = graph.add_pass("Directional Shadow Pass");
     graph.use_image(
         shadow_pass, shadow_depth, render::AccessKind::depth_attachment_write);
-    const auto particle_update_pass = graph.add_pass("GPU Particle Update");
-    if (simulation_step.should_dispatch) {
-        graph.use_buffer(particle_update_pass,
-                         gpu_particles,
-                         render::AccessKind::storage_buffer_read_write);
+    std::optional<std::uint32_t> gpu_particles;
+    if (particle_settings_.preview_enabled) {
+        gpu_particles =
+            graph.add_buffer("gpu_particles",
+                             particle_pass_.particle_buffer(),
+                             particle_pass_.particle_buffer_size(),
+                             render::AccessKind::storage_buffer_read_write,
+                             VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT |
+                                 VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT);
+        if (simulation_step.should_dispatch) {
+            const auto particle_update_pass =
+                graph.add_pass("GPU Particle Update");
+            graph.use_buffer(particle_update_pass,
+                             *gpu_particles,
+                             render::AccessKind::storage_buffer_read_write);
+        }
     }
     const auto compute_image_pass = graph.add_pass("Compute Image Pass");
     graph.use_image(compute_image_pass,
@@ -975,9 +984,11 @@ Renderer::record_command_buffer(VkCommandBuffer command_buffer,
     graph.use_image(hdr_scene_pass,
                     scene_depth,
                     render::AccessKind::depth_attachment_write);
-    graph.use_buffer(hdr_scene_pass,
-                     gpu_particles,
-                     render::AccessKind::vertex_storage_buffer_read);
+    if (gpu_particles) {
+        graph.use_buffer(hdr_scene_pass,
+                         *gpu_particles,
+                         render::AccessKind::vertex_storage_buffer_read);
+    }
     const auto bloom_extract_pass = graph.add_pass("Bloom Extract Pass");
     graph.use_image(
         bloom_extract_pass, hdr_color, render::AccessKind::sampled_read);
@@ -1049,7 +1060,7 @@ Renderer::record_command_buffer(VkCommandBuffer command_buffer,
                 });
         }
 
-        {
+        if (gpu_particles && simulation_step.should_dispatch) {
             const auto timing = gpu_profiler_.time_pass(
                 command_buffer, current_frame_, "GPU Particle Update");
             compiled_graph.emit_barriers_for_pass(command_buffer,
@@ -1092,8 +1103,10 @@ Renderer::record_command_buffer(VkCommandBuffer command_buffer,
                                 frame,
                                 environment_settings_.skybox_enabled);
             mesh_pass_.record(command_buffer, extent, frame, draws);
-            particle_pass_.record_render(
-                command_buffer, extent, particle_settings_);
+            if (gpu_particles) {
+                particle_pass_.record_render(
+                    command_buffer, extent, particle_settings_);
+            }
             clear_pass_.end(command_buffer);
         }
 

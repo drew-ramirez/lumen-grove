@@ -537,6 +537,8 @@ void ImGuiLayer::build_debug_panel(
                     simulation_counters.dispatch_group_count);
 
         ImGui::SeparatorText("GPU particles");
+        ImGui::Checkbox("Preview particles",
+                        &particle_settings.preview_enabled);
         int particle_count = static_cast<int>(particle_settings.particle_count);
         ImGui::SliderInt("Particle count", &particle_count, 1, 65536);
         particle_settings.particle_count =
