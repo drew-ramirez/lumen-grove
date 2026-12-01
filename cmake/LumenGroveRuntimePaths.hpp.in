@@ -8,5 +8,7 @@ inline constexpr char development_data[] =
     R"lg_path(@LUMEN_GROVE_SOURCE_DIR@/data)lg_path";
 inline constexpr char development_shaders[] =
     R"lg_path(@LUMEN_GROVE_BINARY_DIR@/shaders)lg_path";
+inline constexpr char development_spacetime_data[] =
+    R"lg_path(@LUMEN_GROVE_BINARY_DIR@/generated/spacetime)lg_path";
 
 } // namespace lg::assets

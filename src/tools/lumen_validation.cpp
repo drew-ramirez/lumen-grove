@@ -4,6 +4,7 @@
 #include "assets/GltfLoader.hpp"
 #include "core/Logger.hpp"
 #include "passes/ClearPass.hpp"
+#include "passes/PathTracePass.hpp"
 #include "passes/ToneMapPass.hpp"
 #include "platform/Window.hpp"
 #include "render/Camera.hpp"
@@ -496,6 +497,29 @@ void verify_texture_samplers(const lg::vk::Device& device,
     lg::log().info("Texture sampler reuse and image lifetime checks passed");
 }
 
+void verify_path_trace_preview(const lg::vk::Device& device,
+                               const lg::vk::Allocator& allocator)
+{
+    const lg::passes::PathTracePass preview{device, allocator, extent};
+    submit_offscreen(device, [&](VkCommandBuffer command_buffer) {
+        using lg::render::AccessKind;
+        constexpr std::string_view pass_name = "Path trace preview";
+        lg::render::RenderGraph graph;
+        const auto pass = graph.add_pass(pass_name);
+        for (const auto image :
+             {preview.raw_image(), preview.denoised_image()}) {
+            const auto target = graph.add_image("Path trace preview image",
+                                                image,
+                                                VK_IMAGE_ASPECT_COLOR_BIT,
+                                                VK_IMAGE_LAYOUT_UNDEFINED);
+            graph.use_image(pass, target, AccessKind::storage_image_write);
+        }
+        graph.compile().emit_barriers_for_pass(command_buffer, pass_name);
+        preview.record(command_buffer, {.enabled = true});
+    });
+    lg::log().info("Path tracing and denoise dispatch passed");
+}
+
 void verify_staging_ring(const lg::vk::Device& device,
                          const lg::vk::Allocator& allocator)
 {
@@ -676,6 +700,7 @@ void verify_scene_switch(const lg::ApplicationConfig& config,
                           lg::assets::asset_path(
                               "models/gltf/boombox/BoomBox.gltf"))},
             .scene_path = config.scene_path,
+            .spacetime_mode = config.spacetime_mode,
         }};
 
     constexpr double frame_time = 1.0 / 60.0;
@@ -725,6 +750,14 @@ void verify_scene_switch(const lg::ApplicationConfig& config,
         throw std::runtime_error(
             "The particle preview ran during scene loading.");
     }
+    if (lg::spacetime::is_spacetime_enabled(config.spacetime_mode) &&
+        stats.gpu_timestamps_supported &&
+        std::ranges::none_of(stats.gpu_pass_timings, [](const auto& pass) {
+            return pass.name == "Spacetime Pass";
+        })) {
+        throw std::runtime_error(
+            "Spacetime frame profiling did not measure the pass.");
+    }
     if (stats.gpu_memory.heap_count == 0 ||
         (stats.gpu_timestamps_supported &&
          (stats.gpu_pass_timings.empty() || stats.gpu_frame_time_ms <= 0.0))) {
@@ -747,7 +780,7 @@ int run(int argc, char** argv)
             << "lumen_validation [--offscreen | --windowed | --scene-switch] "
                "[--sync-validation] [--gpu-assisted-validation]\n"
             << "Windowed options: --frames N, --gltf PATH or --scene PATH, "
-               "--shadow-resolution N\n";
+               "--shadow-resolution N, --spacetime MODE\n";
         return EXIT_SUCCESS;
     }
     const bool scene_switch = mode == "--scene-switch";
@@ -787,9 +820,10 @@ int run(int argc, char** argv)
                 "Windowed validation ended before all frames rendered.");
         }
     } else {
-        if (config.max_frames || config.gltf_scene_path || config.scene_path) {
-            throw std::invalid_argument(
-                "--frames, --gltf, and --scene require --windowed.");
+        if (config.max_frames || config.gltf_scene_path || config.scene_path ||
+            lg::spacetime::is_spacetime_enabled(config.spacetime_mode)) {
+            throw std::invalid_argument("--frames, --gltf, --scene, and "
+                                        "--spacetime require --windowed.");
         }
         lg::initialize_logger();
         const lg::vk::VulkanContext context{
@@ -801,6 +835,7 @@ int run(int argc, char** argv)
         verify_staging_ring(device, allocator);
         verify_asset_bundles(device, allocator);
         verify_texture_samplers(device, allocator);
+        verify_path_trace_preview(device, allocator);
     }
 
     const auto errors = report.errors.load();

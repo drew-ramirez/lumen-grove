@@ -86,5 +86,8 @@ validate_shader_modules(const ShaderInterfaceSpec& spec,
 [[nodiscard]] ShaderInterfaceSpec make_terrain_grid_shader_spec();
 [[nodiscard]] ShaderInterfaceSpec make_field_update_shader_spec();
 [[nodiscard]] ShaderInterfaceSpec make_field_brush_shader_spec();
+[[nodiscard]] ShaderInterfaceSpec make_path_trace_shader_spec();
+[[nodiscard]] ShaderInterfaceSpec make_atrous_denoise_shader_spec();
+[[nodiscard]] ShaderInterfaceSpec make_spacetime_black_hole_shader_spec();
 
 } // namespace lg::vk

@@ -129,6 +129,18 @@ using lg::assets::shader_path;
             .spec = lg::vk::make_field_brush_shader_spec(),
             .modules = {shader_path("compute/field_brush.comp.spv")},
         },
+        ShaderValidationCase{
+            .spec = lg::vk::make_path_trace_shader_spec(),
+            .modules = {shader_path("compute/pathtrace_spheres.comp.spv")},
+        },
+        ShaderValidationCase{
+            .spec = lg::vk::make_atrous_denoise_shader_spec(),
+            .modules = {shader_path("post/atrous_denoise.comp.spv")},
+        },
+        ShaderValidationCase{
+            .spec = lg::vk::make_spacetime_black_hole_shader_spec(),
+            .modules = {shader_path("spacetime/showcase.comp.spv")},
+        },
     };
 }
 

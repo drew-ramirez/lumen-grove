@@ -1,6 +1,7 @@
 #pragma once
 
 #include "render/ShadowConfig.hpp"
+#include "spacetime/Spacetime.hpp"
 #include "vk/Validation.hpp"
 
 #include <cstdint>
@@ -28,6 +29,8 @@ struct ApplicationConfig {
     std::uint32_t shadow_resolution{render::default_shadow_resolution};
     std::optional<std::filesystem::path> gltf_scene_path{};
     std::optional<std::filesystem::path> scene_path{};
+    spacetime::SpacetimeDemoMode spacetime_mode{
+        spacetime::SpacetimeDemoMode::none};
 };
 
 [[nodiscard]] ApplicationConfig

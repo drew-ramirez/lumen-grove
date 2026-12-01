@@ -17,6 +17,7 @@ enum class AccessKind {
     color_attachment_read_write,
     depth_attachment_write,
     sampled_read,
+    compute_sampled_read,
     storage_image_write,
     storage_image_read,
     transfer_image_read,

@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "note": "Roadmap 16 debug path tracing checkpoint. Runtime remains UI-driven until preset loading is justified.",
+  "pathTracing": {
+    "enabled": true,
+    "showRawOutput": true,
+    "denoiseEnabled": true,
+    "samplesPerFrame": 1,
+    "maxBounces": 2,
+    "debugMode": "none",
+    "directLightSampling": true,
+    "multipleImportanceSampling": true
+  }
+}

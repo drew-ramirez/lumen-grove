@@ -160,6 +160,35 @@ lumen_grove_add_module(lg_compute compute
     src/compute/Terrain.hpp)
 target_link_libraries(lg_compute PUBLIC lg::rhi)
 
+lumen_grove_add_module(lg_spacetime spacetime
+    src/spacetime/AccretionDisk.cpp
+    src/spacetime/AccretionDisk.hpp
+    src/spacetime/BlackHoleCpuTracer.cpp
+    src/spacetime/BlackHoleCpuTracer.hpp
+    src/spacetime/GeodesicLut.cpp
+    src/spacetime/GeodesicLut.hpp
+    src/spacetime/Integrator.cpp
+    src/spacetime/Integrator.hpp
+    src/spacetime/Kerr.cpp
+    src/spacetime/Kerr.hpp
+    src/spacetime/LensingToy.cpp
+    src/spacetime/LensingToy.hpp
+    src/spacetime/NBody.cpp
+    src/spacetime/NBody.hpp
+    src/spacetime/Observer.cpp
+    src/spacetime/Observer.hpp
+    src/spacetime/Schwarzschild.cpp
+    src/spacetime/Schwarzschild.hpp
+    src/spacetime/Spacetime.cpp
+    src/spacetime/Spacetime.hpp
+    src/spacetime/SpacetimeDebug.cpp
+    src/spacetime/SpacetimeDebug.hpp
+    src/spacetime/StarfieldCubemap.cpp
+    src/spacetime/StarfieldCubemap.hpp
+    src/spacetime/TovSolver.cpp
+    src/spacetime/TovSolver.hpp)
+target_link_libraries(lg_spacetime PUBLIC lg::core)
+
 lumen_grove_add_module(lg_render render
     src/passes/BloomPass.cpp
     src/passes/BloomPass.hpp
@@ -171,14 +200,19 @@ lumen_grove_add_module(lg_render render
     src/passes/MeshPass.hpp
     src/passes/ParticlePass.cpp
     src/passes/ParticlePass.hpp
+    src/passes/PathTracePass.cpp
+    src/passes/PathTracePass.hpp
     src/passes/ShadowPass.cpp
     src/passes/ShadowPass.hpp
     src/passes/SkyboxPass.cpp
     src/passes/SkyboxPass.hpp
+    src/passes/SpacetimePass.cpp
+    src/passes/SpacetimePass.hpp
     src/passes/ToneMapPass.cpp
     src/passes/ToneMapPass.hpp
     src/passes/TrianglePass.cpp
     src/passes/TrianglePass.hpp
+    src/raytracing/PathTracer.hpp
     src/render/Batcher.cpp
     src/render/Batcher.hpp
     src/render/Camera.cpp
@@ -197,7 +231,8 @@ lumen_grove_add_module(lg_render render
     src/render/RenderTargets.hpp
     src/render/ShadowConfig.cpp
     src/render/ShadowConfig.hpp)
-target_link_libraries(lg_render PUBLIC lg::assets lg::compute lg::geometry lg::rhi lg::scene)
+target_link_libraries(lg_render
+    PUBLIC lg::assets lg::compute lg::geometry lg::rhi lg::scene lg::spacetime)
 
 lumen_grove_add_module(lg_profiler profiler
     src/tools/GpuProfiler.cpp
@@ -332,7 +367,6 @@ if(LUMEN_GROVE_BUILD_PLAYGROUND)
         src/raytracing/HybridRayQueryDebug.hpp
         src/raytracing/GltfRtScene.hpp
         src/raytracing/GltfRtPreview.hpp
-        src/raytracing/PathTracer.hpp
         src/raytracing/RayTracingPipeline.hpp
         src/raytracing/RayTracingCapabilities.hpp
         src/raytracing/RayTracingContext.hpp

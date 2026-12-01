@@ -7,8 +7,10 @@
 #include "passes/ComputeImagePass.hpp"
 #include "passes/MeshPass.hpp"
 #include "passes/ParticlePass.hpp"
+#include "passes/PathTracePass.hpp"
 #include "passes/ShadowPass.hpp"
 #include "passes/SkyboxPass.hpp"
+#include "passes/SpacetimePass.hpp"
 #include "passes/ToneMapPass.hpp"
 #include "passes/TrianglePass.hpp"
 #include "physics/PhysicsWorld.hpp"
@@ -20,6 +22,9 @@
 #include "render/RenderTargets.hpp"
 #include "render/RendererStats.hpp"
 #include "scene/Scene.hpp"
+#include "spacetime/NBody.hpp"
+#include "spacetime/Spacetime.hpp"
+#include "spacetime/TovSolver.hpp"
 #include "tools/GpuProfiler.hpp"
 #include "vk/DeletionQueue.hpp"
 #include "vk/Device.hpp"
@@ -51,6 +56,8 @@ struct RendererConfig {
     std::uint32_t shadow_resolution{render::default_shadow_resolution};
     std::optional<std::filesystem::path> gltf_scene_path{};
     std::optional<std::filesystem::path> scene_path{};
+    spacetime::SpacetimeDemoMode spacetime_mode{
+        spacetime::SpacetimeDemoMode::none};
 };
 
 class Renderer {
@@ -83,6 +90,11 @@ class Renderer {
     void create_swapchain_sync();
     void create_depth_resources();
     void create_hdr_resources();
+    void create_spacetime_target();
+    void prepare_spacetime_pass();
+    void advance_nbody(double delta_seconds);
+    [[nodiscard]] spacetime::SpacetimeLensProjection
+    spacetime_lens_projection(const CameraGpuData& camera_data) const;
     void update_post_process_descriptors();
     [[nodiscard]] passes::MeshPass::Descriptors prepare_mesh_descriptors(
         std::span<const render::MaterialHandle> scene_materials) const;
@@ -111,6 +123,7 @@ class Renderer {
                           const vk::FrameContext& frame,
                           std::span<const render::DrawPacket> draws,
                           const render::ShadowGpuData& shadow_data,
+                          const CameraGpuData& camera_data,
                           const compute::SimulationStep& simulation_step,
                           double elapsed_seconds);
 
@@ -130,6 +143,7 @@ class Renderer {
     VkFormat depth_format_{VK_FORMAT_UNDEFINED};
     vk::Image depth_image_{};
     vk::Image hdr_color_image_{};
+    vk::Image spacetime_scene_color_image_{};
     passes::ClearPass clear_pass_{};
     passes::TrianglePass triangle_pass_;
     passes::MeshPass mesh_pass_;
@@ -138,6 +152,8 @@ class Renderer {
     passes::ToneMapPass tone_map_pass_;
     passes::BloomPass bloom_pass_;
     passes::ComputeImagePass compute_image_pass_;
+    std::optional<passes::PathTracePass> path_trace_pass_{};
+    std::optional<passes::SpacetimePass> spacetime_pass_{};
     passes::ParticlePass particle_pass_;
     std::unique_ptr<render::ImGuiLayer> imgui_layer_;
     std::array<vk::FrameContext, frames_in_flight> frames_{};
@@ -156,6 +172,17 @@ class Renderer {
     render::ToneMapSettings tone_map_settings_{};
     render::BloomSettings bloom_settings_{};
     compute::ComputeImageSettings compute_image_settings_{};
+    rt::PathTraceSettings path_trace_settings_{};
+    spacetime::SpacetimeSettings spacetime_settings_{};
+    spacetime::SpacetimeBlackHolePreset spacetime_black_hole_preset_{};
+    spacetime::NBodySettings nbody_settings_{
+        .time_step = 1.0 / 480.0,
+        .softening = 0.0001,
+        .max_trail_points = 4608U,
+    };
+    spacetime::NBodyState nbody_state_{};
+    double nbody_accumulator_{0.0};
+    spacetime::TovProfile neutron_profile_{};
     compute::ComputeQueuePolicy compute_queue_policy_{};
     compute::ComputeQueueStats compute_queue_stats_{};
     compute::AsyncComputeSettings async_compute_settings_{};

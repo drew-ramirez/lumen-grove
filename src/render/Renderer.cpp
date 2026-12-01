@@ -23,7 +23,10 @@
 #include <utility>
 
 #include <glm/common.hpp>
+#include <glm/matrix.hpp>
+#include <glm/trigonometric.hpp>
 #include <glm/vec3.hpp>
+#include <glm/vec4.hpp>
 
 namespace lg {
 namespace {
@@ -101,6 +104,8 @@ Renderer::Renderer(Window& window, RendererConfig config)
                      depth_format_}
 {
     try {
+        spacetime_settings_ =
+            spacetime::make_spacetime_demo_settings(config.spacetime_mode);
         compute_queue_policy_ = compute::choose_compute_queue_policy(
             compute::query_queue_family_support(device_.physical_device(),
                                                 context_.surface()));
@@ -169,6 +174,18 @@ Renderer::Renderer(Window& window, RendererConfig config)
             compute_image_pass_.sampler(),
             compute_image_pass_.image_view(),
             compute_image_pass_.descriptor_layout());
+        prepare_spacetime_pass();
+        if (config.spacetime_mode == spacetime::SpacetimeDemoMode::blackhole) {
+            spacetime_settings_ = spacetime_black_hole_preset_.settings;
+            if (!scene_assets_.bundle.is_valid()) {
+                camera_.position = spacetime_black_hole_preset_.camera_position;
+                previous_camera_ = camera_;
+                tone_map_settings_.exposure =
+                    spacetime_black_hole_preset_.exposure;
+            }
+            bloom_settings_.intensity =
+                spacetime_black_hole_preset_.bloom_intensity;
+        }
         update_post_process_descriptors();
         log().info("Renderer initialized");
     } catch (...) {
@@ -178,6 +195,7 @@ Renderer::Renderer(Window& window, RendererConfig config)
         destroy_frame_contexts();
         depth_image_ = vk::Image{};
         hdr_color_image_ = vk::Image{};
+        spacetime_scene_color_image_ = vk::Image{};
         throw;
     }
 }
@@ -301,6 +319,7 @@ void Renderer::fixed_update(double timestep, const InputTick& input)
             "Fixed tick duration must be finite and positive.");
     }
     simulation_seconds_ += timestep;
+    advance_nbody(timestep);
     previous_camera_ = camera_;
     update_camera(timestep, input);
     const auto& scene = active_scene();
@@ -371,9 +390,11 @@ bool Renderer::draw_frame(double delta_seconds,
         compute_queue_policy_, async_compute_settings_);
     buffer_update_stats_ = compute::make_buffer_update_stats(
         buffer_update_settings_, static_cast<float>(elapsed_seconds));
-    const auto particle_stats = particle_settings_.preview_enabled
-                                    ? particle_pass_.stats()
-                                    : compute::ParticleRenderStats{};
+    const auto particle_stats =
+        particle_settings_.preview_enabled &&
+                !spacetime::is_spacetime_enabled(spacetime_settings_.mode)
+            ? particle_pass_.stats()
+            : compute::ParticleRenderStats{};
     spatial_hash_settings_.max_items = particle_settings_.particle_count;
     spatial_hash_stats_ = compute::make_spatial_hash_debug_stats(
         spatial_hash_settings_, particle_settings_.particle_count);
@@ -388,6 +409,10 @@ bool Renderer::draw_frame(double delta_seconds,
         compute::make_field_brush_stats(field_settings_, field_brush_settings_);
     simulation_counters_ = compute::make_simulation_debug_counters(
         particle_stats.particle_count, 0U, 0U, particle_stats.update_groups);
+    path_trace_settings_.extent = rt::RaygenDebugExtent{
+        .width = swapchain_.extent().width,
+        .height = swapchain_.extent().height,
+    };
     imgui_layer_->build_debug_panel(stats_,
                                     scene.directional_lights(),
                                     scene.point_lights(),
@@ -396,6 +421,11 @@ bool Renderer::draw_frame(double delta_seconds,
                                     bloom_settings_,
                                     compute_image_settings_,
                                     compute_image_pass_.stats(),
+                                    path_trace_settings_,
+                                    path_trace_pass_
+                                        ? path_trace_pass_->stats()
+                                        : compute::ComputeImageStats{},
+                                    spacetime_settings_,
                                     compute_queue_stats_,
                                     async_compute_settings_,
                                     async_compute_decision_,
@@ -426,8 +456,30 @@ bool Renderer::draw_frame(double delta_seconds,
                                     shadow_settings_,
                                     advanced_raster_settings_,
                                     asset_snapshot);
+    prepare_spacetime_pass();
+    if (!interpolation) {
+        advance_nbody(delta_seconds);
+    }
+    const bool spacetime_enabled =
+        spacetime::is_spacetime_enabled(spacetime_settings_.mode);
+    if (path_trace_settings_.enabled && !path_trace_pass_) {
+        path_trace_pass_.emplace(
+            device_, allocator_, swapchain_.extent(), pipeline_cache_.handle());
+        imgui_layer_->set_path_trace_debug_images(
+            path_trace_pass_->sampler(),
+            path_trace_pass_->raw_view(),
+            path_trace_pass_->denoised_view(),
+            path_trace_pass_->descriptor_layout());
+    }
+    if (path_trace_settings_.enabled) {
+        ++path_trace_settings_.frame_index;
+        path_trace_settings_.accumulated_samples +=
+            path_trace_settings_.samples_per_frame;
+    } else {
+        path_trace_settings_.accumulated_samples = 0U;
+    }
     auto simulation_step = compute::make_simulation_step(simulation_controls_);
-    if (particle_settings_.preview_enabled) {
+    if (particle_settings_.preview_enabled && !spacetime_enabled) {
         particle_settings_.seed = simulation_step.seed;
         particle_pass_.prepare(particle_settings_,
                                simulation_step,
@@ -446,15 +498,18 @@ bool Renderer::draw_frame(double delta_seconds,
         poses);
     const auto shadow_data = update_shadow_buffer(frame, draws);
     mesh_pass_.upload_material_data();
-    imgui_layer_->build_light_gizmos(camera_data,
-                                     swapchain_.extent(),
-                                     scene.directional_lights(),
-                                     scene.point_lights());
+    if (!spacetime_enabled) {
+        imgui_layer_->build_light_gizmos(camera_data,
+                                         swapchain_.extent(),
+                                         scene.directional_lights(),
+                                         scene.point_lights());
+    }
     auto image_states = record_command_buffer(frame.command_buffer,
                                               image_index,
                                               frame,
                                               draws,
                                               shadow_data,
+                                              camera_data,
                                               simulation_step,
                                               elapsed_seconds);
 
@@ -634,6 +689,65 @@ void Renderer::create_hdr_resources()
     };
 }
 
+void Renderer::create_spacetime_target()
+{
+    const auto desc = render::make_hdr_render_target_desc(swapchain_.extent());
+    spacetime_scene_color_image_ = vk::Image{
+        allocator_,
+        vk::ImageCreateInfo{
+            .extent = desc.extent,
+            .format = desc.format,
+            .usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT |
+                     VK_IMAGE_USAGE_SAMPLED_BIT,
+            .aspect = VK_IMAGE_ASPECT_COLOR_BIT,
+            .memory_usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE,
+            .debug_name = "Spacetime Scene Source Color",
+        },
+    };
+    spacetime_pass_->set_output(hdr_color_image_.view());
+    spacetime_pass_->set_scene_source(spacetime_scene_color_image_.view());
+}
+
+void Renderer::prepare_spacetime_pass()
+{
+    const auto mode = spacetime_settings_.mode;
+    if (!spacetime::is_spacetime_enabled(mode)) {
+        return;
+    }
+    if (!spacetime_pass_) {
+        spacetime_black_hole_preset_ =
+            spacetime::load_spacetime_black_hole_preset(
+                spacetime::spacetime_black_hole_preset_path());
+        spacetime_pass_.emplace(
+            device_, allocator_, frames_in_flight, pipeline_cache_.handle());
+        create_spacetime_target();
+    }
+    if (mode == spacetime::SpacetimeDemoMode::nbody &&
+        nbody_state_.bodies.empty()) {
+        nbody_state_ = spacetime::make_nbody_preset("figure-eight");
+    }
+    if (mode == spacetime::SpacetimeDemoMode::neutron_star &&
+        neutron_profile_.samples.empty()) {
+        neutron_profile_ =
+            spacetime::solve_tov_profile(spacetime::TovSettings{});
+    }
+}
+
+void Renderer::advance_nbody(double delta_seconds)
+{
+    if (spacetime_settings_.mode != spacetime::SpacetimeDemoMode::nbody ||
+        nbody_state_.bodies.empty()) {
+        return;
+    }
+    nbody_accumulator_ += std::clamp(delta_seconds, 0.0, 1.0 / 15.0);
+    for (std::uint32_t steps = 0;
+         steps < 32U && nbody_accumulator_ >= nbody_settings_.time_step;
+         ++steps) {
+        spacetime::step_nbody(nbody_state_, nbody_settings_);
+        nbody_accumulator_ -= nbody_settings_.time_step;
+    }
+}
+
 void Renderer::update_post_process_descriptors()
 {
     bloom_pass_.set_scene_input(hdr_color_image_.view(),
@@ -707,6 +821,13 @@ void Renderer::recreate_swapchain()
     }
     image_states_.forget(depth_image_.handle());
     image_states_.forget(hdr_color_image_.handle());
+    if (spacetime_pass_) {
+        image_states_.forget(spacetime_scene_color_image_.handle());
+    }
+    if (path_trace_pass_) {
+        image_states_.forget(path_trace_pass_->raw_image());
+        image_states_.forget(path_trace_pass_->denoised_image());
+    }
     image_states_.forget(bloom_pass_.extract_image());
     image_states_.forget(bloom_pass_.blur_image());
     image_states_.forget(compute_image_pass_.image());
@@ -715,6 +836,13 @@ void Renderer::recreate_swapchain()
     swapchain_.recreate(extent);
     create_depth_resources();
     create_hdr_resources();
+    if (spacetime_pass_) {
+        create_spacetime_target();
+    }
+    if (path_trace_pass_) {
+        path_trace_pass_->recreate(swapchain_.extent());
+        path_trace_settings_.accumulated_samples = 0U;
+    }
     bloom_pass_.recreate(swapchain_.extent(),
                          render::hdr_scene_color_format,
                          pipeline_cache_.handle());
@@ -737,6 +865,13 @@ void Renderer::recreate_swapchain()
         compute_image_pass_.sampler(),
         compute_image_pass_.image_view(),
         compute_image_pass_.descriptor_layout());
+    if (path_trace_pass_) {
+        imgui_layer_->set_path_trace_debug_images(
+            path_trace_pass_->sampler(),
+            path_trace_pass_->raw_view(),
+            path_trace_pass_->denoised_view(),
+            path_trace_pass_->descriptor_layout());
+    }
 }
 
 void Renderer::update_stats(double delta_seconds)
@@ -819,6 +954,37 @@ const scene::Scene& Renderer::active_scene() const
     return *scene;
 }
 
+spacetime::SpacetimeLensProjection
+Renderer::spacetime_lens_projection(const CameraGpuData& camera_data) const
+{
+    const auto settings =
+        spacetime::clamp_spacetime_settings(spacetime_settings_);
+    const bool has_source_scene = scene_assets_.bundle.is_valid();
+    auto world_position = spacetime_black_hole_preset_.black_hole_position;
+    auto horizon_radius =
+        std::max(settings.mode == spacetime::SpacetimeDemoMode::blackhole
+                     ? spacetime_black_hole_preset_.black_hole_world_radius
+                     : settings.radius *
+                           spacetime_black_hole_preset_.black_hole_world_radius,
+                 0.05F);
+    if (has_source_scene) {
+        const auto bounds = scene_assets_.stats.bounds_sphere;
+        const auto radius = std::max(bounds.w, 1.0F);
+        world_position = glm::vec3{bounds};
+        horizon_radius =
+            std::max(radius * settings.radius * 0.12F, radius * 0.02F);
+    }
+    auto lens =
+        spacetime::project_spacetime_lens_object(settings,
+                                                 world_position,
+                                                 horizon_radius,
+                                                 camera_data.view,
+                                                 camera_data.projection,
+                                                 camera_data.view_projection);
+    lens.source_scene_enabled = has_source_scene;
+    return lens;
+}
+
 void Renderer::update_camera(double delta_seconds, const InputTick& input)
 {
     const auto cursor_delta = input.cursor_delta();
@@ -854,6 +1020,10 @@ Renderer::update_camera_buffer(vk::FrameContext& frame,
     }
 
     auto display_camera = camera_;
+    if (spacetime_settings_.mode == spacetime::SpacetimeDemoMode::blackhole) {
+        display_camera.vertical_fov_radians =
+            glm::radians(spacetime_settings_.fov_degrees);
+    }
     if (interpolation && std::isfinite(*interpolation)) {
         const auto alpha =
             static_cast<float>(std::clamp(*interpolation, 0.0, 1.0));
@@ -904,6 +1074,7 @@ Renderer::record_command_buffer(VkCommandBuffer command_buffer,
                                 const vk::FrameContext& frame,
                                 std::span<const render::DrawPacket> draws,
                                 const render::ShadowGpuData& shadow_data,
+                                const CameraGpuData& camera_data,
                                 const compute::SimulationStep& simulation_step,
                                 double elapsed_seconds)
 {
@@ -917,6 +1088,10 @@ Renderer::record_command_buffer(VkCommandBuffer command_buffer,
              "Failed to begin command buffer.");
     gpu_profiler_.begin_frame(command_buffer, current_frame_);
 
+    const bool spacetime_enabled =
+        spacetime::is_spacetime_enabled(spacetime_settings_.mode);
+    const auto& scene_color_image =
+        spacetime_enabled ? spacetime_scene_color_image_ : hdr_color_image_;
     const auto image = swapchain_.image(image_index);
     const auto image_view = swapchain_.image_view(image_index);
     const auto extent = swapchain_.extent();
@@ -929,6 +1104,13 @@ Renderer::record_command_buffer(VkCommandBuffer command_buffer,
                                            hdr_color_image_.handle(),
                                            VK_IMAGE_ASPECT_COLOR_BIT,
                                            VK_IMAGE_LAYOUT_UNDEFINED);
+    std::uint32_t scene_color = hdr_color;
+    if (spacetime_enabled) {
+        scene_color = graph.add_image("spacetime_scene_color",
+                                      spacetime_scene_color_image_.handle(),
+                                      VK_IMAGE_ASPECT_COLOR_BIT,
+                                      VK_IMAGE_LAYOUT_UNDEFINED);
+    }
     const auto scene_depth = graph.add_image("scene_depth",
                                              depth_image_.handle(),
                                              VK_IMAGE_ASPECT_DEPTH_BIT,
@@ -955,7 +1137,7 @@ Renderer::record_command_buffer(VkCommandBuffer command_buffer,
     graph.use_image(
         shadow_pass, shadow_depth, render::AccessKind::depth_attachment_write);
     std::optional<std::uint32_t> gpu_particles;
-    if (particle_settings_.preview_enabled) {
+    if (particle_settings_.preview_enabled && !spacetime_enabled) {
         gpu_particles =
             graph.add_buffer("gpu_particles",
                              particle_pass_.particle_buffer(),
@@ -979,7 +1161,7 @@ Renderer::record_command_buffer(VkCommandBuffer command_buffer,
     graph.use_image(
         hdr_scene_pass, shadow_depth, render::AccessKind::sampled_read);
     graph.use_image(hdr_scene_pass,
-                    hdr_color,
+                    scene_color,
                     render::AccessKind::color_attachment_read_write);
     graph.use_image(hdr_scene_pass,
                     scene_depth,
@@ -988,6 +1170,34 @@ Renderer::record_command_buffer(VkCommandBuffer command_buffer,
         graph.use_buffer(hdr_scene_pass,
                          *gpu_particles,
                          render::AccessKind::vertex_storage_buffer_read);
+    }
+    std::optional<std::uint32_t> path_trace_raw;
+    std::optional<std::uint32_t> path_trace_denoised;
+    if (path_trace_settings_.enabled) {
+        const auto pass = graph.add_pass("Path Trace Pass");
+        path_trace_raw = graph.add_image("path_trace_raw",
+                                         path_trace_pass_->raw_image(),
+                                         VK_IMAGE_ASPECT_COLOR_BIT,
+                                         VK_IMAGE_LAYOUT_UNDEFINED);
+        graph.use_image(
+            pass, *path_trace_raw, render::AccessKind::storage_image_write);
+        if (path_trace_settings_.denoise_enabled) {
+            path_trace_denoised =
+                graph.add_image("path_trace_denoised",
+                                path_trace_pass_->denoised_image(),
+                                VK_IMAGE_ASPECT_COLOR_BIT,
+                                VK_IMAGE_LAYOUT_UNDEFINED);
+            graph.use_image(pass,
+                            *path_trace_denoised,
+                            render::AccessKind::storage_image_write);
+        }
+    }
+    if (spacetime_enabled) {
+        const auto pass = graph.add_pass("Spacetime Pass");
+        graph.use_image(
+            pass, scene_color, render::AccessKind::compute_sampled_read);
+        graph.use_image(
+            pass, hdr_color, render::AccessKind::storage_image_write);
     }
     const auto bloom_extract_pass = graph.add_pass("Bloom Extract Pass");
     graph.use_image(
@@ -1023,6 +1233,14 @@ Renderer::record_command_buffer(VkCommandBuffer command_buffer,
     graph.use_image(
         imgui_pass, bloom_extract, render::AccessKind::sampled_read);
     graph.use_image(imgui_pass, shadow_depth, render::AccessKind::sampled_read);
+    if (path_trace_raw) {
+        graph.use_image(
+            imgui_pass, *path_trace_raw, render::AccessKind::sampled_read);
+    }
+    if (path_trace_denoised) {
+        graph.use_image(
+            imgui_pass, *path_trace_denoised, render::AccessKind::sampled_read);
+    }
     const auto present_pass = graph.add_pass("Present");
     graph.use_image(present_pass, swapchain_image, render::AccessKind::present);
     auto compiled_graph = graph.compile(image_states_);
@@ -1094,7 +1312,7 @@ Renderer::record_command_buffer(VkCommandBuffer command_buffer,
                     ? imgui_layer_->debug_clear_color()
                     : passes::animated_clear_color(elapsed_seconds);
             clear_pass_.begin(command_buffer,
-                              hdr_color_image_.view(),
+                              scene_color_image.view(),
                               depth_image_.view(),
                               extent,
                               clear_color);
@@ -1108,6 +1326,38 @@ Renderer::record_command_buffer(VkCommandBuffer command_buffer,
                     command_buffer, extent, particle_settings_);
             }
             clear_pass_.end(command_buffer);
+        }
+
+        if (path_trace_raw) {
+            const auto timing = gpu_profiler_.time_pass(
+                command_buffer, current_frame_, "Path Trace Pass");
+            compiled_graph.emit_barriers_for_pass(command_buffer,
+                                                  "Path Trace Pass");
+            const vk::ScopedCommandLabel path_trace_label{
+                command_buffer, "Path Trace Pass", 0.8F, 0.25F, 0.95F};
+            path_trace_pass_->record(command_buffer, path_trace_settings_);
+        }
+
+        if (spacetime_enabled) {
+            const auto timing = gpu_profiler_.time_pass(
+                command_buffer, current_frame_, "Spacetime Pass");
+            compiled_graph.emit_barriers_for_pass(command_buffer,
+                                                  "Spacetime Pass");
+            const vk::ScopedCommandLabel spacetime_label{
+                command_buffer, "Spacetime Pass", 0.05F, 0.85F, 0.95F};
+            spacetime_pass_->record(
+                command_buffer,
+                extent,
+                current_frame_,
+                static_cast<std::uint32_t>(last_submission_),
+                elapsed_seconds,
+                glm::inverse(camera_data.view_projection),
+                glm::vec3{camera_data.camera_position},
+                spacetime_settings_,
+                spacetime_black_hole_preset_,
+                spacetime_lens_projection(camera_data),
+                nbody_state_,
+                neutron_profile_);
         }
 
         {

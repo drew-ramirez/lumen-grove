@@ -259,6 +259,17 @@ void ImGuiLayer::set_debug_image(VkDescriptorSet& descriptor,
     descriptor = replacement;
 }
 
+void ImGuiLayer::set_path_trace_debug_images(VkSampler sampler,
+                                             VkImageView raw_view,
+                                             VkImageView denoised_view,
+                                             VkImageLayout image_layout)
+{
+    set_debug_image(
+        path_trace_raw_descriptor_, sampler, raw_view, image_layout);
+    set_debug_image(
+        path_trace_denoised_descriptor_, sampler, denoised_view, image_layout);
+}
+
 void ImGuiLayer::build_debug_panel(
     const RendererStats& stats,
     std::span<DirectionalLight> directional_lights,
@@ -268,6 +279,9 @@ void ImGuiLayer::build_debug_panel(
     BloomSettings& bloom_settings,
     compute::ComputeImageSettings& compute_settings,
     const compute::ComputeImageStats& compute_stats,
+    rt::PathTraceSettings& path_trace_settings,
+    const compute::ComputeImageStats& path_trace_stats,
+    spacetime::SpacetimeSettings& spacetime_settings,
     const compute::ComputeQueueStats& compute_queue_stats,
     compute::AsyncComputeSettings& async_compute_settings,
     const compute::AsyncComputeDecision& async_compute_decision,
@@ -488,6 +502,204 @@ void ImGuiLayer::build_debug_panel(
             ImGui::Image(texture_id, ImVec2{192.0F, 108.0F});
         }
 
+        ImGui::SeparatorText("Path tracing");
+        ImGui::Checkbox("Path trace dispatch", &path_trace_settings.enabled);
+        ImGui::Checkbox("Denoise preview",
+                        &path_trace_settings.denoise_enabled);
+        ImGui::Checkbox("Show raw path output",
+                        &path_trace_settings.show_raw_output);
+        int path_bounces = static_cast<int>(path_trace_settings.max_bounces);
+        ImGui::SliderInt("Path bounces", &path_bounces, 1, 12);
+        path_trace_settings.max_bounces =
+            static_cast<std::uint32_t>(std::max(path_bounces, 1));
+        int denoise_radius =
+            static_cast<int>(path_trace_settings.denoise_radius);
+        ImGui::SliderInt("Denoise radius", &denoise_radius, 0, 8);
+        path_trace_settings.denoise_radius =
+            static_cast<std::uint32_t>(std::clamp(denoise_radius, 0, 8));
+        int path_debug = static_cast<int>(path_trace_settings.debug_mode);
+        const char* path_debug_modes[] = {
+            "None", "RNG", "Pixel hash", "Hemisphere Z"};
+        if (ImGui::Combo("Path debug", &path_debug, path_debug_modes, 4)) {
+            path_trace_settings.debug_mode =
+                static_cast<rt::PathTraceSamplingDebugMode>(path_debug);
+        }
+        ImGui::Checkbox("Direct light",
+                        &path_trace_settings.direct_light_sampling);
+        ImGui::Checkbox("MIS",
+                        &path_trace_settings.multiple_importance_sampling);
+        ImGui::Text("Path image %ux%u, samples %u",
+                    path_trace_stats.extent.width,
+                    path_trace_stats.extent.height,
+                    path_trace_settings.accumulated_samples);
+        ImGui::Checkbox("Path trace debug image", &show_path_trace_debug_);
+        if (show_path_trace_debug_ && path_trace_settings.enabled) {
+            const VkDescriptorSet descriptor =
+                path_trace_settings.show_raw_output ||
+                        !path_trace_settings.denoise_enabled
+                    ? path_trace_raw_descriptor_
+                    : path_trace_denoised_descriptor_;
+            if (descriptor != VK_NULL_HANDLE) {
+                const auto texture_id = static_cast<ImTextureID>(
+                    reinterpret_cast<std::uintptr_t>(descriptor));
+                ImGui::Image(texture_id, ImVec2{192.0F, 108.0F});
+            }
+        }
+
+        ImGui::SeparatorText("Spacetime");
+        int spacetime_mode = static_cast<int>(spacetime_settings.mode);
+        const char* spacetime_modes[] = {
+            "None", "Lensing", "Black hole", "N-body", "Neutron star"};
+        if (ImGui::Combo(
+                "Spacetime mode", &spacetime_mode, spacetime_modes, 5)) {
+            const auto spacetime_debug_mode = spacetime_settings.debug_mode;
+            spacetime_settings = spacetime::make_spacetime_demo_settings(
+                static_cast<spacetime::SpacetimeDemoMode>(spacetime_mode));
+            spacetime_settings.debug_mode = spacetime_debug_mode;
+        }
+        int spacetime_debug = static_cast<int>(spacetime_settings.debug_mode);
+        const char* spacetime_debug_modes[] = {"Beauty",
+                                               "Escape",
+                                               "Horizon",
+                                               "Steps",
+                                               "Disk hit",
+                                               "Grid",
+                                               "Integrator branch",
+                                               "Orbit error",
+                                               "Disk image order",
+                                               "Unresolved samples",
+                                               "Orbital velocity",
+                                               "Neutron density",
+                                               "Neutron pressure",
+                                               "Neutron mass"};
+        if (ImGui::Combo("Spacetime debug",
+                         &spacetime_debug,
+                         spacetime_debug_modes,
+                         14)) {
+            spacetime_settings.debug_mode =
+                static_cast<spacetime::SpacetimeDebugMode>(spacetime_debug);
+        }
+        ImGui::SliderFloat("Mass", &spacetime_settings.mass, 0.001F, 16.0F);
+        ImGui::SliderFloat("Radius", &spacetime_settings.radius, 0.05F, 16.0F);
+        ImGui::SliderFloat(
+            "Disk inner", &spacetime_settings.disk_inner_radius, 0.05F, 16.0F);
+        ImGui::SliderFloat(
+            "Disk outer", &spacetime_settings.disk_outer_radius, 0.1F, 32.0F);
+        ImGui::SliderFloat(
+            "Disk brightness", &spacetime_settings.disk_brightness, 0.0F, 8.0F);
+        ImGui::SliderFloat(
+            "Disk density", &spacetime_settings.disk_density, 0.0F, 4.0F);
+        ImGui::SliderFloat("Disk scale height",
+                           &spacetime_settings.disk_scale_height,
+                           0.01F,
+                           1.5F);
+        ImGui::SliderFloat(
+            "Disk extinction", &spacetime_settings.disk_extinction, 0.0F, 8.0F);
+        ImGui::SliderFloat(
+            "Disk turbulence", &spacetime_settings.disk_turbulence, 0.0F, 2.0F);
+        ImGui::SliderFloat(
+            "Disk flow speed", &spacetime_settings.disk_flow_speed, 0.0F, 4.0F);
+        if (spacetime_settings.mode ==
+            spacetime::SpacetimeDemoMode::blackhole) {
+            ImGui::SliderFloat("Disk radial inflow",
+                               &spacetime_settings.disk_radial_inflow_speed,
+                               0.0F,
+                               0.05F,
+                               "%.4f Rs/s");
+            ImGui::SliderFloat(
+                "Turbulence evolution",
+                &spacetime_settings.disk_turbulence_evolution_speed,
+                0.0F,
+                1.0F,
+                "%.3f cycles/s");
+        }
+        int spacetime_quality =
+            static_cast<int>(spacetime_settings.quality_mode);
+        const char* quality_modes[] = {"Low", "Balanced", "High"};
+        if (ImGui::Combo(
+                "Spacetime quality", &spacetime_quality, quality_modes, 3)) {
+            spacetime_settings.quality_mode =
+                static_cast<spacetime::SpacetimeQualityMode>(spacetime_quality);
+        }
+        ImGui::SliderFloat(
+            "FOV", &spacetime_settings.fov_degrees, 20.0F, 95.0F);
+        ImGui::SliderFloat("Disk incline",
+                           &spacetime_settings.disk_inclination,
+                           -1.25F,
+                           1.25F);
+        ImGui::SliderFloat("Ring brightness",
+                           &spacetime_settings.ring_brightness,
+                           0.0F,
+                           12.0F);
+        ImGui::SliderFloat(
+            "Stars", &spacetime_settings.starfield_brightness, 0.0F, 4.0F);
+        ImGui::SliderFloat(
+            "Lensing", &spacetime_settings.lensing_strength, 0.0F, 4.0F);
+        if (spacetime_settings.mode == spacetime::SpacetimeDemoMode::lensing) {
+            ImGui::SliderFloat("Einstein radius",
+                               &spacetime_settings.lensing_einstein_radius,
+                               0.0F,
+                               1.0F);
+            ImGui::SliderFloat("External shear",
+                               &spacetime_settings.lensing_external_shear,
+                               -0.45F,
+                               0.45F);
+            ImGui::SliderFloat("Source speed",
+                               &spacetime_settings.lensing_source_speed,
+                               0.0F,
+                               4.0F);
+        }
+        ImGui::SliderFloat("Camera distance",
+                           &spacetime_settings.camera_distance,
+                           2.0F,
+                           24.0F);
+        ImGui::SliderFloat("Observer velocity",
+                           &spacetime_settings.observer_velocity,
+                           -0.95F,
+                           0.95F);
+        ImGui::SliderFloat(
+            "Kerr spin", &spacetime_settings.kerr_spin, -0.99F, 0.99F);
+        if (spacetime_settings.mode ==
+            spacetime::SpacetimeDemoMode::neutron_star) {
+            ImGui::SliderFloat("Neutron mass (solar)",
+                               &spacetime_settings.neutron_mass_solar,
+                               0.5F,
+                               2.5F);
+            ImGui::SliderFloat("Neutron radius (km)",
+                               &spacetime_settings.neutron_radius_km,
+                               8.0F,
+                               18.0F);
+            ImGui::SliderFloat("Pulsar rotation (Hz)",
+                               &spacetime_settings.neutron_rotation_hz,
+                               0.0F,
+                               10.0F);
+            ImGui::SliderFloat("Magnetic obliquity",
+                               &spacetime_settings.neutron_magnetic_obliquity,
+                               0.0F,
+                               1.5707963F);
+            ImGui::SliderFloat("Hotspot angle",
+                               &spacetime_settings.neutron_hotspot_angle,
+                               0.02F,
+                               0.8F);
+            ImGui::SliderFloat("Field brightness",
+                               &spacetime_settings.neutron_field_brightness,
+                               0.0F,
+                               4.0F);
+            ImGui::SliderFloat("Beam brightness",
+                               &spacetime_settings.neutron_beam_brightness,
+                               0.0F,
+                               4.0F);
+        }
+        const bool black_hole_uses_hybrid_integration =
+            spacetime_settings.mode == spacetime::SpacetimeDemoMode::blackhole;
+        ImGui::BeginDisabled(black_hole_uses_hybrid_integration);
+        ImGui::Checkbox("Geodesic LUT (experimental paths)",
+                        &spacetime_settings.use_geodesic_lut);
+        ImGui::EndDisabled();
+        ImGui::Checkbox("Redshift", &spacetime_settings.redshift_enabled);
+        ImGui::Checkbox("Doppler", &spacetime_settings.doppler_enabled);
+        spacetime_settings =
+            spacetime::clamp_spacetime_settings(spacetime_settings);
         ImGui::SeparatorText("Structured buffer");
         int element_count = static_cast<int>(buffer_settings.element_count);
         ImGui::SliderInt("Elements", &element_count, 1, 4096);
@@ -1001,6 +1213,8 @@ void ImGuiLayer::clear_debug_images() noexcept
     remove_imgui_texture(shadow_debug_descriptor_);
     remove_imgui_texture(bloom_debug_descriptor_);
     remove_imgui_texture(compute_debug_descriptor_);
+    remove_imgui_texture(path_trace_raw_descriptor_);
+    remove_imgui_texture(path_trace_denoised_descriptor_);
 }
 
 void ImGuiLayer::on_swapchain_recreated(VkFormat color_format,

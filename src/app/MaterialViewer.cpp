@@ -2,7 +2,12 @@
 
 #include "assets/AssetPaths.hpp"
 #include <array>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
 #include <numbers>
+#include <string>
+#include <utility>
 
 namespace lg {
 namespace {
@@ -103,6 +108,37 @@ scene::Scene create_material_viewer_scene(const scene::SceneMeshHandles& meshes)
         .radius = 2.8F,
         .color = {1.0F, 0.48F, 0.28F},
         .intensity = 1.0F,
+    });
+    return scene;
+}
+
+scene::Scene
+create_spacetime_showcase_scene(const scene::SceneMeshHandles& meshes,
+                                SpacetimeShowcaseMaterials materials,
+                                glm::vec3 black_hole_position)
+{
+    (void)meshes;
+    (void)materials;
+
+    scene::Scene scene{};
+    const glm::vec3 black_hole = black_hole_position;
+
+    scene.add_directional_light(scene::DirectionalLight{
+        .direction = {-0.18F, -0.72F, -0.66F},
+        .intensity = 1.25F,
+        .color = {0.92F, 0.97F, 1.0F},
+    });
+    scene.add_point_light(scene::PointLight{
+        .position = black_hole + glm::vec3{-1.2F, 0.9F, 0.45F},
+        .radius = 3.6F,
+        .color = {0.32F, 0.78F, 1.0F},
+        .intensity = 1.5F,
+    });
+    scene.add_point_light(scene::PointLight{
+        .position = black_hole + glm::vec3{1.2F, -0.45F, -0.65F},
+        .radius = 3.8F,
+        .color = {1.0F, 0.56F, 0.24F},
+        .intensity = 1.35F,
     });
     return scene;
 }

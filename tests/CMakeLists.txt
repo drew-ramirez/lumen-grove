@@ -30,6 +30,11 @@ set(LUMEN_GROVE_TEST_SOURCES
     tests/smoke/basic_renderer_smoke.cpp
     tests/smoke/renderer_arch_smoke.cpp
     tests/smoke/windowed_renderer_smoke.cpp
+    tests/spacetime/BlackHoleTests.cpp
+    tests/spacetime/DataContractTests.cpp
+    tests/spacetime/IntegratorTests.cpp
+    tests/spacetime/LensingToyTests.cpp
+    tests/spacetime/SpacetimeTests.cpp
     tests/vk/DeletionQueueTests.cpp
     tests/vk/ShaderInterfaceTests.cpp)
 
@@ -68,6 +73,7 @@ lumen_grove_add_test_suite(lumen_grove_tests
     "${LUMEN_GROVE_TEST_SOURCES}"
     lumen_grove::core
     compile_core_shaders)
+add_dependencies(lumen_grove_tests lumen_grove_spacetime_data)
 
 if(LUMEN_GROVE_BUILD_PLAYGROUND)
     set(LUMEN_GROVE_PLAYGROUND_TEST_SOURCES
@@ -117,16 +123,21 @@ if(LUMEN_GROVE_BUILD_PLAYGROUND)
 endif()
 
 add_test(NAME lumen_grove_smoke COMMAND lumen_grove --smoke)
+add_test(NAME lumen_grove_spacetime_smoke
+    COMMAND lumen_grove --smoke --spacetime blackhole)
 add_test(NAME shader_interface_manifest COMMAND lumen_grove_shader_validator)
 
-set(LUMEN_GROVE_RUNTIME_TESTS lumen_grove_smoke shader_interface_manifest)
+set(LUMEN_GROVE_RUNTIME_TESTS
+    lumen_grove_smoke lumen_grove_spacetime_smoke shader_interface_manifest)
 if(LUMEN_GROVE_ENABLE_GPU_TESTS)
     add_test(NAME lumen_validation_offscreen COMMAND lumen_validation --offscreen)
     add_test(NAME lumen_validation_windowed COMMAND lumen_validation --windowed)
     add_test(NAME lumen_validation_scene_switch COMMAND lumen_validation --scene-switch)
+    add_test(NAME lumen_validation_spacetime_scene_switch
+        COMMAND lumen_validation --scene-switch --spacetime lensing)
     set(LUMEN_GROVE_GPU_TESTS
         lumen_validation_offscreen lumen_validation_windowed
-        lumen_validation_scene_switch)
+        lumen_validation_scene_switch lumen_validation_spacetime_scene_switch)
     set_tests_properties(${LUMEN_GROVE_GPU_TESTS}
         PROPERTIES
             WORKING_DIRECTORY "${LUMEN_GROVE_BINARY_DIR}"

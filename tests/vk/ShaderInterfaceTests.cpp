@@ -1,3 +1,5 @@
+#include "assets/AssetPaths.hpp"
+#include "passes/SpacetimePass.hpp"
 #include "vk/ShaderInterface.hpp"
 #include "vk/ShaderModule.hpp"
 
@@ -7,7 +9,6 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <filesystem>
 #include <iterator>
 #include <stdexcept>
 #include <string>
@@ -17,8 +18,7 @@ namespace {
 
 [[nodiscard]] std::vector<std::uint32_t> shader_words(const char* path)
 {
-    return lg::vk::read_spirv_words(std::filesystem::path{LG_SHADER_DIR} /
-                                    path);
+    return lg::vk::read_spirv_words(lg::assets::shader_path(path));
 }
 
 } // namespace
@@ -77,6 +77,24 @@ TEST_CASE("Shader interface reflects compute storage images and counts",
     REQUIRE(lg::vk::validate_shader_interface(spec, modules).empty());
     spec.descriptors.front().descriptor_count = 2;
     REQUIRE_FALSE(lg::vk::validate_shader_interface(spec, modules).empty());
+}
+
+TEST_CASE("Spacetime shader interface requires LUTs and star map",
+          "[vk][shader-interface][spacetime]")
+{
+    const std::array modules{lg::vk::reflect_shader_interface(
+        shader_words("spacetime/showcase.comp.spv"))};
+    const auto spec = lg::vk::make_spacetime_black_hole_shader_spec();
+    const auto& reflection = modules.front();
+
+    REQUIRE(lg::vk::validate_shader_interface(spec, modules).empty());
+    REQUIRE(reflection.stage == VK_SHADER_STAGE_COMPUTE_BIT);
+    REQUIRE(reflection.descriptors.size() == 7);
+    REQUIRE(reflection.push_constants.size() == 1);
+    CHECK(reflection.push_constants.front().size ==
+          sizeof(lg::passes::SpacetimePushConstants));
+    STATIC_REQUIRE(sizeof(lg::passes::SpacetimeFrameGpuData) % 16U == 0U);
+    STATIC_REQUIRE(sizeof(lg::passes::SpacetimePushConstants) <= 128U);
 }
 
 TEST_CASE("Shader interface reflects compute storage buffers",

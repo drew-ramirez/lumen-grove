@@ -62,6 +62,34 @@ TEST_CASE("Material viewer scene places sphere cube and glTF model",
     REQUIRE(draws[2].mesh == &gltf);
 }
 
+TEST_CASE(
+    "Spacetime showcase scene keeps the default source free of demo meshes",
+    "[app][spacetime]")
+{
+    const lg::scene::SceneMeshHandles handles{
+        .cube = lg::render::MeshHandle{0, 1},
+        .sphere = lg::render::MeshHandle{1, 1},
+        .obj_model = lg::render::MeshHandle{2, 1},
+        .gltf_model = lg::render::MeshHandle{3, 1},
+    };
+    const lg::SpacetimeShowcaseMaterials materials{
+        .gold = lg::render::MaterialHandle{4, 1},
+        .cyan = lg::render::MaterialHandle{5, 1},
+        .magenta = lg::render::MaterialHandle{6, 1},
+        .white = lg::render::MaterialHandle{7, 1},
+        .black = lg::render::MaterialHandle{8, 1},
+    };
+
+    const glm::vec3 black_hole_position{0.0F, 0.0F, -5.2F};
+    const auto scene = lg::create_spacetime_showcase_scene(
+        handles, materials, black_hole_position);
+
+    REQUIRE(scene.renderable_count() == 0U);
+    REQUIRE(scene.directional_light_count() == 1);
+    REQUIRE(scene.point_light_count() == 2);
+    REQUIRE(black_hole_position.z < -1.0F);
+}
+
 TEST_CASE("Material viewer preset manifest is present",
           "[app][material-viewer]")
 {

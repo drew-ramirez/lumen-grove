@@ -79,4 +79,11 @@ std::filesystem::path data_path(const std::filesystem::path& relative_path)
     return runtime_path(relative_path, "data", development_data);
 }
 
+std::filesystem::path
+spacetime_data_path(const std::filesystem::path& relative_path)
+{
+    return runtime_path(
+        relative_path, "data/spacetime", development_spacetime_data);
+}
+
 } // namespace lg::assets

@@ -1,6 +1,8 @@
 set(LUMEN_GROVE_CORE_SHADERS
     shaders/compute/first_image.comp
     shaders/compute/particle_update.comp
+    shaders/compute/pathtrace_spheres.comp
+    shaders/post/atrous_denoise.comp
     shaders/post/blur.frag
     shaders/post/bright_extract.frag
     shaders/post/fullscreen.vert
@@ -16,7 +18,8 @@ set(LUMEN_GROVE_CORE_SHADERS
     shaders/raster/textured.vert
     shaders/raster/triangle.frag
     shaders/raster/triangle.vert
-    shaders/raster/validation_depth.vert)
+    shaders/raster/validation_depth.vert
+    shaders/spacetime/showcase.comp)
 
 set(LUMEN_GROVE_PLAYGROUND_SHADERS
     shaders/compute/boids_update.comp
@@ -29,7 +32,6 @@ set(LUMEN_GROVE_PLAYGROUND_SHADERS
     shaders/compute/field_update.comp
     shaders/compute/light_cull.comp
     shaders/compute/particle_collision.comp
-    shaders/compute/pathtrace_spheres.comp
     shaders/compute/sdf_preview.comp
     shaders/compute/spatial_hash_build.comp
     shaders/compute/spatial_hash_reset.comp
@@ -37,7 +39,6 @@ set(LUMEN_GROVE_PLAYGROUND_SHADERS
     shaders/deferred/gbuffer.frag
     shaders/deferred/gbuffer.vert
     shaders/deferred/lighting.frag
-    shaders/post/atrous_denoise.comp
     shaders/post/bilateral_blur.frag
     shaders/post/resolve_reflections.frag
     shaders/post/ssao.frag

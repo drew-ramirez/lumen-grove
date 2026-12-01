@@ -73,6 +73,11 @@ install(DIRECTORY
         PATTERN "*.flac"
         PATTERN "*.mp3")
 
+install(FILES "${LUMEN_GROVE_SPACETIME_LUT}" DESTINATION "data/spacetime")
+install(FILES
+    "${LUMEN_GROVE_SOURCE_DIR}/assets/source/nasa/TychoSkymapII.t5_08192x04096.jpg"
+    DESTINATION "assets/source/nasa")
+
 set(CMAKE_INSTALL_SYSTEM_RUNTIME_DESTINATION ".")
 include(InstallRequiredSystemLibraries)
 

@@ -20,6 +20,8 @@ TEST_CASE("Application arguments support smoke and validation controls",
         "2048",
         "--gltf",
         "assets/models/gltf/boombox/BoomBox.gltf",
+        "--spacetime",
+        "blackhole",
         "--no-validation",
     };
 
@@ -33,6 +35,8 @@ TEST_CASE("Application arguments support smoke and validation controls",
     REQUIRE(config.gltf_scene_path.has_value());
     REQUIRE(*config.gltf_scene_path ==
             "assets/models/gltf/boombox/BoomBox.gltf");
+    REQUIRE(config.spacetime_mode ==
+            lg::spacetime::SpacetimeDemoMode::blackhole);
 }
 
 TEST_CASE("Application arguments enable advanced Vulkan validation", "[app]")
@@ -127,6 +131,54 @@ TEST_CASE("Smoke run validates an authored scene without Vulkan",
     lg::Application app{lg::ApplicationConfig{
         .smoke = true,
         .scene_path = lg::assets::data_path("scenes/test_scene.json"),
+    }};
+
+    REQUIRE(app.run() == 0);
+}
+
+TEST_CASE("Application arguments default spacetime to none", "[app][spacetime]")
+{
+    const std::array args{"lumen_grove"};
+
+    const auto config = lg::parse_arguments(args);
+
+    REQUIRE(config.spacetime_mode == lg::spacetime::SpacetimeDemoMode::none);
+}
+
+TEST_CASE("Application arguments reject invalid spacetime modes",
+          "[app][spacetime]")
+{
+    const std::array args{"lumen_grove", "--spacetime", "warp"};
+
+    REQUIRE_THROWS_AS(lg::parse_arguments(args), std::invalid_argument);
+}
+
+TEST_CASE("Application arguments reject removed showcase mode",
+          "[app][spacetime]")
+{
+    const std::array args{"lumen_grove", "--spacetime", "showcase"};
+
+    REQUIRE_THROWS_AS(lg::parse_arguments(args), std::invalid_argument);
+}
+
+TEST_CASE("Application arguments require a spacetime mode value",
+          "[app][spacetime]")
+{
+    const std::array missing_mode{"lumen_grove", "--spacetime"};
+    const std::array option_instead_of_mode{
+        "lumen_grove", "--spacetime", "--smoke"};
+
+    REQUIRE_THROWS_AS(lg::parse_arguments(missing_mode), std::invalid_argument);
+    REQUIRE_THROWS_AS(lg::parse_arguments(option_instead_of_mode),
+                      std::invalid_argument);
+}
+
+TEST_CASE("Smoke run validates spacetime assets without Vulkan",
+          "[app][smoke][spacetime]")
+{
+    lg::Application app{lg::ApplicationConfig{
+        .smoke = true,
+        .spacetime_mode = lg::spacetime::SpacetimeDemoMode::blackhole,
     }};
 
     REQUIRE(app.run() == 0);

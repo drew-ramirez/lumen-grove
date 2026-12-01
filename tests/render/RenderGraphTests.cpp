@@ -43,6 +43,38 @@ TEST_CASE("Render graph compiles color write to sampled read barrier",
             VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
 }
 
+TEST_CASE("Render graph compiles color write to compute sampled read barrier",
+          "[render][graph][spacetime]")
+{
+    lg::render::RenderGraph graph{};
+    const auto color = graph.add_image("spacetime_source",
+                                       fake_image(9),
+                                       VK_IMAGE_ASPECT_COLOR_BIT,
+                                       VK_IMAGE_LAYOUT_UNDEFINED);
+    const auto mesh = graph.add_pass("Mesh Pass");
+    graph.use_image(
+        mesh, color, lg::render::AccessKind::color_attachment_write);
+    const auto spacetime = graph.add_pass("Spacetime Pass");
+    graph.use_image(
+        spacetime, color, lg::render::AccessKind::compute_sampled_read);
+
+    const auto compiled = graph.compile();
+
+    REQUIRE(compiled.barriers.size() == 2);
+    REQUIRE(compiled.barriers[1].producer_pass == "Mesh Pass");
+    REQUIRE(compiled.barriers[1].consumer_pass == "Spacetime Pass");
+    REQUIRE(compiled.barriers[1].old_layout ==
+            VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+    REQUIRE(compiled.barriers[1].new_layout ==
+            VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    REQUIRE(compiled.barriers[1].src_stage ==
+            VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT);
+    REQUIRE(compiled.barriers[1].dst_stage ==
+            VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT);
+    REQUIRE(compiled.barriers[1].dst_access ==
+            VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+}
+
 TEST_CASE("Render graph compiles depth write to sampled read barrier",
           "[render][graph]")
 {

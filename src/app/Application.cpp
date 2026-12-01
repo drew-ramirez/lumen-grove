@@ -90,6 +90,12 @@ ApplicationConfig parse_arguments(std::span<const char* const> args)
             auto& scene_path =
                 arg == "--gltf" ? config.gltf_scene_path : config.scene_path;
             scene_path = std::filesystem::path{args[++index]};
+        } else if (arg == "--spacetime") {
+            if (index + 1 >= args.size()) {
+                throw std::invalid_argument("--spacetime requires a value.");
+            }
+            config.spacetime_mode =
+                spacetime::parse_spacetime_demo_mode(args[++index]);
         } else {
             throw std::invalid_argument("Unknown command-line option: " +
                                         std::string{arg});
@@ -161,6 +167,21 @@ int Application::run(vk::ValidationReport* report)
         require_existing_file(
             assets::shader_path("compute/first_image.comp.spv"),
             "first compute image shader");
+        if (spacetime::is_spacetime_enabled(config_.spacetime_mode)) {
+            require_existing_file(
+                assets::shader_path("spacetime/showcase.comp.spv"),
+                "spacetime compute shader");
+            require_existing_file(
+                assets::data_path("renderer_presets/spacetime_blackhole.json"),
+                "spacetime preset");
+            require_existing_file(
+                assets::spacetime_data_path("showcase_geodesic_lut.txt"),
+                "spacetime geodesic lookup table");
+            require_existing_file(
+                assets::asset_path(
+                    "source/nasa/TychoSkymapII.t5_08192x04096.jpg"),
+                "spacetime star map");
+        }
         if (config_.scene_path) {
             assets::validate_scene_file_assets(*config_.scene_path, {});
             log().info("Smoke validated authored scene '{}'.",
@@ -194,6 +215,7 @@ int Application::run(vk::ValidationReport* report)
                           .shadow_resolution = config_.shadow_resolution,
                           .gltf_scene_path = config_.gltf_scene_path,
                           .scene_path = config_.scene_path,
+                          .spacetime_mode = config_.spacetime_mode,
                       }};
     FrameTimer timer{};
     FixedStepClock simulation_clock{};
