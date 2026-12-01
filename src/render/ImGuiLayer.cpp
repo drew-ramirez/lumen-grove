@@ -323,9 +323,15 @@ void ImGuiLayer::build_debug_panel(
                     stats.scene_material_count,
                     stats.scene_texture_count);
     }
-    ImGui::Text("GPU frame %.2f ms, timed passes %u",
-                stats.gpu_frame_time_ms,
-                stats.gpu_timed_pass_count);
+    if (stats.gpu_timed_pass_count > 0U) {
+        ImGui::Text("GPU frame %.2f ms", stats.gpu_frame_time_ms);
+        if (ImGui::TreeNode("GPU pass timings")) {
+            for (const auto& pass : stats.gpu_pass_timings) {
+                ImGui::Text("%s %.2f ms", pass.name.c_str(), pass.gpu_time_ms);
+            }
+            ImGui::TreePop();
+        }
+    }
     ImGui::Text("Lights %u directional, %u point",
                 stats.directional_light_count,
                 stats.point_light_count);
@@ -339,9 +345,17 @@ void ImGuiLayer::build_debug_panel(
                 stats.bloom_enabled ? "" : " disabled");
     ImGui::Text(
         "Assets %zu, pipelines %zu", stats.asset_count, stats.pipeline_count);
-    ImGui::Text("GPU estimate %.2f MiB",
-                static_cast<double>(stats.estimated_gpu_bytes) /
-                    (1024.0 * 1024.0));
+    constexpr double bytes_per_mib = 1024.0 * 1024.0;
+    for (std::uint32_t index = 0; index < stats.gpu_memory.heap_count;
+         ++index) {
+        const auto& heap = stats.gpu_memory.heaps[index];
+        ImGui::Text("%s %u %.1f / %.1f MiB%s",
+                    heap.device_local ? "Device-local heap" : "Heap",
+                    index,
+                    static_cast<double>(heap.usage_bytes) / bytes_per_mib,
+                    static_cast<double>(heap.budget_bytes) / bytes_per_mib,
+                    stats.gpu_memory.driver_reported ? "" : " estimated");
+    }
     ImGui::Separator();
     ImGui::Checkbox("Debug clear color", &use_debug_clear_color_);
     ImGui::BeginDisabled(!use_debug_clear_color_);

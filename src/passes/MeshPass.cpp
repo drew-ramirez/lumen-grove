@@ -4,6 +4,7 @@
 #include "render/Camera.hpp"
 #include "render/DescriptorModel.hpp"
 #include "render/DrawPacket.hpp"
+#include "render/EnvironmentLighting.hpp"
 #include "render/Lighting.hpp"
 #include "render/ShadowConfig.hpp"
 #include "vk/DebugUtils.hpp"
@@ -115,9 +116,7 @@ MeshPass::Descriptors MeshPass::prepare_descriptors(
     VkSampler shadow_sampler,
     VkImageView shadow_image_view,
     VkImageLayout shadow_image_layout,
-    VkSampler environment_sampler,
-    VkImageView environment_image_view,
-    VkImageLayout environment_image_layout) const
+    const render::EnvironmentLighting& environment) const
 {
     std::vector<render::MaterialHandle> material_handles;
     material_handles.reserve(1U + scene_materials.size());
@@ -153,12 +152,8 @@ MeshPass::Descriptors MeshPass::prepare_descriptors(
     const auto material_sets = prepared.pool_.allocate(material_layouts);
     prepared.materials_.reserve(material_handles.size());
 
-    const auto* brdf_lut_texture =
-        assets_->texture(asset_handles_.brdf_lut_texture);
-    if (brdf_lut_texture == nullptr || allocator_ == nullptr) {
-        throw std::runtime_error(
-            "Mesh shared material textures are not loaded.");
-    }
+    const auto environment_layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    const auto environment_sampler = environment.sampler();
     const auto texture_or = [this](render::TextureHandle handle,
                                    render::TextureHandle fallback) {
         const auto* texture = assets_->texture(handle);
@@ -230,22 +225,22 @@ MeshPass::Descriptors MeshPass::prepare_descriptors(
             descriptor.descriptor_set,
             render::descriptor_bindings::irradiance_map,
             environment_sampler,
-            environment_image_view,
-            environment_image_layout);
+            environment.irradiance_view(),
+            environment_layout);
         vk::write_combined_image_sampler_descriptor(
             device_->logical_device(),
             descriptor.descriptor_set,
             render::descriptor_bindings::prefiltered_environment,
             environment_sampler,
-            environment_image_view,
-            environment_image_layout);
+            environment.prefiltered_view(),
+            environment_layout);
         vk::write_combined_image_sampler_descriptor(
             device_->logical_device(),
             descriptor.descriptor_set,
             render::descriptor_bindings::brdf_lut,
-            brdf_lut_texture->sampler(),
-            brdf_lut_texture->image_view(),
-            brdf_lut_texture->descriptor_layout());
+            environment_sampler,
+            environment.brdf_lut_view(),
+            environment_layout);
         vk::write_combined_image_sampler_descriptor(
             device_->logical_device(),
             descriptor.descriptor_set,

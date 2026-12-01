@@ -66,7 +66,8 @@ Renderer::Renderer(Window& window, RendererConfig config)
                                 config.enable_validation,
                                 config.validation_options,
                                 config.validation_report},
-      device_{context_}, allocator_{context_, device_},
+      device_{context_}, gpu_profiler_{device_, frames_in_flight},
+      allocator_{context_, device_},
       swapchain_{device_, context_, window.framebuffer_extent()},
       asset_manager_{device_, allocator_},
       pipeline_cache_{device_, vk::default_pipeline_cache_path()},
@@ -111,6 +112,8 @@ Renderer::Renderer(Window& window, RendererConfig config)
                               material_viewer_assets_,
                               render::hdr_scene_color_format,
                               depth_format_);
+        shadow_pass_.initialize_masked(mesh_pass_.material_descriptor_layout(),
+                                       pipeline_cache_.handle());
         (void)asset_manager_.register_pipeline("Triangle Pipeline");
         (void)asset_manager_.register_pipeline("Directional Shadow Pipeline");
         (void)asset_manager_.register_pipeline("Skybox Pipeline");
@@ -257,9 +260,7 @@ passes::MeshPass::Descriptors Renderer::prepare_mesh_descriptors(
                                           shadow_pass_.sampler(),
                                           shadow_pass_.depth_view(),
                                           shadow_pass_.descriptor_layout(),
-                                          skybox_pass_.environment_sampler(),
-                                          skybox_pass_.environment_view(),
-                                          skybox_pass_.environment_layout());
+                                          skybox_pass_.lighting());
 }
 
 bool Renderer::draw_frame(double delta_seconds, double elapsed_seconds)
@@ -278,6 +279,11 @@ bool Renderer::draw_frame(double delta_seconds, double elapsed_seconds)
                              VK_TRUE,
                              std::numeric_limits<std::uint64_t>::max()),
              "Failed while waiting for a frame fence.");
+    if (frame.submission_serial != 0) {
+        if (auto profile = gpu_profiler_.read_completed_frame(current_frame_)) {
+            gpu_profile_ = std::move(*profile);
+        }
+    }
     completed_submission_ =
         std::max(completed_submission_, frame.submission_serial);
     deferred_deletions_.collect(completed_submission_);
@@ -374,14 +380,12 @@ bool Renderer::draw_frame(double delta_seconds, double elapsed_seconds)
                            last_submission_);
     const auto camera_data = update_camera_buffer(frame, delta_seconds);
     update_lighting_buffer(frame);
-    const auto shadow_data = update_shadow_buffer(frame);
-    auto& material_data = mesh_pass_.material_data();
-    material_data.ibl_parameters = {
-        environment_settings_.ibl_enabled ? 1.0F : 0.0F,
-        environment_settings_.ibl_intensity,
-        static_cast<float>(skybox_pass_.environment_mip_levels()),
-        0.0F,
-    };
+    const auto draws = scene.build_draw_packets(
+        [this](render::MeshHandle handle) {
+            return asset_manager_.mesh(handle);
+        },
+        elapsed_seconds);
+    const auto shadow_data = update_shadow_buffer(frame, draws);
     mesh_pass_.upload_material_data();
     imgui_layer_->build_light_gizmos(camera_data,
                                      swapchain_.extent(),
@@ -390,6 +394,7 @@ bool Renderer::draw_frame(double delta_seconds, double elapsed_seconds)
     auto image_states = record_command_buffer(frame.command_buffer,
                                               image_index,
                                               frame,
+                                              draws,
                                               shadow_data,
                                               simulation_step,
                                               elapsed_seconds);
@@ -695,8 +700,9 @@ void Renderer::update_stats(double delta_seconds)
         .scene_primitive_count = scene_assets_.stats.primitive_count,
         .scene_material_count = scene_assets_.stats.material_count,
         .scene_texture_count = scene_assets_.stats.texture_count,
-        .gpu_frame_time_ms = 0.0,
-        .gpu_timed_pass_count = 0,
+        .gpu_frame_time_ms = gpu_profile_.gpu_frame_time_ms,
+        .gpu_timed_pass_count =
+            static_cast<std::uint32_t>(gpu_profile_.passes.size()),
         .directional_light_count =
             static_cast<std::uint32_t>(scene.directional_light_count()),
         .point_light_count =
@@ -716,6 +722,10 @@ void Renderer::update_stats(double delta_seconds)
                 mesh_pass_.obj_mesh().index_count() +
                 mesh_pass_.gltf_mesh().index_count(),
             mesh_pass_.texture_mip_levels()),
+        .gpu_pass_timings = gpu_profile_.passes,
+        .gpu_memory = tools::read_gpu_memory_budget(
+            allocator_, static_cast<std::uint32_t>(last_submission_)),
+        .gpu_timestamps_supported = gpu_profiler_.timestamps_supported(),
     };
 }
 
@@ -784,14 +794,25 @@ CameraGpuData Renderer::update_camera_buffer(vk::FrameContext& frame,
 
 void Renderer::update_lighting_buffer(vk::FrameContext& frame)
 {
-    const auto lighting_data = active_scene().lighting_gpu_data();
+    auto lighting_data = active_scene().lighting_gpu_data();
+    lighting_data.ibl_parameters = {
+        environment_settings_.ibl_enabled ? 1.0F : 0.0F,
+        environment_settings_.ibl_intensity,
+        0.0F,
+        0.0F,
+    };
     frame.lighting_buffer.write(lighting_bytes(lighting_data));
 }
 
-render::ShadowGpuData Renderer::update_shadow_buffer(vk::FrameContext& frame)
+render::ShadowGpuData
+Renderer::update_shadow_buffer(vk::FrameContext& frame,
+                               std::span<const render::DrawPacket> draws)
 {
-    const auto shadow_data = render::shadow_gpu_data(
-        active_scene().directional_lights(), shadow_settings_);
+    const auto shadow_data =
+        render::shadow_gpu_data(active_scene().directional_lights(),
+                                shadow_settings_,
+                                draws,
+                                shadow_pass_.resolution());
     frame.shadow_buffer.write(std::as_bytes(std::span{&shadow_data, 1}));
     return shadow_data;
 }
@@ -800,6 +821,7 @@ render::RenderGraphImageStates
 Renderer::record_command_buffer(VkCommandBuffer command_buffer,
                                 std::uint32_t image_index,
                                 const vk::FrameContext& frame,
+                                std::span<const render::DrawPacket> draws,
                                 const render::ShadowGpuData& shadow_data,
                                 const compute::SimulationStep& simulation_step,
                                 double elapsed_seconds)
@@ -812,15 +834,11 @@ Renderer::record_command_buffer(VkCommandBuffer command_buffer,
     };
     check_vk(vkBeginCommandBuffer(command_buffer, &begin_info),
              "Failed to begin command buffer.");
+    gpu_profiler_.begin_frame(command_buffer, current_frame_);
 
     const auto image = swapchain_.image(image_index);
     const auto image_view = swapchain_.image_view(image_index);
     const auto extent = swapchain_.extent();
-    const auto draws = active_scene().build_draw_packets(
-        [this](render::MeshHandle handle) {
-            return asset_manager_.mesh(handle);
-        },
-        elapsed_seconds);
     render::RenderGraph graph{};
     const auto shadow_depth = graph.add_image("shadow_depth",
                                               shadow_pass_.depth_image(),
@@ -927,14 +945,37 @@ Renderer::record_command_buffer(VkCommandBuffer command_buffer,
             command_buffer, "Frame", 0.1F, 0.4F, 0.9F};
 
         {
+            const auto timing = gpu_profiler_.time_pass(
+                command_buffer, current_frame_, "Directional Shadow Pass");
             compiled_graph.emit_barriers_for_pass(command_buffer,
                                                   "Directional Shadow Pass");
             const vk::ScopedCommandLabel shadow_label{
                 command_buffer, "Directional Shadow Pass", 0.6F, 0.5F, 0.1F};
-            shadow_pass_.record(command_buffer, draws, shadow_data);
+            shadow_pass_.record(
+                command_buffer,
+                draws,
+                shadow_data,
+                [this](render::MaterialHandle handle) {
+                    if (!handle) {
+                        handle = material_viewer_assets_.material;
+                    }
+                    const auto* material = asset_manager_.material_desc(handle);
+                    const auto alpha_mode =
+                        material == nullptr ? render::MaterialAlphaMode::opaque
+                                            : material->alpha_mode;
+                    return passes::ShadowMaterial{
+                        .alpha_mode = alpha_mode,
+                        .descriptor_set =
+                            alpha_mode == render::MaterialAlphaMode::mask
+                                ? mesh_pass_.descriptor_set_for(handle)
+                                : VK_NULL_HANDLE,
+                    };
+                });
         }
 
         {
+            const auto timing = gpu_profiler_.time_pass(
+                command_buffer, current_frame_, "GPU Particle Update");
             compiled_graph.emit_barriers_for_pass(command_buffer,
                                                   "GPU Particle Update");
             const vk::ScopedCommandLabel particle_update_label{
@@ -944,6 +985,8 @@ Renderer::record_command_buffer(VkCommandBuffer command_buffer,
         }
 
         {
+            const auto timing = gpu_profiler_.time_pass(
+                command_buffer, current_frame_, "Compute Image Pass");
             compiled_graph.emit_barriers_for_pass(command_buffer,
                                                   "Compute Image Pass");
             const vk::ScopedCommandLabel compute_label{
@@ -953,6 +996,8 @@ Renderer::record_command_buffer(VkCommandBuffer command_buffer,
         }
 
         {
+            const auto timing = gpu_profiler_.time_pass(
+                command_buffer, current_frame_, "HDR Scene Pass");
             compiled_graph.emit_barriers_for_pass(command_buffer,
                                                   "HDR Scene Pass");
             const vk::ScopedCommandLabel scene_label{
@@ -977,6 +1022,8 @@ Renderer::record_command_buffer(VkCommandBuffer command_buffer,
         }
 
         {
+            const auto timing = gpu_profiler_.time_pass(
+                command_buffer, current_frame_, "Bloom Extract Pass");
             compiled_graph.emit_barriers_for_pass(command_buffer,
                                                   "Bloom Extract Pass");
             const vk::ScopedCommandLabel bloom_label{
@@ -985,6 +1032,8 @@ Renderer::record_command_buffer(VkCommandBuffer command_buffer,
         }
 
         {
+            const auto timing = gpu_profiler_.time_pass(
+                command_buffer, current_frame_, "Bloom Blur X Pass");
             compiled_graph.emit_barriers_for_pass(command_buffer,
                                                   "Bloom Blur X Pass");
             const vk::ScopedCommandLabel bloom_label{
@@ -993,6 +1042,8 @@ Renderer::record_command_buffer(VkCommandBuffer command_buffer,
         }
 
         {
+            const auto timing = gpu_profiler_.time_pass(
+                command_buffer, current_frame_, "Bloom Blur Y Pass");
             compiled_graph.emit_barriers_for_pass(command_buffer,
                                                   "Bloom Blur Y Pass");
             const vk::ScopedCommandLabel bloom_label{
@@ -1001,6 +1052,8 @@ Renderer::record_command_buffer(VkCommandBuffer command_buffer,
         }
 
         {
+            const auto timing = gpu_profiler_.time_pass(
+                command_buffer, current_frame_, "Tone Map Pass");
             compiled_graph.emit_barriers_for_pass(command_buffer,
                                                   "Tone Map Pass");
             const vk::ScopedCommandLabel tone_map_label{
@@ -1017,6 +1070,8 @@ Renderer::record_command_buffer(VkCommandBuffer command_buffer,
         }
 
         {
+            const auto timing = gpu_profiler_.time_pass(
+                command_buffer, current_frame_, "Dear ImGui Overlay");
             compiled_graph.emit_barriers_for_pass(command_buffer,
                                                   "Dear ImGui Overlay");
             imgui_layer_->render(command_buffer, image_view, extent);
@@ -1025,6 +1080,7 @@ Renderer::record_command_buffer(VkCommandBuffer command_buffer,
         compiled_graph.emit_barriers_for_pass(command_buffer, "Present");
     }
 
+    gpu_profiler_.end_frame(command_buffer, current_frame_);
     check_vk(vkEndCommandBuffer(command_buffer),
              "Failed to end command buffer.");
     return std::move(compiled_graph.final_image_states);

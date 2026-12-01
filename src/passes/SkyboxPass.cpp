@@ -42,6 +42,21 @@ SkyboxPass::SkyboxPass(const vk::Device& device,
                        VkFormat color_format,
                        VkFormat depth_format,
                        VkPipelineCache native_cache)
+    : SkyboxPass{device,
+                 allocator,
+                 color_format,
+                 depth_format,
+                 native_cache,
+                 assets::load_rgba8_cubemap(debug_environment_faces())}
+{
+}
+
+SkyboxPass::SkyboxPass(const vk::Device& device,
+                       const vk::Allocator& allocator,
+                       VkFormat color_format,
+                       VkFormat depth_format,
+                       VkPipelineCache native_cache,
+                       const assets::CubemapImageData& source)
     : device_{&device}, native_cache_{native_cache},
       vertex_shader_{device.logical_device(),
                      shader_path("raster/skybox.vert.spv")},
@@ -49,9 +64,10 @@ SkyboxPass::SkyboxPass(const vk::Device& device,
                        shader_path("raster/skybox.frag.spv")},
       environment_{allocator,
                    device,
-                   assets::load_rgba8_cubemap(debug_environment_faces()),
+                   source,
                    "Debug Environment Cubemap",
-                   render::TextureColorSpace::linear}
+                   render::TextureColorSpace::srgb},
+      lighting_{allocator, device, source}
 {
     create_layouts();
     create_pipeline(color_format, depth_format);

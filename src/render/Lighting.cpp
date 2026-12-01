@@ -68,41 +68,4 @@ build_lighting_gpu_data(std::span<const DirectionalLight> directional_lights,
     return gpu_data;
 }
 
-assets::ImageData create_brdf_lut_image(std::uint32_t size)
-{
-    const auto clamped_size = std::clamp(size, 2U, 256U);
-    constexpr int rgba_channels = 4;
-    std::vector<std::byte> pixels(static_cast<std::size_t>(clamped_size) *
-                                  static_cast<std::size_t>(clamped_size) *
-                                  rgba_channels);
-
-    for (std::uint32_t y = 0; y < clamped_size; ++y) {
-        const float roughness =
-            static_cast<float>(y) / static_cast<float>(clamped_size - 1U);
-        for (std::uint32_t x = 0; x < clamped_size; ++x) {
-            const float ndotv =
-                static_cast<float>(x) / static_cast<float>(clamped_size - 1U);
-            const float scale = 0.5F + 0.5F * ndotv * (1.0F - roughness * 0.5F);
-            const float bias = (1.0F - scale) * (1.0F - roughness) * 0.25F;
-            const auto offset =
-                (static_cast<std::size_t>(y) * clamped_size + x) *
-                rgba_channels;
-            pixels[offset + 0U] = static_cast<std::byte>(
-                std::clamp(static_cast<int>(scale * 255.0F), 0, 255));
-            pixels[offset + 1U] = static_cast<std::byte>(
-                std::clamp(static_cast<int>(bias * 255.0F), 0, 255));
-            pixels[offset + 2U] = std::byte{0};
-            pixels[offset + 3U] = std::byte{255};
-        }
-    }
-
-    return assets::ImageData{
-        .width = static_cast<int>(clamped_size),
-        .height = static_cast<int>(clamped_size),
-        .source_channels = rgba_channels,
-        .channels = rgba_channels,
-        .pixels = std::move(pixels),
-    };
-}
-
 } // namespace lg::render

@@ -4,6 +4,7 @@
 #include "assets/GltfLoader.hpp"
 #include "core/Logger.hpp"
 #include "passes/ClearPass.hpp"
+#include "passes/ToneMapPass.hpp"
 #include "platform/Window.hpp"
 #include "render/Camera.hpp"
 #include "render/RenderGraph.hpp"
@@ -67,6 +68,80 @@ void check_vk(VkResult result, const char* message)
     if (result != VK_SUCCESS) {
         throw std::runtime_error(message);
     }
+}
+
+template <typename Record>
+void submit_offscreen(const lg::vk::Device& device, Record record)
+{
+    const auto vk_device = device.logical_device();
+    const auto pool = lg::vk::create_command_pool(
+        vk_device, device.queue_families().graphics);
+    try {
+        const auto command_buffer =
+            lg::vk::allocate_primary_command_buffer(vk_device, pool);
+        const VkCommandBufferBeginInfo begin{
+            .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
+            .pNext = nullptr,
+            .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT,
+            .pInheritanceInfo = nullptr,
+        };
+        check_vk(vkBeginCommandBuffer(command_buffer, &begin),
+                 "Failed to begin validation command buffer.");
+        record(command_buffer);
+        check_vk(vkEndCommandBuffer(command_buffer),
+                 "Failed to end validation command buffer.");
+
+        const VkCommandBufferSubmitInfo commands{
+            .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO,
+            .pNext = nullptr,
+            .commandBuffer = command_buffer,
+            .deviceMask = 0,
+        };
+        const VkSubmitInfo2 submit{
+            .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO_2,
+            .pNext = nullptr,
+            .flags = 0,
+            .waitSemaphoreInfoCount = 0,
+            .pWaitSemaphoreInfos = nullptr,
+            .commandBufferInfoCount = 1,
+            .pCommandBufferInfos = &commands,
+            .signalSemaphoreInfoCount = 0,
+            .pSignalSemaphoreInfos = nullptr,
+        };
+        check_vk(
+            vkQueueSubmit2(device.graphics_queue(), 1, &submit, VK_NULL_HANDLE),
+            "Failed to submit the offscreen validation pass.");
+        check_vk(vkQueueWaitIdle(device.graphics_queue()),
+                 "Failed to wait for validation readback.");
+    } catch (...) {
+        vkDestroyCommandPool(vk_device, pool, nullptr);
+        throw;
+    }
+    vkDestroyCommandPool(vk_device, pool, nullptr);
+}
+
+void copy_offscreen_color(VkCommandBuffer command_buffer,
+                          const lg::vk::Image& color,
+                          const lg::vk::Buffer& readback)
+{
+    const auto size = color.extent();
+    const VkBufferImageCopy region{
+        .bufferOffset = 0,
+        .bufferRowLength = 0,
+        .bufferImageHeight = 0,
+        .imageSubresource = {.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
+                             .mipLevel = 0,
+                             .baseArrayLayer = 0,
+                             .layerCount = 1},
+        .imageOffset = {},
+        .imageExtent = {.width = size.width, .height = size.height, .depth = 1},
+    };
+    vkCmdCopyImageToBuffer(command_buffer,
+                           color.handle(),
+                           VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                           readback.handle(),
+                           1,
+                           &region);
 }
 
 void draw_depth_triangles(VkCommandBuffer command_buffer,
@@ -158,26 +233,7 @@ void record_offscreen_triangle(VkCommandBuffer command_buffer,
     clear.end(command_buffer);
 
     compiled.emit_barriers_for_pass(command_buffer, copy_pass_name);
-    const VkBufferImageCopy region{
-        .bufferOffset = 0,
-        .bufferRowLength = 0,
-        .bufferImageHeight = 0,
-        .imageSubresource = {.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
-                             .mipLevel = 0,
-                             .baseArrayLayer = 0,
-                             .layerCount = 1},
-        .imageOffset = {},
-        .imageExtent = {.width = extent.width,
-                        .height = extent.height,
-                        .depth = 1},
-    };
-    vkCmdCopyImageToBuffer(command_buffer,
-                           color.handle(),
-                           VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-                           readback.handle(),
-                           1,
-                           &region);
-
+    copy_offscreen_color(command_buffer, color, readback);
     compiled.emit_barriers_for_pass(command_buffer, host_pass_name);
 }
 
@@ -242,51 +298,10 @@ void draw_and_read_back(const lg::vk::Device& device,
             .shader_interface = &shader_spec,
             .debug_name = "Validation depth",
         }};
-    const auto pool = lg::vk::create_command_pool(
-        vk_device, device.queue_families().graphics);
-    try {
-        const auto command_buffer =
-            lg::vk::allocate_primary_command_buffer(vk_device, pool);
-        const VkCommandBufferBeginInfo begin{
-            .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
-            .pNext = nullptr,
-            .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT,
-            .pInheritanceInfo = nullptr,
-        };
-        check_vk(vkBeginCommandBuffer(command_buffer, &begin),
-                 "Failed to begin validation command buffer.");
+    submit_offscreen(device, [&](VkCommandBuffer command_buffer) {
         record_offscreen_triangle(
             command_buffer, pipeline, color, depth, readback);
-        check_vk(vkEndCommandBuffer(command_buffer),
-                 "Failed to end validation command buffer.");
-
-        const VkCommandBufferSubmitInfo commands{
-            .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO,
-            .pNext = nullptr,
-            .commandBuffer = command_buffer,
-            .deviceMask = 0,
-        };
-        const VkSubmitInfo2 submit{
-            .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO_2,
-            .pNext = nullptr,
-            .flags = 0,
-            .waitSemaphoreInfoCount = 0,
-            .pWaitSemaphoreInfos = nullptr,
-            .commandBufferInfoCount = 1,
-            .pCommandBufferInfos = &commands,
-            .signalSemaphoreInfoCount = 0,
-            .pSignalSemaphoreInfos = nullptr,
-        };
-        check_vk(
-            vkQueueSubmit2(device.graphics_queue(), 1, &submit, VK_NULL_HANDLE),
-            "Failed to submit the offscreen validation pass.");
-        check_vk(vkQueueWaitIdle(device.graphics_queue()),
-                 "Failed to wait for validation readback.");
-    } catch (...) {
-        vkDestroyCommandPool(vk_device, pool, nullptr);
-        throw;
-    }
-    vkDestroyCommandPool(vk_device, pool, nullptr);
+    });
 
     std::array<std::uint8_t, image_bytes> pixels{};
     readback.read(std::as_writable_bytes(std::span{pixels}));
@@ -309,6 +324,131 @@ void draw_and_read_back(const lg::vk::Device& device,
     }
     lg::log().info("Offscreen triangle readback passed with reversed-Z and "
                    "back-face culling");
+}
+
+void verify_tone_map(const lg::vk::Device& device,
+                     const lg::vk::Allocator& allocator)
+{
+    using lg::render::AccessKind;
+    struct Sample {
+        std::array<float, 4> hdr;
+        std::array<int, pixel_bytes> expected;
+        float bloom{0.0F};
+        lg::render::ToneMapSettings settings{};
+    };
+    constexpr VkExtent2D sample_extent{.width = 1, .height = 1};
+    constexpr std::string_view tone_map_name = "Offscreen tone map";
+    constexpr auto read_layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    constexpr std::array samples{
+        Sample{.hdr = {0.02F, 0.02F, 0.02F, 1.0F}, .expected = {8, 8, 8, 255}},
+        Sample{.hdr = {4.0F, 1.0F, 0.25F, 1.0F},
+               .expected = {253, 182, 158, 255}},
+        Sample{.hdr = {0.22F, 0.22F, 0.22F, 1.0F},
+               .expected = {147, 147, 147, 255},
+               .bloom = 0.5F},
+        Sample{.hdr = {0.22F, 0.22F, 0.22F, 1.0F},
+               .expected = {75, 75, 75, 255},
+               .bloom = 0.5F,
+               .settings = {.debug_mode = static_cast<int>(
+                                lg::render::ToneMapDebugMode::bloom)}},
+    };
+    const lg::vk::Image input{
+        allocator,
+        lg::vk::ImageCreateInfo{
+            .extent = sample_extent,
+            .format = lg::render::hdr_scene_color_format,
+            .usage = lg::render::hdr_scene_color_usage,
+            .aspect = VK_IMAGE_ASPECT_COLOR_BIT,
+            .debug_name = "Validation tone map HDR input",
+        },
+    };
+    const lg::vk::Buffer readback{
+        allocator,
+        lg::vk::BufferCreateInfo{
+            .size = pixel_bytes,
+            .usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+            .memory_usage = VMA_MEMORY_USAGE_AUTO_PREFER_HOST,
+            .allocation_flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_RANDOM_BIT |
+                                VMA_ALLOCATION_CREATE_MAPPED_BIT,
+            .debug_name = "Validation tone map readback",
+        },
+    };
+    lg::passes::ToneMapPass tone_map{device, color_format};
+    tone_map.set_input_images(
+        input.view(), read_layout, input.view(), read_layout);
+    for (const auto format : {color_format, VK_FORMAT_R8G8B8A8_SRGB}) {
+        if (format != color_format) {
+            tone_map.recreate(format);
+        }
+        const lg::vk::Image target{
+            allocator,
+            lg::vk::ImageCreateInfo{
+                .extent = sample_extent,
+                .format = format,
+                .usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT |
+                         VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
+                .aspect = VK_IMAGE_ASPECT_COLOR_BIT,
+                .debug_name = "Validation tone map output",
+            },
+        };
+        lg::render::RenderGraph graph{};
+        const auto hdr = graph.add_image("Validation HDR",
+                                         input.handle(),
+                                         VK_IMAGE_ASPECT_COLOR_BIT,
+                                         VK_IMAGE_LAYOUT_UNDEFINED);
+        const auto output = graph.add_image("Validation tone map output",
+                                            target.handle(),
+                                            VK_IMAGE_ASPECT_COLOR_BIT,
+                                            VK_IMAGE_LAYOUT_UNDEFINED);
+        const auto buffer = graph.add_buffer(
+            "Validation tone map readback", readback.handle(), readback.size());
+        const auto clear_pass = graph.add_pass(clear_pass_name);
+        graph.use_image(clear_pass, hdr, AccessKind::color_attachment_write);
+        const auto tone_map_pass = graph.add_pass(tone_map_name);
+        graph.use_image(tone_map_pass, hdr, AccessKind::sampled_read);
+        graph.use_image(
+            tone_map_pass, output, AccessKind::color_attachment_write);
+        const auto copy_pass = graph.add_pass(copy_pass_name);
+        graph.use_image(copy_pass, output, AccessKind::transfer_image_read);
+        graph.use_buffer(copy_pass, buffer, AccessKind::transfer_buffer_write);
+        const auto host_pass = graph.add_pass(host_pass_name);
+        graph.use_buffer(host_pass, buffer, AccessKind::host_buffer_read);
+        const auto compiled = graph.compile();
+        for (const auto& sample : samples) {
+            submit_offscreen(device, [&](VkCommandBuffer command_buffer) {
+                const lg::passes::ClearPass clear{};
+                compiled.emit_barriers_for_pass(command_buffer,
+                                                clear_pass_name);
+                clear.begin(command_buffer,
+                            input.view(),
+                            VK_NULL_HANDLE,
+                            sample_extent,
+                            sample.hdr);
+                clear.end(command_buffer);
+                compiled.emit_barriers_for_pass(command_buffer, tone_map_name);
+                tone_map.record(command_buffer,
+                                target.view(),
+                                sample_extent,
+                                sample.settings,
+                                sample.bloom);
+                compiled.emit_barriers_for_pass(command_buffer, copy_pass_name);
+                copy_offscreen_color(command_buffer, target, readback);
+                compiled.emit_barriers_for_pass(command_buffer, host_pass_name);
+            });
+
+            std::array<std::uint8_t, pixel_bytes> pixel{};
+            readback.read(std::as_writable_bytes(std::span{pixel}));
+            // Half-float input quantization and attachment rounding can each
+            // affect the stored color by a fraction of one output byte.
+            for (std::size_t channel = 0; channel < pixel.size(); ++channel) {
+                if (std::abs(pixel[channel] - sample.expected[channel]) > 1) {
+                    throw std::runtime_error(
+                        "PBR Neutral sRGB readback did not match.");
+                }
+            }
+        }
+    }
+    lg::log().info("Offscreen PBR Neutral readback passed for UNORM and sRGB");
 }
 
 void verify_texture_samplers(const lg::vk::Device& device,
@@ -577,6 +717,18 @@ void verify_scene_switch(const lg::ApplicationConfig& config,
         throw std::runtime_error("Invalid scene replacement was accepted.");
     }
     draw_until(frames);
+    const auto& stats = renderer.stats();
+    if (stats.gpu_memory.heap_count == 0 ||
+        (stats.gpu_timestamps_supported &&
+         (stats.gpu_pass_timings.empty() || stats.gpu_frame_time_ms <= 0.0))) {
+        throw std::runtime_error(
+            "GPU frame profiling did not produce results.");
+    }
+    lg::log().info("GPU profiling measured {:.3f} ms across {} passes with {} "
+                   "memory heaps",
+                   stats.gpu_frame_time_ms,
+                   stats.gpu_pass_timings.size(),
+                   stats.gpu_memory.heap_count);
     lg::log().info("Runtime scene switch and rejected replacement passed");
 }
 
@@ -638,6 +790,7 @@ int run(int argc, char** argv)
         const lg::vk::Device device{context};
         const lg::vk::Allocator allocator{context, device};
         draw_and_read_back(device, allocator);
+        verify_tone_map(device, allocator);
         verify_staging_ring(device, allocator);
         verify_asset_bundles(device, allocator);
         verify_texture_samplers(device, allocator);

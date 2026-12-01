@@ -18,6 +18,7 @@
 #include "render/RenderTargets.hpp"
 #include "render/RendererStats.hpp"
 #include "scene/Scene.hpp"
+#include "tools/GpuProfiler.hpp"
 #include "vk/DeletionQueue.hpp"
 #include "vk/Device.hpp"
 #include "vk/FrameContext.hpp"
@@ -64,6 +65,10 @@ class Renderer {
     void load_scene(const std::filesystem::path& path);
     [[nodiscard]] bool draw_frame(double delta_seconds, double elapsed_seconds);
     void wait_idle() const;
+    [[nodiscard]] const render::RendererStats& stats() const noexcept
+    {
+        return stats_;
+    }
 
   private:
     static constexpr std::size_t frames_in_flight = 2;
@@ -89,11 +94,13 @@ class Renderer {
                                                      double delta_seconds);
     void update_lighting_buffer(vk::FrameContext& frame);
     [[nodiscard]] render::ShadowGpuData
-    update_shadow_buffer(vk::FrameContext& frame);
+    update_shadow_buffer(vk::FrameContext& frame,
+                         std::span<const render::DrawPacket> draws);
     [[nodiscard]] render::RenderGraphImageStates
     record_command_buffer(VkCommandBuffer command_buffer,
                           std::uint32_t image_index,
                           const vk::FrameContext& frame,
+                          std::span<const render::DrawPacket> draws,
                           const render::ShadowGpuData& shadow_data,
                           const compute::SimulationStep& simulation_step,
                           double elapsed_seconds);
@@ -101,6 +108,7 @@ class Renderer {
     Window& window_;
     vk::VulkanContext context_;
     vk::Device device_;
+    tools::GpuProfiler gpu_profiler_;
     vk::Allocator allocator_;
     vk::Swapchain swapchain_;
     assets::AssetManager asset_manager_;
@@ -129,6 +137,7 @@ class Renderer {
     std::vector<VkSemaphore> image_render_finished_{};
     Camera camera_{};
     CameraController camera_controller_{};
+    tools::GpuFrameProfile gpu_profile_{};
     render::RendererStats stats_{};
     render::ShadowSettings shadow_settings_{};
     render::ToneMapSettings tone_map_settings_{};

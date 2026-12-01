@@ -1,8 +1,8 @@
 #include "passes/ShadowPass.hpp"
 
+#include "render/DescriptorModel.hpp"
 #include "render/Mesh.hpp"
 #include "render/RenderState.hpp"
-#include "vk/Commands.hpp"
 #include "vk/DebugUtils.hpp"
 #include "vk/Device.hpp"
 #include "vk/Image.hpp"
@@ -37,8 +37,8 @@ std::filesystem::path shader_path(const char* relative_path)
         .sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO,
         .pNext = nullptr,
         .flags = 0,
-        .magFilter = VK_FILTER_LINEAR,
-        .minFilter = VK_FILTER_LINEAR,
+        .magFilter = VK_FILTER_NEAREST,
+        .minFilter = VK_FILTER_NEAREST,
         .mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST,
         .addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER,
         .addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER,
@@ -70,7 +70,8 @@ std::filesystem::path shader_path(const char* relative_path)
 
 void ShadowPass::record(VkCommandBuffer command_buffer,
                         std::span<const render::DrawPacket> draws,
-                        const render::ShadowGpuData& shadow_data) const
+                        const render::ShadowGpuData& shadow_data,
+                        const MaterialResolver& material_resolver) const
 {
     const VkRenderingAttachmentInfo depth_attachment{
         .sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
@@ -101,16 +102,52 @@ void ShadowPass::record(VkCommandBuffer command_buffer,
     };
 
     vkCmdBeginRendering(command_buffer, &rendering_info);
+    if (shadow_data.parameters.x < 0.5F) {
+        vkCmdEndRendering(command_buffer);
+        return;
+    }
     const auto viewport = render::world_viewport(extent_);
     const VkRect2D scissor{.offset = VkOffset2D{}, .extent = extent_};
-    vkCmdBindPipeline(
-        command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline_.handle());
     vkCmdSetViewport(command_buffer, 0, 1, &viewport);
     vkCmdSetScissor(command_buffer, 0, 1, &scissor);
 
+    VkPipeline bound_pipeline = VK_NULL_HANDLE;
+    VkDescriptorSet bound_material = VK_NULL_HANDLE;
     for (const auto& draw : draws) {
         if (draw.mesh == nullptr || draw.mesh->index_count() == 0) {
             continue;
+        }
+
+        const auto material = material_resolver
+                                  ? material_resolver(draw.material_handle)
+                                  : ShadowMaterial{};
+        if (material.alpha_mode == render::MaterialAlphaMode::blend) {
+            continue;
+        }
+        const bool masked =
+            material.alpha_mode == render::MaterialAlphaMode::mask;
+        const auto& pipeline = masked ? masked_pipeline_ : pipeline_;
+        if (masked && (pipeline.handle() == VK_NULL_HANDLE ||
+                       material.descriptor_set == VK_NULL_HANDLE)) {
+            throw std::logic_error(
+                "Masked shadow material was not initialized.");
+        }
+        if (pipeline.handle() != bound_pipeline) {
+            vkCmdBindPipeline(command_buffer,
+                              VK_PIPELINE_BIND_POINT_GRAPHICS,
+                              pipeline.handle());
+            bound_pipeline = pipeline.handle();
+        }
+        if (masked && material.descriptor_set != bound_material) {
+            vkCmdBindDescriptorSets(command_buffer,
+                                    VK_PIPELINE_BIND_POINT_GRAPHICS,
+                                    pipeline.layout(),
+                                    render::descriptor_sets::material,
+                                    1,
+                                    &material.descriptor_set,
+                                    0,
+                                    nullptr);
+            bound_material = material.descriptor_set;
         }
 
         const std::array<VkBuffer, 1> vertex_buffers{
@@ -126,7 +163,7 @@ void ShadowPass::record(VkCommandBuffer command_buffer,
             .model = draw.model,
         };
         vkCmdPushConstants(command_buffer,
-                           pipeline_.layout(),
+                           pipeline.layout(),
                            VK_SHADER_STAGE_VERTEX_BIT,
                            0,
                            sizeof(ShadowPushConstants),
@@ -158,7 +195,6 @@ ShadowPass::ShadowPass(const vk::Device& device,
               .debug_name = "Directional Shadow Map",
           },
       },
-      sampler_{create_shadow_sampler(device_)},
       vertex_shader_{device_, shader_path("raster/shadow_depth.vert.spv")}
 {
     const auto binding = render::vertex_binding_description();
@@ -190,6 +226,77 @@ ShadowPass::ShadowPass(const vk::Device& device,
             .depth_test_enabled = true,
         },
         native_cache};
+    sampler_ = create_shadow_sampler(device_);
+}
+
+void ShadowPass::initialize_masked(VkDescriptorSetLayout material_layout,
+                                   VkPipelineCache native_cache)
+{
+    if (masked_pipeline_.handle() != VK_NULL_HANDLE) {
+        return;
+    }
+    if (material_layout == VK_NULL_HANDLE) {
+        throw std::invalid_argument(
+            "Masked shadows require a material layout.");
+    }
+
+    const vk::ShaderModule vertex{device_,
+                                  shader_path("raster/shadow_mask.vert.spv")};
+    const vk::ShaderModule fragment{device_,
+                                    shader_path("raster/shadow_mask.frag.spv")};
+    empty_layout_ =
+        vk::DescriptorSetLayout{device_, {}, "Shadow Empty Set Layout"};
+    const std::array layouts{empty_layout_.handle(), material_layout};
+    const auto binding = render::vertex_binding_description();
+    const std::array attributes{
+        VkVertexInputAttributeDescription{
+            .location = 0,
+            .binding = 0,
+            .format = VK_FORMAT_R32G32B32_SFLOAT,
+            .offset = offsetof(render::Vertex, position),
+        },
+        VkVertexInputAttributeDescription{
+            .location = 3,
+            .binding = 0,
+            .format = VK_FORMAT_R32G32_SFLOAT,
+            .offset = offsetof(render::Vertex, uv),
+        },
+    };
+    const VkPushConstantRange push_constants{
+        .stageFlags = VK_SHADER_STAGE_VERTEX_BIT,
+        .offset = 0,
+        .size = sizeof(ShadowPushConstants),
+    };
+    auto shader_spec = vk::make_shadow_shader_spec();
+    shader_spec.name = "masked shadow depth";
+    shader_spec.vertex_inputs.push_back({3, VK_FORMAT_R32G32_SFLOAT, "inUv"});
+    shader_spec.descriptors = {
+        {render::descriptor_sets::material,
+         render::descriptor_bindings::material_data,
+         VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER,
+         VK_SHADER_STAGE_FRAGMENT_BIT,
+         "materialData"},
+        {render::descriptor_sets::material,
+         render::descriptor_bindings::base_color_texture,
+         VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+         VK_SHADER_STAGE_FRAGMENT_BIT,
+         "baseColorTexture"},
+    };
+    masked_pipeline_ = vk::GraphicsPipeline{
+        device_,
+        vk::GraphicsPipelineCreateInfo{
+            .depth_format = depth_image_.format(),
+            .vertex_shader = &vertex,
+            .fragment_shader = &fragment,
+            .vertex_bindings = std::span{&binding, 1},
+            .vertex_attributes = attributes,
+            .descriptor_set_layouts = layouts,
+            .push_constant_ranges = std::span{&push_constants, 1},
+            .shader_interface = &shader_spec,
+            .debug_name = "Directional Masked Shadow",
+            .depth_test_enabled = true,
+        },
+        native_cache};
 }
 
 ShadowPass::~ShadowPass()
@@ -203,7 +310,9 @@ ShadowPass::ShadowPass(ShadowPass&& other) noexcept
       depth_image_{std::move(other.depth_image_)},
       sampler_{std::exchange(other.sampler_, VK_NULL_HANDLE)},
       vertex_shader_{std::move(other.vertex_shader_)},
-      pipeline_{std::move(other.pipeline_)}
+      pipeline_{std::move(other.pipeline_)},
+      empty_layout_{std::move(other.empty_layout_)},
+      masked_pipeline_{std::move(other.masked_pipeline_)}
 {
 }
 
@@ -217,6 +326,8 @@ ShadowPass& ShadowPass::operator=(ShadowPass&& other) noexcept
         sampler_ = std::exchange(other.sampler_, VK_NULL_HANDLE);
         vertex_shader_ = std::move(other.vertex_shader_);
         pipeline_ = std::move(other.pipeline_);
+        masked_pipeline_ = std::move(other.masked_pipeline_);
+        empty_layout_ = std::move(other.empty_layout_);
     }
     return *this;
 }

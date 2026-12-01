@@ -37,6 +37,8 @@ set(LUMEN_GROVE_CORE_SOURCES
     src/render/Batcher.cpp
     src/render/Bounds.cpp
     src/render/Camera.cpp
+    src/render/EnvironmentLighting.cpp
+    src/render/IblBake.cpp
     src/render/Culling.cpp
     src/render/GpuScene.cpp
     src/render/ImGuiLayer.cpp
@@ -112,6 +114,8 @@ set(LUMEN_GROVE_CORE_HEADERS
     src/render/Batcher.hpp
     src/render/Bounds.hpp
     src/render/Camera.hpp
+    src/render/EnvironmentLighting.hpp
+    src/render/IblBake.hpp
     src/render/Culling.hpp
     src/render/DescriptorModel.hpp
     src/render/DrawPacket.hpp

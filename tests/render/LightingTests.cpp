@@ -1,9 +1,13 @@
+#include "render/IblBake.hpp"
 #include "render/Lighting.hpp"
 #include "scene/Scene.hpp"
 
+#include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 
 #include <glm/geometric.hpp>
@@ -61,13 +65,62 @@ TEST_CASE("Lighting export clamps counts and invalid scalar values",
     REQUIRE(gpu_data.point_lights.front().color_intensity.w == 0.0F);
 }
 
-TEST_CASE("Generated BRDF LUT is reproducible RGBA8", "[render][lighting]")
+TEST_CASE("GGX BRDF integration preserves smooth reflections and loses energy "
+          "with roughness",
+          "[render][lighting]")
 {
-    const auto lut = lg::render::create_brdf_lut_image(8);
+    constexpr std::uint32_t size = 16;
+    const auto lut = lg::render::bake_ggx_brdf_lut(size);
+    REQUIRE(lut.size() == size * size);
+    REQUIRE(std::ranges::all_of(lut, [](glm::vec2 response) {
+        return std::isfinite(response.x) && std::isfinite(response.y) &&
+               response.x >= 0.0F && response.y >= 0.0F &&
+               response.x + response.y <= 1.02F;
+    }));
+    REQUIRE(lut.at(size - 1).x == Catch::Approx(1.0F).margin(0.01F));
+    REQUIRE(lut.back().x < 0.5F);
+    REQUIRE(lut.front().y > lut.at(size - 1).y);
+}
 
-    REQUIRE(lut.width == 8);
-    REQUIRE(lut.height == 8);
-    REQUIRE(lut.channels == 4);
-    REQUIRE(lut.pixels.size() == 8U * 8U * 4U);
-    REQUIRE(std::to_integer<int>(lut.pixels.at(3)) == 255);
+TEST_CASE("IBL preserves uniform sRGB radiance through both convolution paths",
+          "[render][lighting]")
+{
+    lg::assets::CubemapImageData source{.size = 1};
+    for (auto& face : source.faces) {
+        face = lg::assets::ImageData{
+            .width = 1,
+            .height = 1,
+            .channels = 4,
+            .pixels = {std::byte{128},
+                       std::byte{0},
+                       std::byte{255},
+                       std::byte{255}},
+        };
+    }
+    const auto baked = lg::render::bake_ibl_cubemaps(source);
+    const auto expected = [](glm::vec3 radiance) {
+        return std::abs(radiance.r - 0.215861F) < 0.001F &&
+               radiance.g == 0.0F && std::abs(radiance.b - 1.0F) < 0.001F;
+    };
+    REQUIRE(baked.irradiance.size == lg::render::ibl_irradiance_size);
+    REQUIRE(std::ranges::all_of(baked.irradiance.texels, expected));
+    REQUIRE(baked.prefiltered.front().size == lg::render::ibl_prefilter_size);
+    REQUIRE(baked.prefiltered.back().size == 1);
+    for (const auto& level : baked.prefiltered) {
+        REQUIRE(level.texels.size() == 6U * level.size * level.size);
+        REQUIRE(std::ranges::all_of(level.texels, expected));
+    }
+
+    for (auto& face : source.faces) {
+        face.pixels[0] = std::byte{0};
+        face.pixels[2] = std::byte{0};
+    }
+    source.faces.front().pixels[0] = std::byte{255};
+    const auto directional = lg::render::bake_ibl_cubemaps(source);
+    const auto& sharp = directional.prefiltered.front();
+    const auto center = (sharp.size / 2U) * (sharp.size + 1U);
+    const auto directional_rough =
+        directional.prefiltered.back().texels.front().r;
+    REQUIRE(sharp.texels.at(center).r > directional_rough);
+    REQUIRE(directional_rough > 0.0F);
 }

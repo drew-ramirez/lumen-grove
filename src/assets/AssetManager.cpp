@@ -8,7 +8,6 @@
 #include "assets/SceneAssetLoader.hpp"
 #include "core/PathText.hpp"
 #include "render/Bounds.hpp"
-#include "render/Lighting.hpp"
 #include "vk/DeletionQueue.hpp"
 
 #include <algorithm>
@@ -542,13 +541,6 @@ MaterialViewerAssets AssetManager::load_material_viewer_assets()
                                   load_rgba8_image(emissive_texture_path),
                                   "Material Viewer Emissive Texture"},
                   emissive_texture_path);
-    assets.brdf_lut_texture =
-        add_texture("Generated BRDF LUT",
-                    render::Texture{*allocator_,
-                                    *device_,
-                                    render::create_brdf_lut_image(),
-                                    "Generated BRDF LUT",
-                                    render::TextureColorSpace::linear});
     assets.material = add_material(
         "Material Viewer Material",
         render::MaterialDesc{

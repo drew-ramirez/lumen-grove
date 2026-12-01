@@ -59,7 +59,6 @@ struct MaterialViewerAssets {
     render::TextureHandle normal_texture{};
     render::TextureHandle occlusion_texture{};
     render::TextureHandle emissive_texture{};
-    render::TextureHandle brdf_lut_texture{};
     render::MaterialHandle material{};
 };
 

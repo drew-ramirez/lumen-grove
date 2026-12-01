@@ -60,12 +60,18 @@ void buildTangentBasis(out vec3 normal, out vec3 tangent, out vec3 bitangent)
     bitangent = normalize(cross(normal, tangent) * inTangent.w);
 }
 
-float sampleShadowVisibility(vec4 shadowPosition)
+float sampleShadowVisibility(vec3 geometryNormal, vec3 toLight)
 {
     if (shadowData.parameters.x < 0.5) {
         return 1.0;
     }
 
+    float cosine = clamp(dot(geometryNormal, toLight), 0.0, 1.0);
+    float sine = sqrt(max(1.0 - cosine * cosine, 0.0));
+    float slope = min(sine / max(cosine, 0.1), 2.0);
+    vec3 offset = geometryNormal * (shadowData.parameters.z * sine);
+    vec4 shadowPosition = inShadowPosition +
+                          shadowData.lightViewProjection * vec4(offset, 0.0);
     vec3 projected = shadowPosition.xyz / shadowPosition.w;
     if (projected.x < -1.0 || projected.x > 1.0 || projected.y < -1.0 ||
         projected.y > 1.0 || projected.z < 0.0 || projected.z > 1.0) {
@@ -73,14 +79,27 @@ float sampleShadowVisibility(vec4 shadowPosition)
     }
 
     vec2 uv = vec2(projected.x, -projected.y) * 0.5 + 0.5;
-    float biasedOccluderDepth = texture(shadowMap, uv).r - shadowData.parameters.y;
-    return projected.z >= biasedOccluderDepth ? 1.0 : 0.35;
+    vec2 texel = 1.0 / vec2(textureSize(shadowMap, 0));
+    float receiverDepth = projected.z +
+                          shadowData.parameters.y *
+                          (1.0 + shadowData.parameters.w * slope);
+    float visibility = 0.0;
+    for (int y = -1; y <= 1; ++y) {
+        for (int x = -1; x <= 1; ++x) {
+            float occluderDepth = textureLod(
+                shadowMap, uv + vec2(x, y) * texel, 0.0).r;
+            float weight = float((2 - abs(x)) * (2 - abs(y)));
+            visibility += receiverDepth >= occluderDepth ? weight : 0.0;
+        }
+    }
+    return visibility / 16.0;
 }
 
 vec3 evaluateDirectLighting(vec3 baseColor,
                             float metallic,
                             float roughness,
                             vec3 normal,
+                            vec3 geometryNormal,
                             vec3 viewDirection)
 {
     vec3 result = vec3(0.0);
@@ -90,6 +109,9 @@ vec3 evaluateDirectLighting(vec3 baseColor,
         DirectionalLightGpu light = lightingData.lighting.directionalLights[index];
         vec3 toLight = normalize(-light.directionIntensity.xyz);
         vec3 radiance = light.color.rgb * light.directionIntensity.w;
+        if (index == 0U) {
+            radiance *= sampleShadowVisibility(geometryNormal, toLight);
+        }
         result += evaluateDirectPbr(baseColor,
                                     metallic,
                                     roughness,
@@ -120,7 +142,7 @@ vec3 evaluateDirectLighting(vec3 baseColor,
                                     radiance);
     }
 
-    return result * sampleShadowVisibility(inShadowPosition);
+    return result;
 }
 
 vec3 evaluateIbl(vec3 baseColor,
@@ -130,27 +152,29 @@ vec3 evaluateIbl(vec3 baseColor,
                  vec3 normal,
                  vec3 viewDirection)
 {
-    if (materialData.iblParameters.x < 0.5 ||
-        materialData.iblParameters.y <= 0.0) {
+    vec2 environment = lightingData.lighting.iblParameters.xy;
+    if (environment.x < 0.5 || environment.y <= 0.0) {
         return vec3(0.03) * baseColor * ao;
     }
 
     vec3 f0 = mix(vec3(0.04), baseColor, metallic);
     float ndotv = max(dot(normal, viewDirection), 0.0);
-    vec3 fresnel = fresnelSchlickRoughness(ndotv, f0, roughness);
-    vec3 kd = (vec3(1.0) - fresnel) * (1.0 - metallic);
-
     vec3 irradiance = texture(irradianceMap, normal).rgb;
-    vec3 diffuse = irradiance * baseColor;
-
     vec3 reflection = reflect(-viewDirection, normal);
-    float maxMip = max(materialData.iblParameters.z - 1.0, 0.0);
+    float maxMip = float(textureQueryLevels(prefilteredEnvironment) - 1);
     vec3 prefiltered =
         textureLod(prefilteredEnvironment, reflection, roughness * maxMip).rgb;
     vec2 brdf = texture(brdfLut, vec2(ndotv, roughness)).rg;
-    vec3 specular = prefiltered * (fresnel * brdf.x + brdf.y);
-
-    return (kd * diffuse + specular) * ao * materialData.iblParameters.y;
+    vec3 singleScatter = f0 * brdf.x + brdf.y;
+    float missingEnergy = 1.0 - min(brdf.x + brdf.y, 1.0);
+    vec3 averageFresnel = f0 + (1.0 - f0) / 21.0;
+    vec3 multipleScatter = missingEnergy * singleScatter * averageFresnel /
+                           max(1.0 - missingEnergy * averageFresnel, 0.0001);
+    vec3 diffuseWeight = max(1.0 - singleScatter - multipleScatter, 0.0) *
+                         (1.0 - metallic);
+    return (prefiltered * singleScatter +
+            irradiance * (baseColor * diffuseWeight + multipleScatter)) *
+           ao * environment.y;
 }
 
 void main()
@@ -234,7 +258,7 @@ void main()
     vec3 viewDirection =
         normalize(cameraData.cameraPosition.xyz - inWorldPosition);
     vec3 direct = evaluateDirectLighting(
-        baseColor, metallic, roughness, normal, viewDirection);
+        baseColor, metallic, roughness, normal, geometryNormal, viewDirection);
     vec3 ibl = evaluateIbl(baseColor, metallic, roughness, ao, normal, viewDirection);
     vec3 color = direct + ibl + emissive;
     outColor = vec4(color, texel.a);

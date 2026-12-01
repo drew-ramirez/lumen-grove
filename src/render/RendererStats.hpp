@@ -1,9 +1,12 @@
 #pragma once
 
+#include "tools/GpuProfiler.hpp"
+
 #include <volk.h>
 
 #include <cstddef>
 #include <cstdint>
+#include <span>
 
 namespace lg::render {
 
@@ -33,6 +36,9 @@ struct RendererStats {
     std::size_t asset_count{0};
     std::size_t pipeline_count{0};
     std::size_t estimated_gpu_bytes{0};
+    std::span<const tools::GpuPassTiming> gpu_pass_timings{};
+    tools::GpuMemoryBudget gpu_memory{};
+    bool gpu_timestamps_supported{false};
 };
 
 } // namespace lg::render

@@ -24,7 +24,8 @@ struct FrameContext;
 
 namespace lg::render {
 struct DrawPacket;
-}
+class EnvironmentLighting;
+} // namespace lg::render
 
 namespace lg::passes {
 
@@ -70,9 +71,7 @@ class MeshPass {
                         VkSampler shadow_sampler,
                         VkImageView shadow_image_view,
                         VkImageLayout shadow_image_layout,
-                        VkSampler environment_sampler,
-                        VkImageView environment_image_view,
-                        VkImageLayout environment_image_layout) const;
+                        const render::EnvironmentLighting& environment) const;
     Descriptors replace_descriptors(std::span<vk::FrameContext> frames,
                                     Descriptors descriptors) noexcept;
     void upload_material_data();
@@ -88,12 +87,17 @@ class MeshPass {
     [[nodiscard]] std::uint32_t texture_mip_levels() const noexcept;
     [[nodiscard]] VkFormat normal_texture_format() const noexcept;
     [[nodiscard]] render::MaterialGpuData& material_data() noexcept;
+    [[nodiscard]] VkDescriptorSetLayout
+    material_descriptor_layout() const noexcept
+    {
+        return material_layout_.handle();
+    }
+    [[nodiscard]] VkDescriptorSet
+    descriptor_set_for(render::MaterialHandle material) const;
 
   private:
     void create_layouts();
     void create_pipeline(VkFormat color_format, VkFormat depth_format);
-    [[nodiscard]] VkDescriptorSet
-    descriptor_set_for(render::MaterialHandle material) const;
 
     const vk::Device* device_{nullptr};
     const vk::Allocator* allocator_{nullptr};

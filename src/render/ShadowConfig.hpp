@@ -1,5 +1,6 @@
 #pragma once
 
+#include "render/DrawPacket.hpp"
 #include "render/Lighting.hpp"
 
 #include <cstdint>
@@ -20,6 +21,8 @@ clamp_shadow_resolution(std::uint32_t resolution) noexcept;
 struct ShadowSettings {
     bool enabled{true};
     float depth_bias{0.004F};
+    float normal_bias_texels{1.0F};
+    float slope_bias{1.0F};
 };
 
 struct ShadowGpuData {
@@ -31,6 +34,8 @@ static_assert(sizeof(ShadowGpuData) % 16 == 0);
 
 [[nodiscard]] ShadowGpuData
 shadow_gpu_data(std::span<const DirectionalLight> directional_lights,
-                const ShadowSettings& settings);
+                const ShadowSettings& settings,
+                std::span<const DrawPacket> draws = {},
+                std::uint32_t resolution = default_shadow_resolution);
 
 } // namespace lg::render

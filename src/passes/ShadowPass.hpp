@@ -1,7 +1,9 @@
 #pragma once
 
 #include "render/DrawPacket.hpp"
+#include "render/Materials.hpp"
 #include "render/ShadowConfig.hpp"
+#include "vk/Descriptor.hpp"
 #include "vk/Image.hpp"
 #include "vk/Pipeline.hpp"
 #include "vk/ShaderModule.hpp"
@@ -9,6 +11,7 @@
 #include <volk.h>
 
 #include <cstdint>
+#include <functional>
 #include <span>
 
 namespace lg::vk {
@@ -18,8 +21,16 @@ class Device;
 
 namespace lg::passes {
 
+struct ShadowMaterial {
+    render::MaterialAlphaMode alpha_mode{render::MaterialAlphaMode::opaque};
+    VkDescriptorSet descriptor_set{VK_NULL_HANDLE};
+};
+
 class ShadowPass {
   public:
+    using MaterialResolver =
+        std::function<ShadowMaterial(render::MaterialHandle)>;
+
     ShadowPass() = default;
     ShadowPass(const vk::Device& device,
                const vk::Allocator& allocator,
@@ -57,9 +68,12 @@ class ShadowPass {
     {
         return VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL;
     }
+    void initialize_masked(VkDescriptorSetLayout material_layout,
+                           VkPipelineCache native_cache = VK_NULL_HANDLE);
     void record(VkCommandBuffer command_buffer,
                 std::span<const render::DrawPacket> draws,
-                const render::ShadowGpuData& shadow_data) const;
+                const render::ShadowGpuData& shadow_data,
+                const MaterialResolver& material_resolver = {}) const;
 
   private:
     void destroy_sampler() noexcept;
@@ -70,6 +84,8 @@ class ShadowPass {
     VkSampler sampler_{VK_NULL_HANDLE};
     vk::ShaderModule vertex_shader_{};
     vk::GraphicsPipeline pipeline_{};
+    vk::DescriptorSetLayout empty_layout_{};
+    vk::GraphicsPipeline masked_pipeline_{};
 };
 
 } // namespace lg::passes

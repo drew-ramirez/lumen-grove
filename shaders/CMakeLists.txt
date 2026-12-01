@@ -8,6 +8,8 @@ set(LUMEN_GROVE_CORE_SHADERS
     shaders/raster/particle_billboard.frag
     shaders/raster/particle_billboard.vert
     shaders/raster/shadow_depth.vert
+    shaders/raster/shadow_mask.vert
+    shaders/raster/shadow_mask.frag
     shaders/raster/skybox.frag
     shaders/raster/skybox.vert
     shaders/raster/textured.frag
