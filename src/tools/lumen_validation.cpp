@@ -1,11 +1,18 @@
 #include "app/Application.hpp"
+#include "assets/AssetManager.hpp"
+#include "assets/AssetPaths.hpp"
+#include "assets/GltfLoader.hpp"
 #include "core/Logger.hpp"
 #include "passes/ClearPass.hpp"
+#include "platform/Window.hpp"
 #include "render/Camera.hpp"
 #include "render/RenderGraph.hpp"
 #include "render/RenderState.hpp"
+#include "render/Renderer.hpp"
+#include "render/Texture.hpp"
 #include "vk/Buffer.hpp"
 #include "vk/Commands.hpp"
+#include "vk/DeletionQueue.hpp"
 #include "vk/Device.hpp"
 #include "vk/Image.hpp"
 #include "vk/Memory.hpp"
@@ -303,6 +310,52 @@ void draw_and_read_back(const lg::vk::Device& device,
                    "back-face culling");
 }
 
+void verify_texture_samplers(const lg::vk::Device& device,
+                             const lg::vk::Allocator& allocator)
+{
+    using lg::render::Texture;
+    const lg::assets::ImageData pixel{
+        .width = 1,
+        .height = 1,
+        .pixels = std::vector<std::byte>(4, std::byte{255}),
+    };
+    const lg::assets::ImageData quad{
+        .width = 2,
+        .height = 2,
+        .pixels = std::vector<std::byte>(16, std::byte{255}),
+    };
+    auto first = Texture{allocator, device, pixel, "Sampler validation pixel"};
+    const auto second =
+        Texture{allocator, device, quad, "Sampler validation quad"};
+    if (first.image_view() == second.image_view() ||
+        first.sampler() != second.sampler()) {
+        throw std::runtime_error("Equivalent texture sampling state did not "
+                                 "reuse a Vulkan sampler.");
+    }
+
+    const lg::render::TextureSamplerDesc nearest{
+        .min_filter = lg::render::TextureFilter::nearest,
+        .mip_filter = lg::render::TextureMipFilter::disabled,
+    };
+    const auto view = first.with_sampler(nearest);
+    const auto matching_view = first.with_sampler(nearest);
+    const auto first_image = first.image_view();
+    if (view.image_view() != first_image || view.sampler() == first.sampler() ||
+        view.sampler() != matching_view.sampler()) {
+        throw std::runtime_error("Texture sampler variants did not share the "
+                                 "image and matching sampler.");
+    }
+
+    first = Texture{};
+    const auto retained_view = view.with_sampler({});
+    if (retained_view.image_view() != first_image ||
+        retained_view.sampler() != second.sampler()) {
+        throw std::runtime_error("A texture sampler variant lost its image "
+                                 "when the original texture was released.");
+    }
+    lg::log().info("Texture sampler reuse and image lifetime checks passed");
+}
+
 void verify_staging_ring(const lg::vk::Device& device,
                          const lg::vk::Allocator& allocator)
 {
@@ -393,17 +446,143 @@ void verify_staging_ring(const lg::vk::Device& device,
         "Staging upload readback passed with offset, wrap, and overflow");
 }
 
+void verify_asset_bundles(const lg::vk::Device& device,
+                          const lg::vk::Allocator& allocator)
+{
+    lg::assets::AssetManager assets{device, allocator};
+    lg::vk::DeferredDeletionQueue deletions;
+    const auto path =
+        lg::assets::asset_path("models/gltf/boombox/BoomBox.gltf");
+    const auto initial = assets.load_gltf_scene_assets(path);
+    const auto* material = assets.material_desc(initial.materials.front());
+    if (material == nullptr ||
+        material->textures.metallic_roughness != material->textures.occlusion) {
+        throw std::runtime_error(
+            "glTF data image was uploaded more than once.");
+    }
+
+    auto imported = lg::assets::load_gltf_scene(path);
+    imported.embedded_images.emplace_back();
+    auto& base_color = imported.textures.at(
+        imported.materials.front().base_color_texture.value());
+    base_color.source_path.clear();
+    base_color.embedded_image = 0;
+    const auto live_before_failure = assets.live_asset_count();
+    bool rejected = false;
+    try {
+        (void)assets.upload_gltf_scene_assets(imported, path);
+    } catch (const std::runtime_error&) {
+        rejected = true;
+    }
+    if (!rejected || assets.live_asset_count() != live_before_failure ||
+        !assets.is_alive(initial.bundle) || !assets.is_alive(initial.scene)) {
+        throw std::runtime_error(
+            "Failed glTF import left published resources.");
+    }
+
+    const auto replacement = assets.load_gltf_scene_assets(
+        lg::assets::asset_path("models/gltf/material_triangle.gltf"));
+    const auto allocation_count = [&] {
+        VmaTotalStatistics statistics{};
+        vmaCalculateStatistics(allocator.handle(), &statistics);
+        return statistics.total.statistics.allocationCount;
+    };
+    const auto live_before_unload = allocation_count();
+    constexpr std::uint64_t last_submission = 7;
+    if (!assets.unload_bundle(initial.bundle, deletions, last_submission) ||
+        assets.is_alive(initial.bundle) || assets.is_alive(initial.scene) ||
+        assets.is_alive(initial.primitive_meshes.front()) ||
+        assets.is_alive(initial.textures.front()) ||
+        !assets.is_alive(replacement.scene)) {
+        throw std::runtime_error(
+            "Unloading the asset bundle left stale handles.");
+    }
+    deletions.collect(last_submission - 1);
+    if (deletions.empty() || allocation_count() != live_before_unload) {
+        throw std::runtime_error("Bundle GPU resources retired too early.");
+    }
+    deletions.collect(last_submission);
+    if (!deletions.empty() || allocation_count() >= live_before_unload ||
+        !assets.is_alive(replacement.bundle)) {
+        throw std::runtime_error("Bundle GPU resources did not retire.");
+    }
+    lg::log().info("Asset bundle rollback, image reuse, and retirement passed");
+}
+
+void verify_scene_switch(const lg::ApplicationConfig& config,
+                         lg::vk::ValidationReport& report,
+                         std::uint32_t frames)
+{
+    if (frames < 3) {
+        throw std::invalid_argument(
+            "Scene switch validation needs three frames.");
+    }
+    lg::initialize_logger();
+    lg::Window window{
+        lg::WindowConfig{.width = config.width,
+                         .height = config.height,
+                         .title = "Lumen Grove Scene Validation"}};
+    lg::Renderer renderer{
+        window,
+        lg::RendererConfig{
+            .enable_validation = config.validation_enabled,
+            .validation_options = config.validation_options,
+            .validation_report = &report,
+            .shadow_resolution = config.shadow_resolution,
+            .gltf_scene_path = config.gltf_scene_path.value_or(
+                lg::assets::asset_path("models/gltf/boombox/BoomBox.gltf")),
+        }};
+
+    constexpr double frame_time = 1.0 / 60.0;
+    const auto draw_until = [&](std::uint32_t target) {
+        for (std::uint64_t attempt = 0;
+             report.rendered_frames < target &&
+             attempt < static_cast<std::uint64_t>(target) + 16;
+             ++attempt) {
+            window.poll_events();
+            if (renderer.draw_frame(frame_time,
+                                    frame_time * report.rendered_frames)) {
+                ++report.rendered_frames;
+            }
+        }
+        if (report.rendered_frames != target) {
+            throw std::runtime_error(
+                "Scene switch validation stopped rendering.");
+        }
+    };
+
+    const auto phase = frames / 3;
+    draw_until(phase);
+    const auto replacement =
+        lg::assets::asset_path("models/gltf/material_triangle.gltf");
+    renderer.load_gltf_scene(replacement);
+    draw_until(2 * phase);
+    bool rejected = false;
+    try {
+        renderer.load_gltf_scene(replacement / "missing.gltf");
+    } catch (const std::runtime_error&) {
+        rejected = true;
+    }
+    if (!rejected) {
+        throw std::runtime_error("Invalid scene replacement was accepted.");
+    }
+    draw_until(frames);
+    lg::log().info("Runtime scene switch and rejected replacement passed");
+}
+
 int run(int argc, char** argv)
 {
     const std::string_view mode = argc > 1 ? argv[1] : "";
     if (mode == "--help") {
-        std::cout << "lumen_validation [--offscreen | --windowed] "
-                     "[--sync-validation] [--gpu-assisted-validation]\n"
-                  << "Windowed options: --frames N, --gltf PATH, "
-                     "--shadow-resolution N\n";
+        std::cout
+            << "lumen_validation [--offscreen | --windowed | --scene-switch] "
+               "[--sync-validation] [--gpu-assisted-validation]\n"
+            << "Windowed options: --frames N, --gltf PATH, "
+               "--shadow-resolution N\n";
         return EXIT_SUCCESS;
     }
-    const bool windowed = mode == "--windowed";
+    const bool scene_switch = mode == "--scene-switch";
+    const bool windowed = mode == "--windowed" || scene_switch;
     const int first_option = windowed || mode == "--offscreen" ? 2 : 1;
     std::vector<const char*> arguments{argv[0], "--validation"};
     arguments.insert(arguments.end(), argv + first_option, argv + argc);
@@ -426,9 +605,13 @@ int run(int argc, char** argv)
                 "Windowed validation requires at least one frame.");
         }
         config.max_frames = frames;
-        const auto status = lg::Application{config}.run(&report);
-        if (status != EXIT_SUCCESS) {
-            return status;
+        if (scene_switch) {
+            verify_scene_switch(config, report, frames);
+        } else {
+            const auto status = lg::Application{config}.run(&report);
+            if (status != EXIT_SUCCESS) {
+                return status;
+            }
         }
         if (report.rendered_frames != frames) {
             throw std::runtime_error(
@@ -446,6 +629,8 @@ int run(int argc, char** argv)
         const lg::vk::Allocator allocator{context, device};
         draw_and_read_back(device, allocator);
         verify_staging_ring(device, allocator);
+        verify_asset_bundles(device, allocator);
+        verify_texture_samplers(device, allocator);
     }
 
     const auto errors = report.errors.load();

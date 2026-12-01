@@ -33,6 +33,7 @@
 #include <filesystem>
 #include <memory>
 #include <optional>
+#include <span>
 #include <vector>
 
 #include <glm/vec4.hpp>
@@ -57,6 +58,7 @@ class Renderer {
     Renderer(Renderer&&) = delete;
     Renderer& operator=(Renderer&&) = delete;
 
+    void load_gltf_scene(const std::filesystem::path& path);
     [[nodiscard]] bool draw_frame(double delta_seconds, double elapsed_seconds);
     void wait_idle() const;
 
@@ -68,6 +70,8 @@ class Renderer {
     void create_depth_resources();
     void create_hdr_resources();
     void update_post_process_descriptors();
+    [[nodiscard]] passes::MeshPass::Descriptors prepare_mesh_descriptors(
+        std::span<const render::MaterialHandle> scene_materials) const;
     void destroy_frame_contexts() noexcept;
     void destroy_swapchain_sync() noexcept;
     void recreate_swapchain();

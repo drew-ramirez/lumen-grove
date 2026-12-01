@@ -101,7 +101,7 @@ render::MaterialGpuData& MeshPass::material_data() noexcept
 
 void MeshPass::upload_material_data()
 {
-    for (auto& descriptor : material_descriptors_) {
+    for (auto& descriptor : descriptors_.materials_) {
         const auto* material = assets_->material(descriptor.material);
         if (material != nullptr) {
             descriptor.buffer.write(material_bytes(*material));
@@ -109,17 +109,23 @@ void MeshPass::upload_material_data()
     }
 }
 
-void MeshPass::create_descriptors(std::span<vk::FrameContext> frames,
-                                  VkSampler shadow_sampler,
-                                  VkImageView shadow_image_view,
-                                  VkImageLayout shadow_image_layout,
-                                  VkSampler environment_sampler,
-                                  VkImageView environment_image_view,
-                                  VkImageLayout environment_image_layout)
+MeshPass::Descriptors MeshPass::prepare_descriptors(
+    std::span<const vk::FrameContext> frames,
+    std::span<const render::MaterialHandle> scene_materials,
+    VkSampler shadow_sampler,
+    VkImageView shadow_image_view,
+    VkImageLayout shadow_image_layout,
+    VkSampler environment_sampler,
+    VkImageView environment_image_view,
+    VkImageLayout environment_image_layout) const
 {
-    auto material_handles = assets_->live_material_handles();
-    if (material_handles.empty() && asset_handles_.material.is_valid()) {
-        material_handles.push_back(asset_handles_.material);
+    std::vector<render::MaterialHandle> material_handles;
+    material_handles.reserve(1U + scene_materials.size());
+    material_handles.push_back(asset_handles_.material);
+    for (const auto material : scene_materials) {
+        if (material != asset_handles_.material) {
+            material_handles.push_back(material);
+        }
     }
     const auto material_count =
         static_cast<std::uint32_t>(material_handles.size());
@@ -135,7 +141,8 @@ void MeshPass::create_descriptors(std::span<vk::FrameContext> frames,
                 static_cast<std::uint32_t>(frames.size()) + material_count * 8U,
         },
     };
-    descriptor_pool_ = vk::DescriptorPool{
+    Descriptors prepared{};
+    prepared.pool_ = vk::DescriptorPool{
         device_->logical_device(),
         pool_sizes,
         static_cast<std::uint32_t>(frames.size()) + material_count,
@@ -143,9 +150,8 @@ void MeshPass::create_descriptors(std::span<vk::FrameContext> frames,
 
     std::vector<VkDescriptorSetLayout> material_layouts(
         material_handles.size(), material_layout_.handle());
-    const auto material_sets = descriptor_pool_.allocate(material_layouts);
-    material_descriptors_.clear();
-    material_descriptors_.reserve(material_handles.size());
+    const auto material_sets = prepared.pool_.allocate(material_layouts);
+    prepared.materials_.reserve(material_handles.size());
 
     const auto* brdf_lut_texture =
         assets_->texture(asset_handles_.brdf_lut_texture);
@@ -165,7 +171,7 @@ void MeshPass::create_descriptors(std::span<vk::FrameContext> frames,
             throw std::runtime_error("Mesh material handle is not loaded.");
         }
 
-        auto& descriptor = material_descriptors_.emplace_back();
+        auto& descriptor = prepared.materials_.emplace_back();
         descriptor.material = material_handle;
         descriptor.descriptor_set = material_sets[index];
         descriptor.buffer = vk::Buffer{
@@ -265,35 +271,46 @@ void MeshPass::create_descriptors(std::span<vk::FrameContext> frames,
 
     std::vector<VkDescriptorSetLayout> global_layouts(frames.size(),
                                                       global_layout_.handle());
-    const auto global_sets = descriptor_pool_.allocate(global_layouts);
+    prepared.globals_ = prepared.pool_.allocate(global_layouts);
     for (std::size_t index = 0; index < frames.size(); ++index) {
-        frames[index].global_descriptor_set = global_sets[index];
+        const auto descriptor_set = prepared.globals_[index];
         vk::write_uniform_buffer_descriptor(
             device_->logical_device(),
-            frames[index].global_descriptor_set,
+            descriptor_set,
             render::descriptor_bindings::camera,
             frames[index].camera_buffer.handle(),
             sizeof(CameraGpuData));
         vk::write_uniform_buffer_descriptor(
             device_->logical_device(),
-            frames[index].global_descriptor_set,
+            descriptor_set,
             render::descriptor_bindings::lighting,
             frames[index].lighting_buffer.handle(),
             sizeof(render::LightingGpuData));
         vk::write_uniform_buffer_descriptor(
             device_->logical_device(),
-            frames[index].global_descriptor_set,
+            descriptor_set,
             render::descriptor_bindings::shadow_data,
             frames[index].shadow_buffer.handle(),
             sizeof(render::ShadowGpuData));
         vk::write_combined_image_sampler_descriptor(
             device_->logical_device(),
-            frames[index].global_descriptor_set,
+            descriptor_set,
             render::descriptor_bindings::shadow_map,
             shadow_sampler,
             shadow_image_view,
             shadow_image_layout);
     }
+    return prepared;
+}
+
+MeshPass::Descriptors
+MeshPass::replace_descriptors(std::span<vk::FrameContext> frames,
+                              Descriptors descriptors) noexcept
+{
+    for (std::size_t index = 0; index < frames.size(); ++index) {
+        frames[index].global_descriptor_set = descriptors.globals_[index];
+    }
+    return std::exchange(descriptors_, std::move(descriptors));
 }
 
 void MeshPass::record(VkCommandBuffer command_buffer,
@@ -301,7 +318,7 @@ void MeshPass::record(VkCommandBuffer command_buffer,
                       const vk::FrameContext& frame,
                       std::span<const render::DrawPacket> draws) const
 {
-    if (material_descriptors_.empty() ||
+    if (descriptors_.materials_.empty() ||
         frame.global_descriptor_set == VK_NULL_HANDLE) {
         throw std::runtime_error("Mesh descriptors were not created.");
     }
@@ -374,13 +391,13 @@ MeshPass::descriptor_set_for(render::MaterialHandle material) const
 {
     const auto requested =
         material.is_valid() ? material : asset_handles_.material;
-    for (const auto& descriptor : material_descriptors_) {
+    for (const auto& descriptor : descriptors_.materials_) {
         if (descriptor.material == requested) {
             return descriptor.descriptor_set;
         }
     }
-    if (!material_descriptors_.empty()) {
-        return material_descriptors_.front().descriptor_set;
+    if (!descriptors_.materials_.empty()) {
+        return descriptors_.materials_.front().descriptor_set;
     }
     return VK_NULL_HANDLE;
 }

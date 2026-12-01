@@ -7,12 +7,14 @@
 #include "assets/ObjLoader.hpp"
 #include "render/Bounds.hpp"
 #include "render/Lighting.hpp"
+#include "vk/DeletionQueue.hpp"
 
 #include <algorithm>
 #include <cstddef>
 #include <filesystem>
 #include <iomanip>
 #include <map>
+#include <memory>
 #include <optional>
 #include <sstream>
 #include <stdexcept>
@@ -95,10 +97,29 @@ texture_color_space(TextureSemantic semantic) noexcept
 [[nodiscard]] render::TextureSamplerDesc
 texture_sampler_desc(ImportedSampler sampler) noexcept
 {
+    const auto filter = [](TextureFilter value) {
+        return value == TextureFilter::nearest ? render::TextureFilter::nearest
+                                               : render::TextureFilter::linear;
+    };
+    render::TextureMipFilter mip_filter{};
+    switch (sampler.mip_filter) {
+    case TextureMipFilter::none:
+        mip_filter = render::TextureMipFilter::disabled;
+        break;
+    case TextureMipFilter::nearest:
+        mip_filter = render::TextureMipFilter::nearest;
+        break;
+    case TextureMipFilter::linear:
+        mip_filter = render::TextureMipFilter::linear;
+        break;
+    }
     return render::TextureSamplerDesc{
         .wrap_u = texture_wrap(sampler.wrap_s),
         .wrap_v = texture_wrap(sampler.wrap_t),
         .wrap_w = render::TextureWrapMode::repeat,
+        .min_filter = filter(sampler.min_filter),
+        .mag_filter = filter(sampler.mag_filter),
+        .mip_filter = mip_filter,
     };
 }
 
@@ -225,6 +246,8 @@ std::string_view asset_kind_name(AssetKind kind) noexcept
         return "pipeline";
     case AssetKind::image:
         return "image";
+    case AssetKind::bundle:
+        return "bundle";
     }
     return "unknown";
 }
@@ -436,7 +459,9 @@ MaterialViewerAssets AssetManager::load_material_viewer_assets()
                                     render::TextureColorSpace::linear},
                     normal_texture_path);
     assets.occlusion_texture =
-        occlusion_texture_path.empty()
+        occlusion_texture_path == metallic_roughness_texture_path
+            ? assets.metallic_roughness_texture
+        : occlusion_texture_path.empty()
             ? add_texture("Material Viewer Occlusion Fallback",
                           render::Texture{*allocator_,
                                           *device_,
@@ -501,182 +526,273 @@ MaterialViewerAssets AssetManager::load_material_viewer_assets()
 GltfSceneAssets
 AssetManager::load_gltf_scene_assets(const std::filesystem::path& path)
 {
+    return upload_gltf_scene_assets(load_gltf_scene(path), path);
+}
+
+GltfSceneAssets
+AssetManager::upload_gltf_scene_assets(const ImportedScene& imported,
+                                       const std::filesystem::path& path)
+{
     if (device_ == nullptr || allocator_ == nullptr) {
         throw std::runtime_error(
             "Cannot load glTF scene assets without Vulkan resources.");
     }
 
-    const auto imported = load_gltf_scene(path);
     GltfSceneAssets assets{};
-    assets.stats.primitive_count =
-        static_cast<std::uint32_t>(imported.primitives.size());
-    assets.stats.texture_count =
-        static_cast<std::uint32_t>(imported.textures.size());
-
+    std::vector<render::TextureHandle> owned_textures;
     assets.primitive_meshes.reserve(imported.primitives.size());
-    for (const auto& primitive : imported.primitives) {
-        const auto name = primitive.name.empty() ? std::string{"glTF primitive"}
-                                                 : primitive.name;
-        assets.primitive_meshes.push_back(
-            add_mesh(name,
-                     render::create_mesh_from_data(
-                         *allocator_, *device_, primitive.mesh, name),
-                     path));
-    }
+    assets.materials.reserve(
+        std::max(std::size_t{1}, imported.materials.size()));
+    assets.textures.reserve(imported.textures.size());
+    owned_textures.reserve(imported.textures.size() + 4);
 
-    const auto fallback_base_color = add_texture(
-        "glTF Fallback Base Color",
-        render::Texture{
-            *allocator_,
-            *device_,
-            solid_rgba8_image(
-                std::byte{255}, std::byte{255}, std::byte{255}, std::byte{255}),
-            "glTF Fallback Base Color"},
-        path);
-    const auto fallback_metallic_roughness = add_texture(
-        "glTF Fallback Metallic Roughness",
-        render::Texture{
-            *allocator_,
-            *device_,
-            solid_rgba8_image(
-                std::byte{255}, std::byte{255}, std::byte{255}, std::byte{255}),
-            "glTF Fallback Metallic Roughness",
-            render::TextureColorSpace::linear},
-        path);
-    const auto fallback_normal = add_texture(
-        "glTF Fallback Normal",
-        render::Texture{
-            *allocator_,
-            *device_,
-            solid_rgba8_image(
-                std::byte{128}, std::byte{128}, std::byte{255}, std::byte{255}),
-            "glTF Fallback Normal",
-            render::TextureColorSpace::linear},
-        path);
-    const auto fallback_occlusion = add_texture(
-        "glTF Fallback Occlusion",
-        render::Texture{
-            *allocator_,
-            *device_,
-            solid_rgba8_image(
-                std::byte{255}, std::byte{255}, std::byte{255}, std::byte{255}),
-            "glTF Fallback Occlusion",
-            render::TextureColorSpace::linear},
-        path);
-    const auto fallback_emissive = add_texture(
-        "glTF Fallback Emissive",
-        render::Texture{
-            *allocator_,
-            *device_,
-            solid_rgba8_image(
-                std::byte{0}, std::byte{0}, std::byte{0}, std::byte{255}),
-            "glTF Fallback Emissive"},
-        path);
-
-    std::map<std::tuple<std::string, int, int, int>, render::TextureHandle>
-        texture_cache{};
-    const auto load_texture = [&](std::optional<std::uint32_t> texture_index,
-                                  render::TextureHandle fallback) {
-        if (!texture_index || *texture_index >= imported.textures.size()) {
-            return fallback;
-        }
-        const auto& texture = imported.textures[*texture_index];
-        const auto source = resolve_texture_source(texture.source_path);
-        if (source.path.empty() ||
-            !std::filesystem::is_regular_file(source.path)) {
-            assets.warnings.push_back("glTF texture path is missing: " +
-                                      texture.source_path.string());
-            return fallback;
-        }
-
-        const auto key = std::tuple{source.path.lexically_normal().string(),
-                                    static_cast<int>(texture.semantic),
-                                    static_cast<int>(texture.sampler.wrap_s),
-                                    static_cast<int>(texture.sampler.wrap_t)};
-        if (const auto found = texture_cache.find(key);
-            found != texture_cache.end()) {
-            return found->second;
-        }
-
-        // Niagara's prepared Bistro glTF points at PNG names while shipping
-        // DDS sidecars. Prefer those sidecars when the PNG is absent so the
-        // runtime path stays native and does not depend on an offline cooker.
-        const auto name = "glTF Texture " + source.path.filename().string();
-        const auto handle =
-            source.dds
-                ? add_texture(
-                      name,
-                      render::Texture{*allocator_,
-                                      *device_,
-                                      load_dds_image(source.path),
-                                      name,
-                                      texture_color_space(texture.semantic),
-                                      texture_sampler_desc(texture.sampler)},
-                      source.path)
-                : add_texture(
-                      name,
-                      render::Texture{*allocator_,
-                                      *device_,
-                                      load_rgba8_image(source.path),
-                                      name,
-                                      texture_color_space(texture.semantic),
-                                      texture_sampler_desc(texture.sampler)},
-                      source.path);
-        texture_cache.emplace(key, handle);
-        assets.textures.push_back(handle);
+    const auto retain_texture = [&](std::string_view name,
+                                    render::Texture texture,
+                                    const std::filesystem::path& source_path) {
+        const auto handle = add_texture(name, std::move(texture), source_path);
+        owned_textures.push_back(handle);
         return handle;
     };
 
-    assets.materials.reserve(imported.materials.size());
-    for (const auto& material : imported.materials) {
-        render::MaterialDesc desc{
-            .gpu_data = material_gpu_data(material),
-            .textures =
-                render::MaterialTextureHandles{
-                    .base_color = load_texture(material.base_color_texture,
-                                               fallback_base_color),
-                    .metallic_roughness =
-                        load_texture(material.metallic_roughness_texture,
-                                     fallback_metallic_roughness),
-                    .normal =
-                        load_texture(material.normal_texture, fallback_normal),
-                    .occlusion = load_texture(material.occlusion_texture,
-                                              fallback_occlusion),
-                    .emissive = load_texture(material.emissive_texture,
-                                             fallback_emissive),
-                },
-            .alpha_mode = material_alpha_mode(material.alpha_mode),
-            .alpha_cutoff = material.alpha_cutoff,
-            .double_sided = material.double_sided,
+    try {
+        for (const auto& primitive : imported.primitives) {
+            const auto name = primitive.name.empty()
+                                  ? std::string{"glTF primitive"}
+                                  : primitive.name;
+            assets.primitive_meshes.push_back(
+                add_mesh(name,
+                         render::create_mesh_from_data(
+                             *allocator_, *device_, primitive.mesh, name),
+                         path));
+        }
+
+        const auto make_fallback = [&](std::string_view name,
+                                       std::byte red,
+                                       std::byte green,
+                                       std::byte blue,
+                                       render::TextureColorSpace space) {
+            return retain_texture(
+                name,
+                render::Texture{
+                    *allocator_,
+                    *device_,
+                    solid_rgba8_image(red, green, blue, std::byte{255}),
+                    name,
+                    space},
+                {});
         };
-        const auto name = material.name.empty() ? std::string{"glTF Material"}
-                                                : material.name;
-        assets.materials.push_back(add_material(name, std::move(desc), path));
-    }
-    if (assets.materials.empty()) {
-        assets.materials.push_back(add_material(
-            "glTF Default Material",
-            render::MaterialDesc{
-                .gpu_data = render::MaterialGpuData{},
+        using enum render::TextureColorSpace;
+        constexpr auto white = std::byte{255};
+        const auto fallback_base_color =
+            make_fallback("glTF White Base Color", white, white, white, srgb);
+        const auto fallback_linear = make_fallback(
+            "glTF White Data Texture", white, white, white, linear);
+        const auto fallback_normal = make_fallback(
+            "glTF Flat Normal", std::byte{128}, std::byte{128}, white, linear);
+        const auto fallback_emissive = make_fallback("glTF Black Emissive",
+                                                     std::byte{0},
+                                                     std::byte{0},
+                                                     std::byte{0},
+                                                     srgb);
+
+        using ImageKey = std::tuple<std::filesystem::path,
+                                    std::optional<std::uint32_t>,
+                                    render::TextureColorSpace>;
+        struct SampledImage {
+            render::TextureSamplerDesc sampler;
+            render::TextureHandle texture;
+        };
+        std::map<ImageKey, std::vector<SampledImage>> texture_cache;
+        const auto load_texture = [&](std::optional<std::uint32_t>
+                                          texture_index,
+                                      render::TextureHandle fallback) {
+            if (!texture_index || *texture_index >= imported.textures.size()) {
+                return fallback;
+            }
+
+            const auto& texture = imported.textures[*texture_index];
+            const auto source = resolve_texture_source(texture.source_path);
+            if (!texture.embedded_image &&
+                !std::filesystem::is_regular_file(source.path)) {
+                if (!texture.source_path.empty()) {
+                    assets.warnings.push_back("glTF texture path is missing: " +
+                                              texture.source_path.string());
+                }
+                return fallback;
+            }
+            const auto color_space = texture_color_space(texture.semantic);
+            const auto sampler = texture_sampler_desc(texture.sampler);
+            const auto resolved_path =
+                source.path.empty() ? source.path
+                                    : std::filesystem::canonical(source.path);
+            auto& views = texture_cache[ImageKey{
+                resolved_path, texture.embedded_image, color_space}];
+            const auto matching_view =
+                std::ranges::find(views, sampler, &SampledImage::sampler);
+            if (matching_view != views.end()) {
+                return matching_view->texture;
+            }
+
+            const auto name =
+                texture.embedded_image
+                    ? "glTF Embedded Image " +
+                          std::to_string(*texture.embedded_image)
+                    : "glTF Texture " + source.path.filename().string();
+            render::Texture view;
+            if (!views.empty()) {
+                view =
+                    this->texture(views.front().texture)->with_sampler(sampler);
+            } else if (texture.embedded_image) {
+                view = render::Texture{
+                    *allocator_,
+                    *device_,
+                    imported.embedded_images.at(*texture.embedded_image),
+                    name,
+                    color_space,
+                    sampler};
+            } else if (source.dds) {
+                view = render::Texture{*allocator_,
+                                       *device_,
+                                       load_dds_image(source.path),
+                                       name,
+                                       color_space,
+                                       sampler};
+            } else {
+                view = render::Texture{*allocator_,
+                                       *device_,
+                                       load_rgba8_image(source.path),
+                                       name,
+                                       color_space,
+                                       sampler};
+            }
+            const auto handle =
+                retain_texture(name,
+                               std::move(view),
+                               texture.embedded_image ? path : source.path);
+            views.push_back({sampler, handle});
+            assets.textures.push_back(handle);
+            return handle;
+        };
+
+        for (const auto& material : imported.materials) {
+            render::MaterialDesc desc{
+                .gpu_data = material_gpu_data(material),
                 .textures =
                     render::MaterialTextureHandles{
-                        .base_color = fallback_base_color,
-                        .metallic_roughness = fallback_metallic_roughness,
-                        .normal = fallback_normal,
-                        .occlusion = fallback_occlusion,
-                        .emissive = fallback_emissive,
+                        .base_color = load_texture(material.base_color_texture,
+                                                   fallback_base_color),
+                        .metallic_roughness =
+                            load_texture(material.metallic_roughness_texture,
+                                         fallback_linear),
+                        .normal = load_texture(material.normal_texture,
+                                               fallback_normal),
+                        .occlusion = load_texture(material.occlusion_texture,
+                                                  fallback_linear),
+                        .emissive = load_texture(material.emissive_texture,
+                                                 fallback_emissive),
                     },
-            },
-            path));
+                .alpha_mode = material_alpha_mode(material.alpha_mode),
+                .alpha_cutoff = material.alpha_cutoff,
+                .double_sided = material.double_sided,
+            };
+            const auto name = material.name.empty()
+                                  ? std::string{"glTF Material"}
+                                  : material.name;
+            assets.materials.push_back(
+                add_material(name, std::move(desc), path));
+        }
+        if (assets.materials.empty()) {
+            assets.materials.push_back(
+                add_material("glTF Default Material",
+                             render::MaterialDesc{
+                                 .gpu_data = render::MaterialGpuData{},
+                                 .textures =
+                                     render::MaterialTextureHandles{
+                                         .base_color = fallback_base_color,
+                                         .metallic_roughness = fallback_linear,
+                                         .normal = fallback_normal,
+                                         .occlusion = fallback_linear,
+                                         .emissive = fallback_emissive,
+                                     },
+                             },
+                             path));
+        }
+
+        auto plan = plan_gltf_render_scene(
+            imported, assets.primitive_meshes, assets.materials);
+        assets.stats = plan.stats;
+        assets.warnings.insert(
+            assets.warnings.end(), plan.warnings.begin(), plan.warnings.end());
+        assets.scene = add_scene("glTF Scene", std::move(plan.scene), path);
+        assets.bundle = insert<AssetBundleHandle>(
+            bundles_,
+            AssetBundle{assets.scene,
+                        assets.primitive_meshes,
+                        assets.materials,
+                        owned_textures},
+            make_debug_record(
+                AssetKind::bundle, "glTF Asset Bundle", path, 1U));
+    } catch (...) {
+        destroy(assets.scene);
+        for (const auto handle : assets.materials) {
+            destroy(handle);
+        }
+        for (const auto handle : owned_textures) {
+            destroy(handle);
+        }
+        for (const auto handle : assets.primitive_meshes) {
+            destroy(handle);
+        }
+        throw;
+    }
+    return assets;
+}
+
+bool AssetManager::unload_bundle(AssetBundleHandle handle,
+                                 vk::DeferredDeletionQueue& deletions,
+                                 std::uint64_t last_submission)
+{
+    const auto* bundle = resolve(bundles_, handle);
+    if (bundle == nullptr) {
+        return false;
     }
 
-    auto plan = plan_gltf_render_scene(
-        imported, assets.primitive_meshes, assets.materials);
-    assets.stats = plan.stats;
-    assets.warnings.insert(
-        assets.warnings.end(), plan.warnings.begin(), plan.warnings.end());
-    assets.scene = add_scene("glTF Scene", std::move(plan.scene), path);
-    return assets;
+    struct RetiredResources {
+        std::vector<render::Mesh> meshes;
+        std::vector<render::Texture> textures;
+    };
+    std::shared_ptr<RetiredResources> retired;
+    if (last_submission != 0) {
+        retired = std::make_shared<RetiredResources>();
+        retired->meshes.reserve(bundle->meshes.size());
+        retired->textures.reserve(bundle->textures.size());
+        deletions.retire(last_submission, [resources = retired]() mutable {
+            resources.reset();
+        });
+    }
+
+    destroy(bundle->scene);
+    for (const auto material : bundle->materials) {
+        destroy(material);
+    }
+    for (const auto texture : bundle->textures) {
+        if (retired) {
+            if (auto* resource = resolve(textures_, texture)) {
+                retired->textures.push_back(std::move(*resource));
+            }
+        }
+        destroy(texture);
+    }
+    for (const auto mesh : bundle->meshes) {
+        if (retired) {
+            if (auto* resource = resolve(meshes_, mesh)) {
+                retired->meshes.push_back(std::move(*resource));
+            }
+        }
+        destroy(mesh);
+    }
+    destroy_slot(bundles_, handle);
+    return true;
 }
 
 render::MeshHandle AssetManager::add_mesh(std::string_view name,
@@ -892,6 +1008,11 @@ bool AssetManager::is_alive(render::SceneHandle handle) const noexcept
     return scene(handle) != nullptr;
 }
 
+bool AssetManager::is_alive(AssetBundleHandle handle) const noexcept
+{
+    return resolve(bundles_, handle) != nullptr;
+}
+
 AssetDebugSnapshot AssetManager::debug_snapshot() const
 {
     AssetDebugSnapshot snapshot{};
@@ -906,6 +1027,7 @@ AssetDebugSnapshot AssetManager::debug_snapshot() const
     append(cubemaps_);
     append(materials_);
     append(scenes_);
+    append(bundles_);
     append(pipelines_);
     append(images_);
 
@@ -946,7 +1068,7 @@ std::size_t AssetManager::live_asset_count() const noexcept
     return count_alive(meshes_) + count_alive(textures_) +
            count_alive(cubemaps_) + count_alive(materials_) +
            count_alive(scenes_) + count_alive(pipelines_) +
-           count_alive(images_);
+           count_alive(images_) + count_alive(bundles_);
 }
 
 std::size_t AssetManager::live_pipeline_count() const noexcept

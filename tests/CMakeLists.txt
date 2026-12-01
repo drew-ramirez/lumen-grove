@@ -117,14 +117,17 @@ set(LUMEN_GROVE_RUNTIME_TESTS lumen_grove_smoke shader_interface_manifest)
 if(LUMEN_GROVE_ENABLE_GPU_TESTS)
     add_test(NAME lumen_validation_offscreen COMMAND lumen_validation --offscreen)
     add_test(NAME lumen_validation_windowed COMMAND lumen_validation --windowed)
-    set_tests_properties(lumen_validation_offscreen lumen_validation_windowed
+    add_test(NAME lumen_validation_scene_switch COMMAND lumen_validation --scene-switch)
+    set(LUMEN_GROVE_GPU_TESTS
+        lumen_validation_offscreen lumen_validation_windowed
+        lumen_validation_scene_switch)
+    set_tests_properties(${LUMEN_GROVE_GPU_TESTS}
         PROPERTIES
             WORKING_DIRECTORY "${LUMEN_GROVE_BINARY_DIR}"
             LABELS gpu
             RESOURCE_LOCK lumen_grove_gpu
             TIMEOUT 45)
-    list(APPEND LUMEN_GROVE_RUNTIME_TESTS
-        lumen_validation_offscreen lumen_validation_windowed)
+    list(APPEND LUMEN_GROVE_RUNTIME_TESTS ${LUMEN_GROVE_GPU_TESTS})
 endif()
 
 if(LUMEN_GROVE_TEST_DLL_DIRS)

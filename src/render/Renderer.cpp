@@ -103,21 +103,6 @@ Renderer::Renderer(Window& window, RendererConfig config)
         compute_queue_stats_ =
             compute::make_compute_queue_stats(compute_queue_policy_);
         material_viewer_assets_ = asset_manager_.load_material_viewer_assets();
-        if (config.gltf_scene_path) {
-            gltf_scene_assets_ =
-                asset_manager_.load_gltf_scene_assets(*config.gltf_scene_path);
-            scene_handle_ = gltf_scene_assets_.scene;
-            frame_camera_to_scene(gltf_scene_assets_.stats.bounds_sphere);
-            for (const auto& warning : gltf_scene_assets_.warnings) {
-                log().warn("glTF scene: {}", warning);
-            }
-            log().info("Loaded glTF scene '{}' with {} primitive(s), {} "
-                       "material(s), and {} texture reference(s).",
-                       config.gltf_scene_path->string(),
-                       gltf_scene_assets_.stats.primitive_count,
-                       gltf_scene_assets_.stats.material_count,
-                       gltf_scene_assets_.stats.texture_count);
-        }
         mesh_pass_.initialize(device_,
                               allocator_,
                               pipeline_cache_,
@@ -132,12 +117,6 @@ Renderer::Renderer(Window& window, RendererConfig config)
         (void)asset_manager_.register_pipeline("Bloom Extract Pipeline");
         (void)asset_manager_.register_pipeline("Bloom Blur Pipeline");
         (void)asset_manager_.register_pipeline("Tone Map Pipeline");
-        if (!scene_handle_.is_valid()) {
-            scene_handle_ = asset_manager_.add_scene(
-                "Material Viewer Scene",
-                create_material_viewer_scene(material_viewer_assets_.meshes),
-                material_viewer_preset_path());
-        }
         const auto presets = material_viewer_presets();
         if (!presets.empty()) {
             mesh_pass_.material_data() = presets.front().material;
@@ -148,13 +127,16 @@ Renderer::Renderer(Window& window, RendererConfig config)
         update_post_process_descriptors();
         create_frame_contexts();
         skybox_pass_.create_descriptors(frames_);
-        mesh_pass_.create_descriptors(frames_,
-                                      shadow_pass_.sampler(),
-                                      shadow_pass_.depth_view(),
-                                      shadow_pass_.descriptor_layout(),
-                                      skybox_pass_.environment_sampler(),
-                                      skybox_pass_.environment_view(),
-                                      skybox_pass_.environment_layout());
+        if (config.gltf_scene_path) {
+            load_gltf_scene(*config.gltf_scene_path);
+        } else {
+            scene_handle_ = asset_manager_.add_scene(
+                "Material Viewer Scene",
+                create_material_viewer_scene(material_viewer_assets_.meshes),
+                material_viewer_preset_path());
+            (void)mesh_pass_.replace_descriptors(frames_,
+                                                 prepare_mesh_descriptors({}));
+        }
         create_swapchain_sync();
         imgui_layer_ =
             std::make_unique<render::ImGuiLayer>(render::ImGuiLayerCreateInfo{
@@ -198,6 +180,63 @@ Renderer::~Renderer()
     deferred_deletions_.collect(last_submission_);
     destroy_frame_contexts();
     destroy_swapchain_sync();
+}
+
+void Renderer::load_gltf_scene(const std::filesystem::path& path)
+{
+    const auto scene_path = path.string();
+    auto candidate = asset_manager_.load_gltf_scene_assets(path);
+    try {
+        auto descriptors = prepare_mesh_descriptors(candidate.materials);
+        std::shared_ptr<passes::MeshPass::Descriptors> retired;
+        if (last_submission_ > completed_submission_) {
+            retired = std::make_shared<passes::MeshPass::Descriptors>();
+            deferred_deletions_.retire(
+                last_submission_, [retired]() mutable { retired.reset(); });
+        }
+        if (gltf_scene_assets_.bundle.is_valid()) {
+            (void)asset_manager_.unload_bundle(gltf_scene_assets_.bundle,
+                                               deferred_deletions_,
+                                               retired ? last_submission_ : 0U);
+        } else {
+            asset_manager_.destroy(scene_handle_);
+        }
+        auto previous =
+            mesh_pass_.replace_descriptors(frames_, std::move(descriptors));
+        if (retired) {
+            *retired = std::move(previous);
+        }
+    } catch (...) {
+        (void)asset_manager_.unload_bundle(
+            candidate.bundle, deferred_deletions_, 0);
+        throw;
+    }
+
+    scene_handle_ = candidate.scene;
+    gltf_scene_assets_ = std::move(candidate);
+    frame_camera_to_scene(gltf_scene_assets_.stats.bounds_sphere);
+    for (const auto& warning : gltf_scene_assets_.warnings) {
+        log().warn("glTF scene: {}", warning);
+    }
+    log().info("Loaded glTF scene '{}' with {} primitive(s), {} material(s), "
+               "and {} texture reference(s).",
+               scene_path,
+               gltf_scene_assets_.stats.primitive_count,
+               gltf_scene_assets_.stats.material_count,
+               gltf_scene_assets_.stats.texture_count);
+}
+
+passes::MeshPass::Descriptors Renderer::prepare_mesh_descriptors(
+    std::span<const render::MaterialHandle> scene_materials) const
+{
+    return mesh_pass_.prepare_descriptors(frames_,
+                                          scene_materials,
+                                          shadow_pass_.sampler(),
+                                          shadow_pass_.depth_view(),
+                                          shadow_pass_.descriptor_layout(),
+                                          skybox_pass_.environment_sampler(),
+                                          skybox_pass_.environment_view(),
+                                          skybox_pass_.environment_layout());
 }
 
 bool Renderer::draw_frame(double delta_seconds, double elapsed_seconds)

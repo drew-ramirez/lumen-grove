@@ -20,6 +20,7 @@
 namespace lg::vk {
 class Allocator;
 class Device;
+class DeferredDeletionQueue;
 } // namespace lg::vk
 
 namespace lg::assets {
@@ -32,6 +33,7 @@ enum class AssetKind {
     scene,
     pipeline,
     image,
+    bundle,
 };
 
 [[nodiscard]] std::string_view asset_kind_name(AssetKind kind) noexcept;
@@ -71,6 +73,8 @@ struct MaterialViewerAssetPaths {
 [[nodiscard]] MaterialViewerAssetPaths material_viewer_asset_paths();
 
 struct ImportedScene;
+struct AssetBundleTag {};
+using AssetBundleHandle = render::Handle<AssetBundleTag>;
 
 struct GltfSceneStats {
     std::uint32_t primitive_count{0};
@@ -86,6 +90,7 @@ struct GltfScenePlan {
 };
 
 struct GltfSceneAssets {
+    AssetBundleHandle bundle{};
     render::SceneHandle scene{};
     std::vector<render::MeshHandle> primitive_meshes{};
     std::vector<render::MaterialHandle> materials{};
@@ -112,6 +117,13 @@ class AssetManager {
     [[nodiscard]] MaterialViewerAssets load_material_viewer_assets();
     [[nodiscard]] GltfSceneAssets
     load_gltf_scene_assets(const std::filesystem::path& path);
+    [[nodiscard]] GltfSceneAssets
+    upload_gltf_scene_assets(const ImportedScene& imported,
+                             const std::filesystem::path& path);
+    // A zero serial means that no frame has referenced the bundle.
+    [[nodiscard]] bool unload_bundle(AssetBundleHandle bundle,
+                                     vk::DeferredDeletionQueue& deletions,
+                                     std::uint64_t last_submission);
 
     [[nodiscard]] render::MeshHandle
     add_mesh(std::string_view name,
@@ -179,6 +191,7 @@ class AssetManager {
     [[nodiscard]] bool is_alive(render::TextureHandle handle) const noexcept;
     [[nodiscard]] bool is_alive(render::MaterialHandle handle) const noexcept;
     [[nodiscard]] bool is_alive(render::SceneHandle handle) const noexcept;
+    [[nodiscard]] bool is_alive(AssetBundleHandle handle) const noexcept;
 
     [[nodiscard]] AssetDebugSnapshot debug_snapshot() const;
     [[nodiscard]] std::vector<render::MaterialHandle>
@@ -187,6 +200,13 @@ class AssetManager {
     [[nodiscard]] std::size_t live_pipeline_count() const noexcept;
 
   private:
+    struct AssetBundle {
+        render::SceneHandle scene{};
+        std::vector<render::MeshHandle> meshes{};
+        std::vector<render::MaterialHandle> materials{};
+        std::vector<render::TextureHandle> textures{};
+    };
+
     template <typename Resource> struct Slot {
         Resource resource{};
         AssetDebugRecord debug{};
@@ -224,6 +244,7 @@ class AssetManager {
     std::vector<Slot<render::CubemapTexture>> cubemaps_{};
     std::vector<Slot<render::MaterialDesc>> materials_{};
     std::vector<Slot<scene::Scene>> scenes_{};
+    std::vector<Slot<AssetBundle>> bundles_{};
     std::vector<Slot<std::monostate>> pipelines_{};
     std::vector<Slot<std::monostate>> images_{};
 };
