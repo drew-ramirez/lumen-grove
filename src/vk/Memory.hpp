@@ -31,6 +31,10 @@ class Allocator {
     {
         return device_;
     }
+    [[nodiscard]] bool has_memory_budget_extension() const noexcept
+    {
+        return memory_budget_extension_;
+    }
     [[nodiscard]] UploadContext& uploads() const noexcept;
 
   private:
@@ -38,6 +42,7 @@ class Allocator {
 
     VkDevice device_{VK_NULL_HANDLE};
     VmaAllocator allocator_{VK_NULL_HANDLE};
+    bool memory_budget_extension_{false};
     bool check_memory_leaks_{false};
     ValidationReport* report_{nullptr};
     std::unique_ptr<UploadContext> uploads_{};

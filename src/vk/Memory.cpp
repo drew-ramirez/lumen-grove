@@ -16,6 +16,7 @@ Allocator::Allocator() = default;
 
 Allocator::Allocator(const VulkanContext& context, const Device& device)
     : device_{device.logical_device()},
+      memory_budget_extension_{device.has_memory_budget_extension()},
       check_memory_leaks_{context.checks_memory_leaks()},
       report_{context.validation_report()}
 {
@@ -27,6 +28,9 @@ Allocator::Allocator(const VulkanContext& context, const Device& device)
     // allocator receives vkGet*ProcAddr through VMA's dynamic-function path so
     // it does not rely on statically linked Vulkan entry points
     VmaAllocatorCreateInfo create_info{};
+    if (memory_budget_extension_) {
+        create_info.flags = VMA_ALLOCATOR_CREATE_EXT_MEMORY_BUDGET_BIT;
+    }
     create_info.physicalDevice = device.physical_device();
     create_info.device = device.logical_device();
     create_info.instance = context.instance();

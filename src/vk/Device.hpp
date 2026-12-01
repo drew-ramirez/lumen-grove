@@ -43,6 +43,10 @@ class Device {
     {
         return queue_families_;
     }
+    [[nodiscard]] bool has_memory_budget_extension() const noexcept
+    {
+        return memory_budget_extension_;
+    }
 
     void wait_idle() const;
 
@@ -52,6 +56,7 @@ class Device {
     VkQueue graphics_queue_{VK_NULL_HANDLE};
     VkQueue present_queue_{VK_NULL_HANDLE};
     QueueFamilyIndices queue_families_{};
+    bool memory_budget_extension_{false};
 };
 
 } // namespace lg::vk

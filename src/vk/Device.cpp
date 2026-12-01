@@ -63,7 +63,10 @@ Device::Device(const VulkanContext& context)
                                  physical_result.error().message());
     }
 
-    auto device_result = vkb::DeviceBuilder{physical_result.value()}.build();
+    auto& physical_device = physical_result.value();
+    memory_budget_extension_ = physical_device.enable_extension_if_present(
+        VK_EXT_MEMORY_BUDGET_EXTENSION_NAME);
+    auto device_result = vkb::DeviceBuilder{physical_device}.build();
     if (!device_result) {
         throw std::runtime_error("Failed to create Vulkan logical device: " +
                                  device_result.error().message());
