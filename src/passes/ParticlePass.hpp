@@ -3,7 +3,6 @@
 #include "compute/ComputePipeline.hpp"
 #include "compute/ParticleSim.hpp"
 #include "compute/SimulationControls.hpp"
-#include "render/AdvancedRasterPipeline.hpp"
 #include "vk/Buffer.hpp"
 #include "vk/Descriptor.hpp"
 #include "vk/PipelineCache.hpp"
@@ -12,7 +11,6 @@
 #include <volk.h>
 
 #include <optional>
-#include <span>
 
 namespace lg::vk {
 class Allocator;
@@ -34,10 +32,6 @@ class ParticlePass {
     ParticlePass(ParticlePass&&) = delete;
     ParticlePass& operator=(ParticlePass&&) = delete;
 
-    [[nodiscard]] render::ParticleStats
-    update(std::span<render::Particle> particles,
-           float delta_seconds) const noexcept;
-    [[nodiscard]] render::AdvancedRasterPassDesc pass_desc() const noexcept;
     void recreate(VkFormat color_format);
     void prepare(const compute::ParticleSimSettings& settings,
                  const compute::SimulationStep& step);

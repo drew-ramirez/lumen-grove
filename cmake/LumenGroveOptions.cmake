@@ -4,6 +4,8 @@ set(LUMEN_GROVE_BINARY_DIR ${PROJECT_BINARY_DIR})
 
 option(LUMEN_GROVE_ENABLE_CLANG_TIDY
        "Run clang-tidy during supported CMake builds." OFF)
+option(LUMEN_GROVE_BUILD_PLAYGROUND
+       "Build the playground, CPU ray tracer, and their tests." ON)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)

@@ -1,4 +1,21 @@
-set(LUMEN_GROVE_SHADERS
+set(LUMEN_GROVE_CORE_SHADERS
+    shaders/compute/first_image.comp
+    shaders/compute/particle_update.comp
+    shaders/post/blur.frag
+    shaders/post/bright_extract.frag
+    shaders/post/fullscreen.vert
+    shaders/post/tonemap.frag
+    shaders/raster/particle_billboard.frag
+    shaders/raster/particle_billboard.vert
+    shaders/raster/shadow_depth.vert
+    shaders/raster/skybox.frag
+    shaders/raster/skybox.vert
+    shaders/raster/textured.frag
+    shaders/raster/textured.vert
+    shaders/raster/triangle.frag
+    shaders/raster/triangle.vert)
+
+set(LUMEN_GROVE_PLAYGROUND_SHADERS
     shaders/compute/boids_update.comp
     shaders/compute/buffer_update.comp
     shaders/compute/cloth_constraints.comp
@@ -7,10 +24,8 @@ set(LUMEN_GROVE_SHADERS
     shaders/compute/cluster_light_cull.comp
     shaders/compute/field_brush.comp
     shaders/compute/field_update.comp
-    shaders/compute/first_image.comp
     shaders/compute/light_cull.comp
     shaders/compute/particle_collision.comp
-    shaders/compute/particle_update.comp
     shaders/compute/pathtrace_spheres.comp
     shaders/compute/sdf_preview.comp
     shaders/compute/spatial_hash_build.comp
@@ -21,15 +36,11 @@ set(LUMEN_GROVE_SHADERS
     shaders/deferred/lighting.frag
     shaders/post/atrous_denoise.comp
     shaders/post/bilateral_blur.frag
-    shaders/post/blur.frag
-    shaders/post/bright_extract.frag
-    shaders/post/fullscreen.vert
     shaders/post/resolve_reflections.frag
     shaders/post/ssao.frag
     shaders/post/ssr.frag
     shaders/post/taa.frag
     shaders/post/temporal_denoise.comp
-    shaders/post/tonemap.frag
     shaders/post/velocity.frag
     shaders/raytracing/basic.rchit
     shaders/raytracing/basic.rgen
@@ -58,19 +69,10 @@ set(LUMEN_GROVE_SHADERS
     shaders/raster/forward_plus.vert
     shaders/raster/mesh.frag
     shaders/raster/mesh.vert
-    shaders/raster/particle_billboard.frag
-    shaders/raster/particle_billboard.vert
-    shaders/raster/shadow_depth.vert
-    shaders/raster/skybox.frag
-    shaders/raster/skybox.vert
     shaders/raster/terrain_grid.frag
     shaders/raster/terrain_grid.vert
-    shaders/raster/textured.frag
-    shaders/raster/textured.vert
     shaders/raster/transparent_pbr.frag
     shaders/raster/transparent_pbr.vert
-    shaders/raster/triangle.frag
-    shaders/raster/triangle.vert
     shaders/volumetric/fog_composite.frag
     shaders/volumetric/fog_integrate.frag)
 
@@ -85,7 +87,10 @@ set(LUMEN_GROVE_SHADER_INCLUDES
     shaders/common/pathtrace_sampling.glsl
     shaders/common/pbr.glsl)
 
-list(TRANSFORM LUMEN_GROVE_SHADERS PREPEND "${LUMEN_GROVE_SOURCE_DIR}/")
+list(TRANSFORM LUMEN_GROVE_CORE_SHADERS
+     PREPEND "${LUMEN_GROVE_SOURCE_DIR}/")
+list(TRANSFORM LUMEN_GROVE_PLAYGROUND_SHADERS
+     PREPEND "${LUMEN_GROVE_SOURCE_DIR}/")
 list(TRANSFORM LUMEN_GROVE_SHADER_INCLUDES
      PREPEND "${LUMEN_GROVE_SOURCE_DIR}/")
 
@@ -93,8 +98,9 @@ find_program(GLSLC_EXE
     NAMES glslc glslc.exe
     HINTS "$ENV{VULKAN_SDK}/Bin")
 
-set(LUMEN_GROVE_SPIRV_OUTPUTS)
-foreach(shader ${LUMEN_GROVE_SHADERS})
+set(LUMEN_GROVE_CORE_SPIRV_OUTPUTS)
+set(LUMEN_GROVE_PLAYGROUND_SPIRV_OUTPUTS)
+foreach(shader IN LISTS LUMEN_GROVE_CORE_SHADERS LUMEN_GROVE_PLAYGROUND_SHADERS)
     file(RELATIVE_PATH shader_rel ${LUMEN_GROVE_SOURCE_DIR}/shaders ${shader})
     set(shader_output ${LUMEN_GROVE_BINARY_DIR}/shaders/${shader_rel}.spv)
     get_filename_component(shader_output_dir ${shader_output} DIRECTORY)
@@ -119,10 +125,18 @@ foreach(shader ${LUMEN_GROVE_SHADERS})
             VERBATIM)
     endif()
 
-    list(APPEND LUMEN_GROVE_SPIRV_OUTPUTS ${shader_output})
+    if(shader IN_LIST LUMEN_GROVE_CORE_SHADERS)
+        list(APPEND LUMEN_GROVE_CORE_SPIRV_OUTPUTS ${shader_output})
+    else()
+        list(APPEND LUMEN_GROVE_PLAYGROUND_SPIRV_OUTPUTS ${shader_output})
+    endif()
 endforeach()
 
-add_custom_target(compile_shaders DEPENDS ${LUMEN_GROVE_SPIRV_OUTPUTS})
+add_custom_target(compile_core_shaders DEPENDS ${LUMEN_GROVE_CORE_SPIRV_OUTPUTS})
+add_custom_target(compile_playground_shaders
+    DEPENDS ${LUMEN_GROVE_PLAYGROUND_SPIRV_OUTPUTS})
+add_custom_target(compile_shaders)
+add_dependencies(compile_shaders compile_core_shaders compile_playground_shaders)
 
 find_program(SPIRV_VAL_EXE
     NAMES spirv-val spirv-val.exe
@@ -130,7 +144,8 @@ find_program(SPIRV_VAL_EXE
 
 if(SPIRV_VAL_EXE)
     set(LUMEN_GROVE_SPIRV_VALIDATION_STAMPS)
-    foreach(shader_output IN LISTS LUMEN_GROVE_SPIRV_OUTPUTS)
+    foreach(shader_output IN LISTS LUMEN_GROVE_CORE_SPIRV_OUTPUTS
+                                   LUMEN_GROVE_PLAYGROUND_SPIRV_OUTPUTS)
         set(validation_stamp "${shader_output}.validated")
         file(RELATIVE_PATH shader_rel "${LUMEN_GROVE_BINARY_DIR}/shaders"
              "${shader_output}")
