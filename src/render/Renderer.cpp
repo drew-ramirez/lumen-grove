@@ -65,7 +65,10 @@ lighting_bytes(const render::LightingGpuData& lighting_data)
 } // namespace
 
 Renderer::Renderer(Window& window, RendererConfig config)
-    : window_{window}, context_{window, config.enable_validation},
+    : window_{window}, context_{window,
+                                config.enable_validation,
+                                config.validation_options,
+                                config.validation_report},
       device_{context_}, allocator_{context_, device_},
       swapchain_{device_, context_, window.framebuffer_extent()},
       asset_manager_{device_, allocator_},

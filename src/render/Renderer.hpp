@@ -23,6 +23,7 @@
 #include "vk/Memory.hpp"
 #include "vk/PipelineCache.hpp"
 #include "vk/Swapchain.hpp"
+#include "vk/Validation.hpp"
 #include "vk/VulkanContext.hpp"
 
 #include <array>
@@ -38,6 +39,8 @@ namespace lg {
 
 struct RendererConfig {
     bool enable_validation{true};
+    vk::ValidationOptions validation_options{};
+    vk::ValidationReport* validation_report{nullptr};
     std::uint32_t shadow_resolution{render::default_shadow_resolution};
     std::optional<std::filesystem::path> gltf_scene_path{};
 };

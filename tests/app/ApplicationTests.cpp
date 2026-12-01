@@ -33,6 +33,42 @@ TEST_CASE("Application arguments support smoke and validation controls",
             "assets/models/gltf/boombox/BoomBox.gltf");
 }
 
+TEST_CASE("Application arguments enable advanced Vulkan validation", "[app]")
+{
+    const std::array args{
+        "lumen_grove",
+        "--no-validation",
+        "--sync-validation",
+        "--gpu-assisted-validation",
+        "--check-memory-leaks",
+    };
+
+    const auto config = lg::parse_arguments(args);
+
+    REQUIRE(config.validation_enabled);
+    REQUIRE(config.validation_options.synchronization);
+    REQUIRE(config.validation_options.gpu_assisted);
+    REQUIRE(config.validation_options.check_memory_leaks);
+}
+
+TEST_CASE("Disabling Vulkan validation clears both layer modes", "[app]")
+{
+    const std::array args{
+        "lumen_grove",
+        "--sync-validation",
+        "--gpu-assisted-validation",
+        "--check-memory-leaks",
+        "--no-validation",
+    };
+
+    const auto config = lg::parse_arguments(args);
+
+    REQUIRE_FALSE(config.validation_enabled);
+    REQUIRE_FALSE(config.validation_options.synchronization);
+    REQUIRE_FALSE(config.validation_options.gpu_assisted);
+    REQUIRE(config.validation_options.check_memory_leaks);
+}
+
 TEST_CASE("Smoke run does not require a window or Vulkan device",
           "[app][smoke]")
 {

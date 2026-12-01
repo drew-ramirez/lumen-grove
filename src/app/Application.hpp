@@ -1,6 +1,7 @@
 #pragma once
 
 #include "render/ShadowConfig.hpp"
+#include "vk/Validation.hpp"
 
 #include <cstdint>
 #include <filesystem>
@@ -22,6 +23,7 @@ struct ApplicationConfig {
         true
 #endif
     };
+    vk::ValidationOptions validation_options{};
     std::optional<std::uint32_t> max_frames{};
     std::uint32_t shadow_resolution{render::default_shadow_resolution};
     std::optional<std::filesystem::path> gltf_scene_path{};
@@ -34,7 +36,7 @@ class Application {
   public:
     explicit Application(ApplicationConfig config);
 
-    [[nodiscard]] int run();
+    [[nodiscard]] int run(vk::ValidationReport* report = nullptr);
 
   private:
     ApplicationConfig config_;

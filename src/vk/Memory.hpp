@@ -7,6 +7,7 @@ namespace lg::vk {
 
 class Device;
 class VulkanContext;
+struct ValidationReport;
 
 class Allocator {
   public:
@@ -29,8 +30,12 @@ class Allocator {
     }
 
   private:
+    void report_live_allocations() const noexcept;
+
     VkDevice device_{VK_NULL_HANDLE};
     VmaAllocator allocator_{VK_NULL_HANDLE};
+    bool check_memory_leaks_{false};
+    ValidationReport* report_{nullptr};
 };
 
 } // namespace lg::vk

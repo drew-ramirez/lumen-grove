@@ -54,6 +54,16 @@ ApplicationConfig parse_arguments(std::span<const char* const> args)
             config.validation_enabled = true;
         } else if (arg == "--no-validation") {
             config.validation_enabled = false;
+            config.validation_options.synchronization = false;
+            config.validation_options.gpu_assisted = false;
+        } else if (arg == "--sync-validation") {
+            config.validation_enabled = true;
+            config.validation_options.synchronization = true;
+        } else if (arg == "--gpu-assisted-validation") {
+            config.validation_enabled = true;
+            config.validation_options.gpu_assisted = true;
+        } else if (arg == "--check-memory-leaks") {
+            config.validation_options.check_memory_leaks = true;
         } else if (arg == "--frames") {
             if (index + 1 >= args.size()) {
                 throw std::invalid_argument("--frames requires a value.");
@@ -85,9 +95,12 @@ ApplicationConfig parse_arguments(std::span<const char* const> args)
 
 Application::Application(ApplicationConfig config) : config_{config} {}
 
-int Application::run()
+int Application::run(vk::ValidationReport* report)
 {
     initialize_logger();
+    if (report != nullptr) {
+        report->rendered_frames = 0;
+    }
     log().info("Lumen Grove starting ({})",
 #if defined(NDEBUG)
                "Release"
@@ -169,6 +182,8 @@ int Application::run()
     Renderer renderer{window,
                       RendererConfig{
                           .enable_validation = config_.validation_enabled,
+                          .validation_options = config_.validation_options,
+                          .validation_report = report,
                           .shadow_resolution = config_.shadow_resolution,
                           .gltf_scene_path = config_.gltf_scene_path,
                       }};
@@ -199,6 +214,9 @@ int Application::run()
     }
 
     renderer.wait_idle();
+    if (report != nullptr) {
+        report->rendered_frames = rendered_frames;
+    }
     log().info("Lumen Grove shutdown after {} rendered frame(s)",
                rendered_frames);
     return 0;

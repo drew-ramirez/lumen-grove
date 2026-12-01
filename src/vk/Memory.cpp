@@ -3,14 +3,18 @@
 
 #include "core/Logger.hpp"
 #include "vk/Device.hpp"
+#include "vk/Validation.hpp"
 #include "vk/VulkanContext.hpp"
 
+#include <atomic>
 #include <stdexcept>
 
 namespace lg::vk {
 
 Allocator::Allocator(const VulkanContext& context, const Device& device)
-    : device_{device.logical_device()}
+    : device_{device.logical_device()},
+      check_memory_leaks_{context.checks_memory_leaks()},
+      report_{context.validation_report()}
 {
     VmaVulkanFunctions vulkan_functions{};
     vulkan_functions.vkGetInstanceProcAddr = vkGetInstanceProcAddr;
@@ -36,9 +40,37 @@ Allocator::Allocator(const VulkanContext& context, const Device& device)
 Allocator::~Allocator()
 {
     if (allocator_ != VK_NULL_HANDLE) {
+        if (check_memory_leaks_) {
+            report_live_allocations();
+        }
         vmaDestroyAllocator(allocator_);
         allocator_ = VK_NULL_HANDLE;
-        log().info("Vulkan memory allocator destroyed");
+        try {
+            log().info("Vulkan memory allocator destroyed");
+        } catch (...) {
+            // Teardown must not fail if logging is unavailable.
+        }
+    }
+}
+
+void Allocator::report_live_allocations() const noexcept
+{
+    VmaTotalStatistics statistics{};
+    vmaCalculateStatistics(allocator_, &statistics);
+    const auto count = statistics.total.statistics.allocationCount;
+    if (report_ != nullptr) {
+        report_->live_allocations.fetch_add(count, std::memory_order_relaxed);
+    }
+    try {
+        if (count == 0U) {
+            log().info("VMA leak check found no live allocations");
+        } else {
+            log().error("VMA leak check found {} live allocations ({} bytes)",
+                        count,
+                        statistics.total.statistics.allocationBytes);
+        }
+    } catch (...) {
+        // The caller-owned report retains the result.
     }
 }
 
