@@ -127,6 +127,7 @@ class Renderer {
                               render::WorkspaceMode mode);
     void play_workspace_scene();
     void stop_workspace_scene();
+    void choose_exit_destination(scene::EntityId id);
     void open_workspace_demos();
     void start_scene_audio(std::span<const glm::mat4> matrices);
     void destroy_frame_contexts() noexcept;

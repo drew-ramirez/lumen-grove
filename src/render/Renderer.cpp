@@ -23,6 +23,7 @@
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <system_error>
 #include <utility>
 
 #include <glm/common.hpp>
@@ -450,6 +451,34 @@ void Renderer::open_workspace_demos()
     workspace_->mode = render::WorkspaceMode::demos;
 }
 
+void Renderer::choose_exit_destination(scene::EntityId id)
+{
+    auto* entity = active_scene().renderable(id);
+    if (!entity || !entity->gameplay.scene_exit) {
+        return;
+    }
+    auto& destination = entity->gameplay.scene_exit->scene;
+    const auto directory = workspace_->source.parent_path();
+    const auto picked =
+        pick_scene_file(window_.native_handle(),
+                        SceneFileDialogMode::choose_destination,
+                        (directory / destination).lexically_normal());
+    if (!picked) {
+        return;
+    }
+
+    const auto target = std::filesystem::absolute(*picked).lexically_normal();
+    assets::validate_scene_file_assets(target, material_viewer_assets_.meshes);
+    std::error_code error;
+    auto relative = std::filesystem::relative(target, directory, error);
+    auto path = error || relative.empty() ? target : std::move(relative);
+    if (path != destination) {
+        destination = std::move(path);
+        workspace_->unsaved = true;
+        workspace_->status.clear();
+    }
+}
+
 bool Renderer::handle_workspace_escape() noexcept
 {
     if (!workspace_ || workspace_->mode == render::WorkspaceMode::welcome) {
@@ -499,6 +528,9 @@ bool Renderer::process_workspace_action()
                 workspace_->unsaved = false;
                 log().info("Saved scene copy '{}'.", path_utf8(*path));
             }
+            break;
+        case WorkspaceAction::choose_exit_scene:
+            choose_exit_destination(imgui_layer_->workspace_selection());
             break;
         case WorkspaceAction::play:
             play_workspace_scene();

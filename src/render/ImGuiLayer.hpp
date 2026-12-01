@@ -88,6 +88,10 @@ class ImGuiLayer {
                     std::string_view status,
                     bool unsaved);
     [[nodiscard]] bool consume_workspace_edit() noexcept;
+    [[nodiscard]] scene::EntityId workspace_selection() const noexcept
+    {
+        return workspace_panel_.selection();
+    }
     void open_rendering() noexcept
     {
         show_rendering_ = true;

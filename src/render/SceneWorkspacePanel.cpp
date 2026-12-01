@@ -1,5 +1,6 @@
 #include "render/SceneWorkspacePanel.hpp"
 
+#include "core/PathText.hpp"
 #include "scene/Scene.hpp"
 
 #include <imgui.h>
@@ -7,6 +8,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <span>
 #include <string>
 #include <utility>
 
@@ -196,6 +198,90 @@ bool edit_light_color(glm::vec3& color, float& intensity)
     return changed;
 }
 
+bool has_gameplay_controls(const scene::Renderable& entity)
+{
+    const auto& gameplay = entity.gameplay;
+    return gameplay.switch_control || gameplay.door || gameplay.scene_exit;
+}
+
+bool is_door_target(const scene::Renderable& entity)
+{
+    const auto& gameplay = entity.gameplay;
+    return gameplay.door && !entity.persistent_id.empty() && gameplay.physics &&
+           gameplay.physics->body_type == scene::PhysicsBodyType::kinematic &&
+           !gameplay.physics->sensor;
+}
+
+std::string door_label(const scene::Renderable& door,
+                       std::span<const scene::Renderable> entities)
+{
+    if (door.name.empty()) {
+        return door.persistent_id;
+    }
+    const bool shares_name =
+        std::ranges::any_of(entities, [&door](const auto& entity) {
+            return entity.id != door.id && entity.name == door.name &&
+                   is_door_target(entity);
+        });
+    return shares_name ? door.name + " (" + door.persistent_id + ")"
+                       : door.name;
+}
+
+bool edit_gameplay_positive(const char* label, float& value)
+{
+    auto input = value;
+    if (ImGui::InputFloat(label, &input, 0.0F, 0.0F, "%.6g") &&
+        std::isfinite(input) && input > 0.0F && input != value) {
+        value = input;
+        return true;
+    }
+    return false;
+}
+
+bool edit_switch(scene::SwitchComponent& control,
+                 std::span<const scene::Renderable> entities)
+{
+    const auto chosen = std::ranges::find_if(entities, [&](const auto& entity) {
+        return entity.persistent_id == control.door && is_door_target(entity);
+    });
+    const auto label = chosen != entities.end() ? door_label(*chosen, entities)
+                                                : "Choose a door";
+    bool changed = false;
+    if (ImGui::BeginCombo("Opens Door", label.c_str())) {
+        for (const auto& entity : entities) {
+            if (!is_door_target(entity)) {
+                continue;
+            }
+            ImGui::PushID(static_cast<int>(entity.id.index()));
+            const bool selected = entity.persistent_id == control.door;
+            if (ImGui::Selectable(door_label(entity, entities).c_str(),
+                                  selected) &&
+                !selected) {
+                control.door = entity.persistent_id;
+                changed = true;
+            }
+            if (selected) {
+                ImGui::SetItemDefaultFocus();
+            }
+            ImGui::PopID();
+        }
+        ImGui::EndCombo();
+    }
+    return edit_gameplay_positive("Reach", control.reach) || changed;
+}
+
+bool edit_door(scene::DoorComponent& door)
+{
+    auto offset = door.open_offset;
+    const bool moved = edit_vector("Opening Offset", offset) &&
+                       offset != glm::vec3{} && offset != door.open_offset;
+    if (moved) {
+        door.open_offset = offset;
+    }
+    return edit_gameplay_positive("Opening Time (s)", door.open_seconds) ||
+           moved;
+}
+
 } // namespace
 
 std::optional<WorkspaceAction>
@@ -265,6 +351,12 @@ SceneWorkspacePanel::draw(WorkspaceMode mode,
             }
             if (ImGui::BeginTabItem("Lights")) {
                 draw_lights(world);
+                ImGui::EndTabItem();
+            }
+            if (ImGui::BeginTabItem("Gameplay")) {
+                if (const auto gameplay_action = draw_gameplay(world)) {
+                    action = gameplay_action;
+                }
                 ImGui::EndTabItem();
             }
             ImGui::EndTabBar();
@@ -376,6 +468,61 @@ void SceneWorkspacePanel::draw_lights(scene::SceneWorld& world)
 }
 
 std::optional<WorkspaceAction>
+SceneWorkspacePanel::draw_gameplay(scene::SceneWorld& world)
+{
+    const auto entities = world.renderables();
+    const auto count = std::ranges::count_if(entities, has_gameplay_controls);
+    if (count == 0) {
+        ImGui::TextUnformatted("No switches, doors, or exits in this scene.");
+        return std::nullopt;
+    }
+    if (const auto* entity = world.renderable(selected_);
+        entity == nullptr || !has_gameplay_controls(*entity)) {
+        selected_ = std::ranges::find_if(entities, has_gameplay_controls)->id;
+    }
+
+    const float list_height =
+        ImGui::GetTextLineHeightWithSpacing() *
+            static_cast<float>(std::min(count, decltype(count){5})) +
+        2.0F * ImGui::GetStyle().FramePadding.y;
+    if (ImGui::BeginListBox("##GameplayEntities", {-1.0F, list_height})) {
+        for (const auto& entity : entities) {
+            if (!has_gameplay_controls(entity)) {
+                continue;
+            }
+            ImGui::PushID(static_cast<int>(entity.id.index()));
+            if (ImGui::Selectable(entity.name.empty() ? "Entity"
+                                                      : entity.name.c_str(),
+                                  entity.id == selected_)) {
+                selected_ = entity.id;
+            }
+            ImGui::PopID();
+        }
+        ImGui::EndListBox();
+    }
+
+    auto& gameplay = world.renderable(selected_)->gameplay;
+    ImGui::PushID(static_cast<int>(selected_.index()));
+    if (auto& control = gameplay.switch_control) {
+        modified_ = edit_switch(*control, entities) || modified_;
+    }
+    if (auto& door = gameplay.door) {
+        modified_ = edit_door(*door) || modified_;
+    }
+    std::optional<WorkspaceAction> action;
+    if (const auto& exit = gameplay.scene_exit) {
+        ImGui::TextUnformatted("Destination Scene");
+        wrapped_text(exit->scene.empty() ? "No destination selected"
+                                         : path_utf8(exit->scene));
+        if (ImGui::Button("Choose Scene...")) {
+            action = WorkspaceAction::choose_exit_scene;
+        }
+    }
+    ImGui::PopID();
+    return action;
+}
+
+std::optional<WorkspaceAction>
 SceneWorkspacePanel::confirm_navigation(std::optional<WorkspaceAction> action,
                                         bool unsaved)
 {
@@ -410,6 +557,11 @@ SceneWorkspacePanel::confirm_navigation(std::optional<WorkspaceAction> action,
 bool SceneWorkspacePanel::consume_modified() noexcept
 {
     return std::exchange(modified_, false);
+}
+
+scene::EntityId SceneWorkspacePanel::selection() const noexcept
+{
+    return selected_;
 }
 
 void SceneWorkspacePanel::reset_selection() noexcept

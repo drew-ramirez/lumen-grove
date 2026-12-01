@@ -24,6 +24,7 @@ enum class WorkspaceAction {
     demos,
     show_spacetime,
     open_rendering,
+    choose_exit_scene,
 };
 
 class SceneWorkspacePanel {
@@ -37,11 +38,14 @@ class SceneWorkspacePanel {
          std::string_view status,
          bool unsaved);
     [[nodiscard]] bool consume_modified() noexcept;
+    [[nodiscard]] scene::EntityId selection() const noexcept;
     void reset_selection() noexcept;
 
   private:
     void draw_entities(scene::SceneWorld& world);
     void draw_lights(scene::SceneWorld& world);
+    [[nodiscard]] std::optional<WorkspaceAction>
+    draw_gameplay(scene::SceneWorld& world);
     [[nodiscard]] std::optional<WorkspaceAction>
     confirm_navigation(std::optional<WorkspaceAction> action, bool unsaved);
 

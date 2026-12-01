@@ -82,6 +82,9 @@ pick_scene_file(GLFWwindow* owner,
                                  ? nullptr
                                  : initial_directory.c_str();
     dialog.lpstrTitle = saving ? L"Save a scene copy" : L"Open a scene";
+    if (mode == SceneFileDialogMode::choose_destination) {
+        dialog.lpstrTitle = L"Choose an exit destination";
+    }
     dialog.Flags = OFN_EXPLORER | OFN_NOCHANGEDIR | OFN_HIDEREADONLY |
                    OFN_PATHMUSTEXIST |
                    (saving ? OFN_NOTESTFILECREATE : OFN_FILEMUSTEXIST);

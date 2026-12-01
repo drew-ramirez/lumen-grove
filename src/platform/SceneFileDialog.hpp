@@ -9,6 +9,7 @@ namespace lg {
 
 enum class SceneFileDialogMode {
     open,
+    choose_destination,
     save_copy,
 };
 
