@@ -65,6 +65,7 @@ set(LUMEN_GROVE_CORE_SOURCES
     src/vk/ShaderModule.cpp
     src/vk/Swapchain.cpp
     src/vk/Sync.cpp
+    src/vk/UploadContext.cpp
     src/vk/Volk.cpp
     src/vk/VulkanContext.cpp)
 
@@ -146,6 +147,7 @@ set(LUMEN_GROVE_CORE_HEADERS
     src/vk/ShaderModule.hpp
     src/vk/Swapchain.hpp
     src/vk/Sync.hpp
+    src/vk/UploadContext.hpp
     src/vk/Validation.hpp
     src/vk/VulkanContext.hpp)
 

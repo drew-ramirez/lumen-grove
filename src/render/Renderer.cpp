@@ -8,6 +8,7 @@
 #include "vk/DebugUtils.hpp"
 #include "vk/Image.hpp"
 #include "vk/Sync.hpp"
+#include "vk/UploadContext.hpp"
 
 #include <algorithm>
 #include <array>
@@ -218,6 +219,7 @@ bool Renderer::draw_frame(double delta_seconds, double elapsed_seconds)
     completed_submission_ =
         std::max(completed_submission_, frame.submission_serial);
     deferred_deletions_.collect(completed_submission_);
+    allocator_.uploads().collect();
 
     std::uint32_t image_index = 0;
     const VkResult acquire_result =

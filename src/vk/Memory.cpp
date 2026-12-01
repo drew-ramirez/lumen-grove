@@ -3,6 +3,7 @@
 
 #include "core/Logger.hpp"
 #include "vk/Device.hpp"
+#include "vk/UploadContext.hpp"
 #include "vk/Validation.hpp"
 #include "vk/VulkanContext.hpp"
 
@@ -10,6 +11,8 @@
 #include <stdexcept>
 
 namespace lg::vk {
+
+Allocator::Allocator() = default;
 
 Allocator::Allocator(const VulkanContext& context, const Device& device)
     : device_{device.logical_device()},
@@ -34,11 +37,18 @@ Allocator::Allocator(const VulkanContext& context, const Device& device)
         throw std::runtime_error("Failed to create Vulkan memory allocator.");
     }
 
-    log().info("Vulkan memory allocator created");
+    try {
+        log().info("Vulkan memory allocator created");
+        uploads_ = std::make_unique<UploadContext>(*this, device);
+    } catch (...) {
+        vmaDestroyAllocator(allocator_);
+        throw;
+    }
 }
 
 Allocator::~Allocator()
 {
+    uploads_.reset();
     if (allocator_ != VK_NULL_HANDLE) {
         if (check_memory_leaks_) {
             report_live_allocations();
@@ -51,6 +61,11 @@ Allocator::~Allocator()
             // Teardown must not fail if logging is unavailable.
         }
     }
+}
+
+UploadContext& Allocator::uploads() const noexcept
+{
+    return *uploads_;
 }
 
 void Allocator::report_live_allocations() const noexcept

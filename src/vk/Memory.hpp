@@ -3,15 +3,18 @@
 #include <vk_mem_alloc.h>
 #include <volk.h>
 
+#include <memory>
+
 namespace lg::vk {
 
 class Device;
+class UploadContext;
 class VulkanContext;
 struct ValidationReport;
 
 class Allocator {
   public:
-    Allocator() = default;
+    Allocator();
     Allocator(const VulkanContext& context, const Device& device);
     ~Allocator();
 
@@ -28,6 +31,7 @@ class Allocator {
     {
         return device_;
     }
+    [[nodiscard]] UploadContext& uploads() const noexcept;
 
   private:
     void report_live_allocations() const noexcept;
@@ -36,6 +40,7 @@ class Allocator {
     VmaAllocator allocator_{VK_NULL_HANDLE};
     bool check_memory_leaks_{false};
     ValidationReport* report_{nullptr};
+    std::unique_ptr<UploadContext> uploads_{};
 };
 
 } // namespace lg::vk

@@ -11,9 +11,11 @@
 #include "vk/Memory.hpp"
 #include "vk/Pipeline.hpp"
 #include "vk/ShaderModule.hpp"
+#include "vk/UploadContext.hpp"
 #include "vk/Validation.hpp"
 #include "vk/VulkanContext.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -301,6 +303,96 @@ void draw_and_read_back(const lg::vk::Device& device,
                    "back-face culling");
 }
 
+void verify_staging_ring(const lg::vk::Device& device,
+                         const lg::vk::Allocator& allocator)
+{
+    VkPhysicalDeviceProperties properties{};
+    vkGetPhysicalDeviceProperties(device.physical_device(), &properties);
+    const auto alignment =
+        std::max({VkDeviceSize{16},
+                  properties.limits.nonCoherentAtomSize,
+                  properties.limits.optimalBufferCopyOffsetAlignment});
+    const auto capacity = 4 * alignment;
+    const std::array sizes{
+        alignment, 2 * alignment, 2 * alignment, 5 * alignment};
+    const lg::vk::Buffer readback{
+        allocator,
+        lg::vk::BufferCreateInfo{
+            .size = 10 * alignment,
+            .usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+            .memory_usage = VMA_MEMORY_USAGE_AUTO_PREFER_HOST,
+            .allocation_flags = VMA_ALLOCATION_CREATE_HOST_ACCESS_RANDOM_BIT |
+                                VMA_ALLOCATION_CREATE_MAPPED_BIT,
+            .debug_name = "Upload validation readback",
+        },
+    };
+    lg::vk::UploadContext uploads{allocator, device, capacity};
+    std::array<VkBuffer, sizes.size()> sources{};
+    std::array<VkDeviceSize, sizes.size()> source_offsets{};
+    std::vector<std::byte> expected(static_cast<std::size_t>(readback.size()));
+    VkDeviceSize destination_offset = 0;
+    std::uint64_t serial = 0;
+    for (std::size_t index = 0; index < sizes.size(); ++index) {
+        const auto size = sizes.at(index);
+        auto data = std::span{expected}.subspan(
+            static_cast<std::size_t>(destination_offset),
+            static_cast<std::size_t>(size));
+        std::ranges::fill(data, static_cast<std::byte>(0xA1 + index));
+        serial = uploads.submit(
+            data,
+            [&](VkCommandBuffer command, VkBuffer source, VkDeviceSize offset) {
+                sources.at(index) = source;
+                source_offsets.at(index) = offset;
+                const VkBufferCopy copy{.srcOffset = offset,
+                                        .dstOffset = destination_offset,
+                                        .size = size};
+                vkCmdCopyBuffer(command, source, readback.handle(), 1, &copy);
+                const VkBufferMemoryBarrier2 host_barrier{
+                    .sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER_2,
+                    .pNext = nullptr,
+                    .srcStageMask = VK_PIPELINE_STAGE_2_COPY_BIT,
+                    .srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT,
+                    .dstStageMask = VK_PIPELINE_STAGE_2_HOST_BIT,
+                    .dstAccessMask = VK_ACCESS_2_HOST_READ_BIT,
+                    .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+                    .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+                    .buffer = readback.handle(),
+                    .offset = destination_offset,
+                    .size = size,
+                };
+                const VkDependencyInfo dependency{
+                    .sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
+                    .pNext = nullptr,
+                    .dependencyFlags = 0,
+                    .memoryBarrierCount = 0,
+                    .pMemoryBarriers = nullptr,
+                    .bufferMemoryBarrierCount = 1,
+                    .pBufferMemoryBarriers = &host_barrier,
+                    .imageMemoryBarrierCount = 0,
+                    .pImageMemoryBarriers = nullptr,
+                };
+                vkCmdPipelineBarrier2(command, &dependency);
+            });
+        destination_offset += size;
+    }
+    uploads.wait_for(serial);
+    if (source_offsets !=
+            std::array{
+                VkDeviceSize{0}, alignment, VkDeviceSize{0}, VkDeviceSize{0}} ||
+        sources[0] != sources[1] || sources[0] != sources[2] ||
+        sources[0] == sources[3]) {
+        throw std::runtime_error(
+            "Upload ring did not wrap or spill as expected.");
+    }
+    std::vector<std::byte> actual(expected.size());
+    readback.read(actual);
+    if (actual != expected) {
+        throw std::runtime_error("Staging upload readback did not match.");
+    }
+    lg::log().info(
+        "Staging upload readback passed with offset, wrap, and overflow");
+}
+
 int run(int argc, char** argv)
 {
     const std::string_view mode = argc > 1 ? argv[1] : "";
@@ -353,6 +445,7 @@ int run(int argc, char** argv)
         const lg::vk::Device device{context};
         const lg::vk::Allocator allocator{context, device};
         draw_and_read_back(device, allocator);
+        verify_staging_ring(device, allocator);
     }
 
     const auto errors = report.errors.load();
