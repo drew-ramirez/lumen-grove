@@ -29,6 +29,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <iostream>
+#include <optional>
 #include <span>
 #include <stdexcept>
 #include <string_view>
@@ -529,8 +530,13 @@ void verify_scene_switch(const lg::ApplicationConfig& config,
             .validation_options = config.validation_options,
             .validation_report = &report,
             .shadow_resolution = config.shadow_resolution,
-            .gltf_scene_path = config.gltf_scene_path.value_or(
-                lg::assets::asset_path("models/gltf/boombox/BoomBox.gltf")),
+            .gltf_scene_path =
+                config.scene_path
+                    ? std::nullopt
+                    : std::optional{config.gltf_scene_path.value_or(
+                          lg::assets::asset_path(
+                              "models/gltf/boombox/BoomBox.gltf"))},
+            .scene_path = config.scene_path,
         }};
 
     constexpr double frame_time = 1.0 / 60.0;
@@ -559,7 +565,11 @@ void verify_scene_switch(const lg::ApplicationConfig& config,
     draw_until(2 * phase);
     bool rejected = false;
     try {
-        renderer.load_gltf_scene(replacement / "missing.gltf");
+        if (config.scene_path) {
+            renderer.load_scene(*config.scene_path / "missing.lgscene.json");
+        } else {
+            renderer.load_gltf_scene(replacement / "missing.gltf");
+        }
     } catch (const std::runtime_error&) {
         rejected = true;
     }
@@ -577,7 +587,7 @@ int run(int argc, char** argv)
         std::cout
             << "lumen_validation [--offscreen | --windowed | --scene-switch] "
                "[--sync-validation] [--gpu-assisted-validation]\n"
-            << "Windowed options: --frames N, --gltf PATH, "
+            << "Windowed options: --frames N, --gltf PATH or --scene PATH, "
                "--shadow-resolution N\n";
         return EXIT_SUCCESS;
     }
@@ -618,9 +628,9 @@ int run(int argc, char** argv)
                 "Windowed validation ended before all frames rendered.");
         }
     } else {
-        if (config.max_frames || config.gltf_scene_path) {
+        if (config.max_frames || config.gltf_scene_path || config.scene_path) {
             throw std::invalid_argument(
-                "--frames and --gltf require --windowed.");
+                "--frames, --gltf, and --scene require --windowed.");
         }
         lg::initialize_logger();
         const lg::vk::VulkanContext context{

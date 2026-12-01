@@ -1,5 +1,6 @@
 #include "assets/GltfLoader.hpp"
 
+#include "core/PathText.hpp"
 #include "render/TangentBuilder.hpp"
 
 #include <fastgltf/core.hpp>
@@ -31,7 +32,7 @@ namespace {
 [[nodiscard]] std::string load_error_message(const std::filesystem::path& path,
                                              fastgltf::Error error)
 {
-    std::string message = "Failed to load glTF '" + path.string() +
+    std::string message = "Failed to load glTF '" + path_utf8(path) +
                           "': " + std::string{fastgltf::getErrorName(error)} +
                           " (" + std::string{fastgltf::getErrorMessage(error)} +
                           ")";
@@ -257,7 +258,7 @@ class TextureImporter {
                 bytes = image_buffer_view(asset_, view->bufferViewIndex);
             }
             if (bytes) {
-                const auto label = gltf_path_.string() +
+                const auto label = path_utf8(gltf_path_) +
                                    "#image=" + std::to_string(image_index);
                 auto image = load_rgba8_image(*bytes, label);
                 scene_.embedded_images.push_back(std::move(image));

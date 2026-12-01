@@ -142,6 +142,22 @@ std::span<const Renderable> SceneWorld::renderables() const noexcept
     return renderables_;
 }
 
+void SceneWorld::bind_render_assets(EntityId id,
+                                    render::MeshHandle mesh,
+                                    render::MaterialHandle material,
+                                    glm::vec4 local_bounds_sphere)
+{
+    const auto index = dense_index(id);
+    if (index == no_entity) {
+        throw std::runtime_error(
+            "Scene render binding uses an invalid entity.");
+    }
+    auto& entity = renderables_[index];
+    entity.mesh = mesh;
+    entity.material = material;
+    entity.local_bounds_sphere = local_bounds_sphere;
+}
+
 void SceneWorld::set_parent(EntityId child, std::optional<EntityId> parent)
 {
     const auto child_index = dense_index(child);

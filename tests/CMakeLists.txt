@@ -23,6 +23,7 @@ set(LUMEN_GROVE_TEST_SOURCES
     tests/render/ShadowConfigTests.cpp
     tests/render/TangentBuilderTests.cpp
     tests/render/TextureTests.cpp
+    tests/scene/GameplayComponentTests.cpp
     tests/scene/SceneTests.cpp
     tests/smoke/basic_renderer_smoke.cpp
     tests/smoke/renderer_arch_smoke.cpp

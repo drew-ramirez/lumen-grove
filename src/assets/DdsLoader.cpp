@@ -1,5 +1,7 @@
 #include "assets/DdsLoader.hpp"
 
+#include "core/PathText.hpp"
+
 #include <algorithm>
 #include <array>
 #include <cctype>
@@ -185,7 +187,7 @@ void read_exact(std::ifstream& file, T& value, const std::string& filename)
 
 bool is_dds_image_path(const std::filesystem::path& path)
 {
-    auto extension = path.extension().string();
+    auto extension = path_utf8(path.extension());
     std::ranges::transform(extension, extension.begin(), [](unsigned char c) {
         return static_cast<char>(std::tolower(c));
     });
@@ -201,7 +203,7 @@ std::filesystem::path dds_sidecar_path(const std::filesystem::path& source_path)
 
 DdsImageData load_dds_image(const std::filesystem::path& path)
 {
-    const std::string filename = path.string();
+    const std::string filename = path_utf8(path);
     std::ifstream file{path, std::ios::binary};
     if (!file.is_open()) {
         throw std::runtime_error("Failed to open DDS image '" + filename +

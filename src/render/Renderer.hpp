@@ -34,6 +34,7 @@
 #include <memory>
 #include <optional>
 #include <span>
+#include <string_view>
 #include <vector>
 
 #include <glm/vec4.hpp>
@@ -46,6 +47,7 @@ struct RendererConfig {
     vk::ValidationReport* validation_report{nullptr};
     std::uint32_t shadow_resolution{render::default_shadow_resolution};
     std::optional<std::filesystem::path> gltf_scene_path{};
+    std::optional<std::filesystem::path> scene_path{};
 };
 
 class Renderer {
@@ -59,6 +61,7 @@ class Renderer {
     Renderer& operator=(Renderer&&) = delete;
 
     void load_gltf_scene(const std::filesystem::path& path);
+    void load_scene(const std::filesystem::path& path);
     [[nodiscard]] bool draw_frame(double delta_seconds, double elapsed_seconds);
     void wait_idle() const;
 
@@ -72,6 +75,9 @@ class Renderer {
     void update_post_process_descriptors();
     [[nodiscard]] passes::MeshPass::Descriptors prepare_mesh_descriptors(
         std::span<const render::MaterialHandle> scene_materials) const;
+    void activate_scene(assets::GltfSceneAssets candidate,
+                        std::string_view path,
+                        std::string_view source);
     void destroy_frame_contexts() noexcept;
     void destroy_swapchain_sync() noexcept;
     void recreate_swapchain();
@@ -100,7 +106,7 @@ class Renderer {
     assets::AssetManager asset_manager_;
     vk::PipelineCache pipeline_cache_{};
     assets::MaterialViewerAssets material_viewer_assets_{};
-    assets::GltfSceneAssets gltf_scene_assets_{};
+    assets::GltfSceneAssets scene_assets_{};
     render::SceneHandle scene_handle_{};
     VkFormat depth_format_{VK_FORMAT_UNDEFINED};
     vk::Image depth_image_{};

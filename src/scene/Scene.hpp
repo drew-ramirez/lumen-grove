@@ -1,6 +1,7 @@
 #pragma once
 
 #include "scene/Components.hpp"
+#include "scene/SceneAssetCatalog.hpp"
 
 #include <cstddef>
 #include <cstdint>
@@ -21,6 +22,26 @@ class SceneWorld {
     [[nodiscard]] const Renderable* renderable(EntityId id) const noexcept;
     [[nodiscard]] std::size_t renderable_count() const noexcept;
     [[nodiscard]] std::span<const Renderable> renderables() const noexcept;
+    [[nodiscard]] SceneAssetCatalog& assets() noexcept
+    {
+        return assets_;
+    }
+    [[nodiscard]] const SceneAssetCatalog& assets() const noexcept
+    {
+        return assets_;
+    }
+    [[nodiscard]] SceneMetadata& metadata() noexcept
+    {
+        return metadata_;
+    }
+    [[nodiscard]] const SceneMetadata& metadata() const noexcept
+    {
+        return metadata_;
+    }
+    void bind_render_assets(EntityId id,
+                            render::MeshHandle mesh,
+                            render::MaterialHandle material,
+                            glm::vec4 local_bounds_sphere);
     void set_parent(EntityId child, std::optional<EntityId> parent);
     void add_directional_light(DirectionalLight light);
     void add_point_light(PointLight light);
@@ -51,6 +72,8 @@ class SceneWorld {
     std::vector<Renderable> renderables_{};
     std::vector<EntitySlot> entities_{};
     std::uint32_t first_free_{render::invalid_handle_index};
+    SceneAssetCatalog assets_{};
+    SceneMetadata metadata_{};
     std::vector<DirectionalLight> directional_lights_{};
     std::vector<PointLight> point_lights_{};
 };

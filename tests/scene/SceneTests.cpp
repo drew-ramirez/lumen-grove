@@ -5,6 +5,7 @@
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers.hpp>
 
 #include <cstddef>
 #include <cstdint>
@@ -384,4 +385,71 @@ TEST_CASE("Scene JSON rejects invalid versions and malformed entity fields",
         load(R"({"schema":"lumen_grove.scene","version":1,"entities":
           [{"id":"duplicate"},{"id":"duplicate"}]})"),
         std::runtime_error);
+}
+
+TEST_CASE(
+    "Scene JSON preserves authored assets after binding runtime resources",
+    "[scene][assets]")
+{
+    auto scene = lg::scene::load_scene_json(
+        R"({
+          "schema": "lumen_grove.scene",
+          "version": 1,
+          "metadata": {"name": "Workshop", "author": "Level team",
+                       "environment": "../world/studio.hdr", "exposure": 1.25},
+          "assets": {
+            "meshes": {"tool": {"path": "../models/caf\u00e9.glb", "primitive": 2}},
+            "textures": {"finish": "textures/finish.dds"},
+            "materials": {"paint": {"metallic": 0.7, "roughness": 0.3,
+                                     "textures": {"baseColor": "finish"}}}
+          },
+          "entities": [{"id": "tool", "mesh": "tool", "material": "paint",
+            "physics": {"bodyType": "dynamic",
+                        "collider": {"shape": "sphere", "radius": 0.5}},
+            "audio": {"clip": "../audio/tool.ogg", "gain": 0.4},
+            "custom": {"interactable": {"actions": ["pickUp", "inspect"]}}
+          }]
+        })",
+        {});
+    const auto& entity = scene.renderables().front();
+    REQUIRE_FALSE(entity.mesh);
+    REQUIRE(entity.gameplay.physics.has_value());
+    REQUIRE(entity.gameplay.audio.has_value());
+    scene.bind_render_assets(entity.id,
+                             lg::render::MeshHandle{20, 2},
+                             lg::render::MaterialHandle{30, 4},
+                             {0.0F, 0.0F, 0.0F, 1.0F});
+
+    const auto reloaded =
+        lg::scene::load_scene_json(lg::scene::save_scene_json(scene, {}), {});
+    const auto& restored = reloaded.renderables().front();
+    REQUIRE(restored.mesh_asset == "tool");
+    REQUIRE(restored.material_asset == "paint");
+    REQUIRE_FALSE(restored.mesh);
+    REQUIRE(reloaded.assets().meshes.at("tool").path.generic_u8string() ==
+            u8"../models/caf\u00e9.glb");
+    REQUIRE(reloaded.assets().meshes.at("tool").primitive == 2);
+    REQUIRE(reloaded.assets().textures.at("finish") == "textures/finish.dds");
+    REQUIRE(reloaded.assets().materials.at("paint").base_color_texture ==
+            "finish");
+    REQUIRE(reloaded.metadata().name == "Workshop");
+    REQUIRE(reloaded.metadata().exposure == 1.25F);
+    REQUIRE(restored.gameplay.audio->clip == "../audio/tool.ogg");
+    REQUIRE(restored.gameplay.custom == entity.gameplay.custom);
+}
+
+TEST_CASE("Scene JSON reports dangling authored asset IDs", "[scene][assets]")
+{
+    REQUIRE_THROWS_WITH(
+        lg::scene::load_scene_json(
+            R"({"schema":"lumen_grove.scene","version":1,
+                "assets":{"materials":{"paint":{"textures":{"normal":"absent"}}}},
+                "entities":[]})",
+            {}),
+        "Scene material 'paint' references unknown normal texture 'absent'.");
+    REQUIRE_THROWS_WITH(lg::scene::load_scene_json(
+                            R"({"schema":"lumen_grove.scene","version":1,
+                "entities":[{"id":"object","material":"absent"}]})",
+                            {}),
+                        "Scene references unknown material 'absent'.");
 }

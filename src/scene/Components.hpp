@@ -3,6 +3,7 @@
 #include "render/DrawPacket.hpp"
 #include "render/Handle.hpp"
 #include "render/Lighting.hpp"
+#include "scene/GameplayComponents.hpp"
 
 #include <cstdint>
 #include <optional>
@@ -44,6 +45,9 @@ struct Renderable {
     std::optional<glm::mat4> fixed_local_from_parent{};
     glm::quat orientation{1.0F, 0.0F, 0.0F, 0.0F};
     std::string persistent_id{};
+    std::string mesh_asset{};
+    std::string material_asset{};
+    GameplayComponents gameplay{};
     EntityId id{};
 };
 

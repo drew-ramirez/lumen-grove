@@ -1,9 +1,11 @@
 #include "app/Application.hpp"
 
 #include "app/Time.hpp"
+#include "assets/AssetManager.hpp"
 #include "assets/AssetPaths.hpp"
 #include "assets/GltfLoader.hpp"
 #include "core/Logger.hpp"
+#include "core/PathText.hpp"
 #include "platform/Window.hpp"
 #include "render/Renderer.hpp"
 
@@ -36,7 +38,7 @@ void require_existing_file(const std::filesystem::path& path,
 {
     if (!std::filesystem::is_regular_file(path)) {
         throw std::runtime_error("Smoke check failed: missing " +
-                                 std::string{label} + " at " + path.string());
+                                 std::string{label} + " at " + path_utf8(path));
     }
 }
 
@@ -78,18 +80,26 @@ ApplicationConfig parse_arguments(std::span<const char* const> args)
             ++index;
             config.shadow_resolution = render::clamp_shadow_resolution(
                 parse_u32_option(args[index], "--shadow-resolution"));
-        } else if (arg == "--gltf") {
-            if (index + 1 >= args.size()) {
-                throw std::invalid_argument("--gltf requires a path.");
+        } else if (arg == "--gltf" || arg == "--scene") {
+            if (index + 1 >= args.size() ||
+                std::string_view{args[index + 1]}.empty() ||
+                std::string_view{args[index + 1]}.starts_with("--")) {
+                throw std::invalid_argument(std::string{arg} +
+                                            " requires a path.");
             }
-            ++index;
-            config.gltf_scene_path = std::filesystem::path{args[index]};
+            auto& scene_path =
+                arg == "--gltf" ? config.gltf_scene_path : config.scene_path;
+            scene_path = std::filesystem::path{args[++index]};
         } else {
             throw std::invalid_argument("Unknown command-line option: " +
                                         std::string{arg});
         }
     }
 
+    if (config.gltf_scene_path && config.scene_path) {
+        throw std::invalid_argument(
+            "--gltf and --scene are mutually exclusive.");
+    }
     return config;
 }
 
@@ -158,7 +168,11 @@ int Application::run(vk::ValidationReport* report)
         require_existing_file(std::filesystem::path{LG_SHADER_DIR} /
                                   "compute/first_image.comp.spv",
                               "first compute image shader");
-        if (config_.gltf_scene_path) {
+        if (config_.scene_path) {
+            assets::validate_scene_file_assets(*config_.scene_path, {});
+            log().info("Smoke validated authored scene '{}'.",
+                       path_utf8(*config_.scene_path));
+        } else if (config_.gltf_scene_path) {
             require_existing_file(*config_.gltf_scene_path, "glTF scene");
             const auto scene =
                 assets::load_gltf_scene(*config_.gltf_scene_path);
@@ -186,6 +200,7 @@ int Application::run(vk::ValidationReport* report)
                           .validation_report = report,
                           .shadow_resolution = config_.shadow_resolution,
                           .gltf_scene_path = config_.gltf_scene_path,
+                          .scene_path = config_.scene_path,
                       }};
     FrameTimer timer{};
 

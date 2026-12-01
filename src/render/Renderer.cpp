@@ -2,6 +2,7 @@
 
 #include "app/MaterialViewer.hpp"
 #include "core/Logger.hpp"
+#include "core/PathText.hpp"
 #include "render/RenderGraph.hpp"
 #include "tools/GpuProfiler.hpp"
 #include "vk/Commands.hpp"
@@ -127,7 +128,9 @@ Renderer::Renderer(Window& window, RendererConfig config)
         update_post_process_descriptors();
         create_frame_contexts();
         skybox_pass_.create_descriptors(frames_);
-        if (config.gltf_scene_path) {
+        if (config.scene_path) {
+            load_scene(*config.scene_path);
+        } else if (config.gltf_scene_path) {
             load_gltf_scene(*config.gltf_scene_path);
         } else {
             scene_handle_ = asset_manager_.add_scene(
@@ -184,8 +187,24 @@ Renderer::~Renderer()
 
 void Renderer::load_gltf_scene(const std::filesystem::path& path)
 {
-    const auto scene_path = path.string();
-    auto candidate = asset_manager_.load_gltf_scene_assets(path);
+    const auto scene_path = path_utf8(path);
+    activate_scene(
+        asset_manager_.load_gltf_scene_assets(path), scene_path, "glTF");
+}
+
+void Renderer::load_scene(const std::filesystem::path& path)
+{
+    const auto scene_path = path_utf8(path);
+    activate_scene(
+        asset_manager_.load_scene_assets(path, material_viewer_assets_.meshes),
+        scene_path,
+        "authored");
+}
+
+void Renderer::activate_scene(assets::GltfSceneAssets candidate,
+                              std::string_view path,
+                              std::string_view source)
+{
     try {
         auto descriptors = prepare_mesh_descriptors(candidate.materials);
         std::shared_ptr<passes::MeshPass::Descriptors> retired;
@@ -194,8 +213,8 @@ void Renderer::load_gltf_scene(const std::filesystem::path& path)
             deferred_deletions_.retire(
                 last_submission_, [retired]() mutable { retired.reset(); });
         }
-        if (gltf_scene_assets_.bundle.is_valid()) {
-            (void)asset_manager_.unload_bundle(gltf_scene_assets_.bundle,
+        if (scene_assets_.bundle.is_valid()) {
+            (void)asset_manager_.unload_bundle(scene_assets_.bundle,
                                                deferred_deletions_,
                                                retired ? last_submission_ : 0U);
         } else {
@@ -213,17 +232,21 @@ void Renderer::load_gltf_scene(const std::filesystem::path& path)
     }
 
     scene_handle_ = candidate.scene;
-    gltf_scene_assets_ = std::move(candidate);
-    frame_camera_to_scene(gltf_scene_assets_.stats.bounds_sphere);
-    for (const auto& warning : gltf_scene_assets_.warnings) {
-        log().warn("glTF scene: {}", warning);
+    scene_assets_ = std::move(candidate);
+    frame_camera_to_scene(scene_assets_.stats.bounds_sphere);
+    if (const auto exposure = active_scene().metadata().exposure) {
+        tone_map_settings_.exposure = *exposure;
     }
-    log().info("Loaded glTF scene '{}' with {} primitive(s), {} material(s), "
+    for (const auto& warning : scene_assets_.warnings) {
+        log().warn("{} scene: {}", source, warning);
+    }
+    log().info("Loaded {} scene '{}' with {} primitive(s), {} material(s), "
                "and {} texture reference(s).",
-               scene_path,
-               gltf_scene_assets_.stats.primitive_count,
-               gltf_scene_assets_.stats.material_count,
-               gltf_scene_assets_.stats.texture_count);
+               source,
+               path,
+               scene_assets_.stats.primitive_count,
+               scene_assets_.stats.material_count,
+               scene_assets_.stats.texture_count);
 }
 
 passes::MeshPass::Descriptors Renderer::prepare_mesh_descriptors(
@@ -669,9 +692,9 @@ void Renderer::update_stats(double delta_seconds)
         .instance_count = static_cast<std::uint32_t>(scene.renderable_count()),
         .visible_instance_count =
             static_cast<std::uint32_t>(scene.renderable_count()),
-        .scene_primitive_count = gltf_scene_assets_.stats.primitive_count,
-        .scene_material_count = gltf_scene_assets_.stats.material_count,
-        .scene_texture_count = gltf_scene_assets_.stats.texture_count,
+        .scene_primitive_count = scene_assets_.stats.primitive_count,
+        .scene_material_count = scene_assets_.stats.material_count,
+        .scene_texture_count = scene_assets_.stats.texture_count,
         .gpu_frame_time_ms = 0.0,
         .gpu_timed_pass_count = 0,
         .directional_light_count =

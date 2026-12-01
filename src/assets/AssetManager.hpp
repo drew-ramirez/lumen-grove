@@ -73,6 +73,7 @@ struct MaterialViewerAssetPaths {
 [[nodiscard]] MaterialViewerAssetPaths material_viewer_asset_paths();
 
 struct ImportedScene;
+struct SceneAssetImport;
 struct AssetBundleTag {};
 using AssetBundleHandle = render::Handle<AssetBundleTag>;
 
@@ -104,6 +105,9 @@ plan_gltf_render_scene(const ImportedScene& imported,
                        std::span<const render::MeshHandle> primitive_meshes,
                        std::span<const render::MaterialHandle> materials);
 
+void validate_scene_file_assets(const std::filesystem::path& scene_file,
+                                const scene::SceneMeshHandles& builtins);
+
 class AssetManager {
   public:
     AssetManager() = default;
@@ -117,6 +121,9 @@ class AssetManager {
     [[nodiscard]] MaterialViewerAssets load_material_viewer_assets();
     [[nodiscard]] GltfSceneAssets
     load_gltf_scene_assets(const std::filesystem::path& path);
+    [[nodiscard]] GltfSceneAssets
+    load_scene_assets(const std::filesystem::path& scene_file,
+                      const scene::SceneMeshHandles& builtins);
     [[nodiscard]] GltfSceneAssets
     upload_gltf_scene_assets(const ImportedScene& imported,
                              const std::filesystem::path& path);
@@ -200,6 +207,11 @@ class AssetManager {
     [[nodiscard]] std::size_t live_pipeline_count() const noexcept;
 
   private:
+    [[nodiscard]] GltfSceneAssets
+    upload_scene_assets(const ImportedScene& imported,
+                        const std::filesystem::path& path,
+                        SceneAssetImport* authored);
+
     struct AssetBundle {
         render::SceneHandle scene{};
         std::vector<render::MeshHandle> meshes{};

@@ -1,5 +1,10 @@
 #include "assets/ImageLoader.hpp"
 
+#include "core/PathText.hpp"
+
+#ifdef _WIN32
+#define STBI_WINDOWS_UTF8
+#endif
 #define STB_IMAGE_IMPLEMENTATION
 #include <stb_image.h>
 
@@ -77,7 +82,7 @@ using StbiPixels = std::unique_ptr<stbi_uc, decltype(&stbi_image_free)>;
 
 [[nodiscard]] ImageData load_ascii_ppm3(const std::filesystem::path& path)
 {
-    const std::string filename = path.string();
+    const auto filename = path_utf8(path);
     std::ifstream file{path};
     if (!file.is_open()) {
         throw std::runtime_error("Failed to open ASCII PPM '" + filename +
@@ -133,7 +138,7 @@ ImageData load_rgba8_image(const std::filesystem::path& path,
     int width = 0;
     int height = 0;
     int source_channels = 0;
-    const std::string filename = path.string();
+    const auto filename = path_utf8(path);
     StbiPixels decoded{stbi_load(filename.c_str(),
                                  &width,
                                  &height,
@@ -188,12 +193,12 @@ CubemapImageData load_rgba8_cubemap(
         const auto& face = cubemap.faces[index];
         if (face.width <= 0 || face.height <= 0 || face.width != face.height) {
             throw std::runtime_error("Cubemap face '" +
-                                     face_paths[index].string() +
+                                     path_utf8(face_paths[index]) +
                                      "' must be square.");
         }
         if (face.channels != 4 || face.pixels.empty()) {
             throw std::runtime_error("Cubemap face '" +
-                                     face_paths[index].string() +
+                                     path_utf8(face_paths[index]) +
                                      "' must be RGBA8.");
         }
         if (index == 0) {

@@ -5,6 +5,8 @@
 #include "assets/GltfLoader.hpp"
 #include "assets/ImageLoader.hpp"
 #include "assets/ObjLoader.hpp"
+#include "assets/SceneAssetLoader.hpp"
+#include "core/PathText.hpp"
 #include "render/Bounds.hpp"
 #include "render/Lighting.hpp"
 #include "vk/DeletionQueue.hpp"
@@ -47,8 +49,8 @@ namespace {
 
     const auto stamp = std::filesystem::last_write_time(path, error);
     const auto stamp_count = error ? 0 : stamp.time_since_epoch().count();
-    const auto input = path.generic_string() + "#" + std::to_string(size) +
-                       "#" + std::to_string(stamp_count);
+    const auto input = path_utf8(path) + "#" + std::to_string(size) + "#" +
+                       std::to_string(stamp_count);
     const auto hash = std::hash<std::string>{}(input);
 
     std::ostringstream stream{};
@@ -225,6 +227,48 @@ material_alpha_mode(AlphaMode alpha_mode) noexcept
         distance > 0.0001F ? offset / distance : glm::vec3{1.0F, 0.0F, 0.0F};
     const auto center = left.center + direction * (radius - left.radius);
     return render::SphereBounds{.center = center, .radius = radius};
+}
+
+[[nodiscard]] GltfScenePlan
+plan_authored_scene(SceneAssetImport& authored,
+                    std::span<const render::MeshHandle> meshes,
+                    std::span<const render::MaterialHandle> materials)
+{
+    GltfScenePlan plan{.scene = std::move(authored.scene)};
+    plan.warnings = authored.imported.warnings;
+    std::vector<glm::vec4> local_bounds;
+    local_bounds.reserve(authored.imported.primitives.size());
+    for (const auto& primitive : authored.imported.primitives) {
+        local_bounds.push_back(pack_bounds(mesh_bounds(primitive.mesh)));
+    }
+    for (const auto& binding : authored.bindings) {
+        const auto& entity = *plan.scene.renderable(binding.entity);
+        plan.scene.bind_render_assets(
+            binding.entity,
+            binding.primitive ? meshes[*binding.primitive] : entity.mesh,
+            binding.material ? materials[*binding.material] : entity.material,
+            binding.primitive ? local_bounds[*binding.primitive]
+                              : entity.local_bounds_sphere);
+    }
+    const auto draws = plan.scene.build_draw_packets(
+        [](render::MeshHandle) -> const render::Mesh* { return nullptr; }, 0.0);
+    std::optional<render::SphereBounds> scene_bounds;
+    for (const auto& draw : draws) {
+        if (draw.mesh_handle) {
+            ++plan.stats.primitive_count;
+            const auto bounds = render::transform_bounds(
+                render::sphere_from_vec4(draw.local_bounds_sphere), draw.model);
+            scene_bounds =
+                scene_bounds ? combine_bounds(*scene_bounds, bounds) : bounds;
+        }
+    }
+    if (scene_bounds) {
+        plan.stats.bounds_sphere = pack_bounds(*scene_bounds);
+    }
+    plan.stats.material_count = static_cast<std::uint32_t>(materials.size());
+    plan.stats.texture_count =
+        static_cast<std::uint32_t>(authored.imported.textures.size());
+    return plan;
 }
 
 } // namespace
@@ -530,12 +574,28 @@ AssetManager::load_gltf_scene_assets(const std::filesystem::path& path)
 }
 
 GltfSceneAssets
+AssetManager::load_scene_assets(const std::filesystem::path& scene_file,
+                                const scene::SceneMeshHandles& builtins)
+{
+    auto authored = read_scene_asset_import(scene_file, builtins);
+    return upload_scene_assets(authored.imported, scene_file, &authored);
+}
+
+GltfSceneAssets
 AssetManager::upload_gltf_scene_assets(const ImportedScene& imported,
                                        const std::filesystem::path& path)
 {
+    return upload_scene_assets(imported, path, nullptr);
+}
+
+GltfSceneAssets
+AssetManager::upload_scene_assets(const ImportedScene& imported,
+                                  const std::filesystem::path& path,
+                                  SceneAssetImport* authored)
+{
     if (device_ == nullptr || allocator_ == nullptr) {
         throw std::runtime_error(
-            "Cannot load glTF scene assets without Vulkan resources.");
+            "Cannot load scene assets without Vulkan resources.");
     }
 
     GltfSceneAssets assets{};
@@ -559,11 +619,15 @@ AssetManager::upload_gltf_scene_assets(const ImportedScene& imported,
             const auto name = primitive.name.empty()
                                   ? std::string{"glTF primitive"}
                                   : primitive.name;
+            const auto& source =
+                authored
+                    ? authored->mesh_sources.at(assets.primitive_meshes.size())
+                    : path;
             assets.primitive_meshes.push_back(
                 add_mesh(name,
                          render::create_mesh_from_data(
                              *allocator_, *device_, primitive.mesh, name),
-                         path));
+                         source));
         }
 
         const auto make_fallback = [&](std::string_view name,
@@ -571,6 +635,9 @@ AssetManager::upload_gltf_scene_assets(const ImportedScene& imported,
                                        std::byte green,
                                        std::byte blue,
                                        render::TextureColorSpace space) {
+            if (authored && imported.materials.empty()) {
+                return render::TextureHandle{};
+            }
             return retain_texture(
                 name,
                 render::Texture{
@@ -614,9 +681,13 @@ AssetManager::upload_gltf_scene_assets(const ImportedScene& imported,
             const auto source = resolve_texture_source(texture.source_path);
             if (!texture.embedded_image &&
                 !std::filesystem::is_regular_file(source.path)) {
+                if (authored) {
+                    throw std::runtime_error("Scene texture file is missing: " +
+                                             path_utf8(texture.source_path));
+                }
                 if (!texture.source_path.empty()) {
                     assets.warnings.push_back("glTF texture path is missing: " +
-                                              texture.source_path.string());
+                                              path_utf8(texture.source_path));
                 }
                 return fallback;
             }
@@ -637,7 +708,7 @@ AssetManager::upload_gltf_scene_assets(const ImportedScene& imported,
                 texture.embedded_image
                     ? "glTF Embedded Image " +
                           std::to_string(*texture.embedded_image)
-                    : "glTF Texture " + source.path.filename().string();
+                    : "glTF Texture " + path_utf8(source.path.filename());
             render::Texture view;
             if (!views.empty()) {
                 view =
@@ -689,7 +760,10 @@ AssetManager::upload_gltf_scene_assets(const ImportedScene& imported,
                         .occlusion = load_texture(material.occlusion_texture,
                                                   fallback_linear),
                         .emissive = load_texture(material.emissive_texture,
-                                                 fallback_emissive),
+                                                 material.emissive_factor ==
+                                                         glm::vec3{0.0F}
+                                                     ? fallback_emissive
+                                                     : fallback_base_color),
                     },
                 .alpha_mode = material_alpha_mode(material.alpha_mode),
                 .alpha_cutoff = material.alpha_cutoff,
@@ -701,7 +775,7 @@ AssetManager::upload_gltf_scene_assets(const ImportedScene& imported,
             assets.materials.push_back(
                 add_material(name, std::move(desc), path));
         }
-        if (assets.materials.empty()) {
+        if (assets.materials.empty() && !authored) {
             assets.materials.push_back(
                 add_material("glTF Default Material",
                              render::MaterialDesc{
@@ -718,20 +792,31 @@ AssetManager::upload_gltf_scene_assets(const ImportedScene& imported,
                              path));
         }
 
-        auto plan = plan_gltf_render_scene(
-            imported, assets.primitive_meshes, assets.materials);
+        auto plan =
+            authored ? plan_authored_scene(
+                           *authored, assets.primitive_meshes, assets.materials)
+                     : plan_gltf_render_scene(
+                           imported, assets.primitive_meshes, assets.materials);
         assets.stats = plan.stats;
         assets.warnings.insert(
             assets.warnings.end(), plan.warnings.begin(), plan.warnings.end());
-        assets.scene = add_scene("glTF Scene", std::move(plan.scene), path);
+        const auto scene_name =
+            authored ? plan.scene.metadata().name : std::string{"glTF Scene"};
+        assets.scene =
+            add_scene(scene_name.empty() ? path_utf8(path.stem()) : scene_name,
+                      std::move(plan.scene),
+                      path);
         assets.bundle = insert<AssetBundleHandle>(
             bundles_,
             AssetBundle{assets.scene,
                         assets.primitive_meshes,
                         assets.materials,
                         owned_textures},
-            make_debug_record(
-                AssetKind::bundle, "glTF Asset Bundle", path, 1U));
+            make_debug_record(AssetKind::bundle,
+                              authored ? "Scene Asset Bundle"
+                                       : "glTF Asset Bundle",
+                              path,
+                              1U));
     } catch (...) {
         destroy(assets.scene);
         for (const auto handle : assets.materials) {

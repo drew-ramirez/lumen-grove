@@ -5,6 +5,8 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <array>
+#include <filesystem>
+#include <stdexcept>
 
 TEST_CASE("Application arguments support smoke and validation controls",
           "[app]")
@@ -51,6 +53,36 @@ TEST_CASE("Application arguments enable advanced Vulkan validation", "[app]")
     REQUIRE(config.validation_options.check_memory_leaks);
 }
 
+TEST_CASE("Application arguments accept an authored scene path", "[app][scene]")
+{
+    const std::array args{
+        "lumen_grove",
+        "--scene",
+        "data/scenes/authored scene.lgscene.json",
+    };
+    const auto config = lg::parse_arguments(args);
+
+    REQUIRE(config.scene_path ==
+            std::filesystem::path{"data/scenes/authored scene.lgscene.json"});
+    REQUIRE_FALSE(config.gltf_scene_path.has_value());
+}
+
+TEST_CASE("Application arguments reject missing and conflicting scene paths",
+          "[app][scene]")
+{
+    const std::array missing_path{"lumen_grove", "--scene"};
+    const std::array option_instead_of_path{
+        "lumen_grove", "--scene", "--smoke"};
+    const std::array conflicting_paths{
+        "lumen_grove", "--scene", "level.lgscene.json", "--gltf", "mesh.glb"};
+
+    REQUIRE_THROWS_AS(lg::parse_arguments(missing_path), std::invalid_argument);
+    REQUIRE_THROWS_AS(lg::parse_arguments(option_instead_of_path),
+                      std::invalid_argument);
+    REQUIRE_THROWS_AS(lg::parse_arguments(conflicting_paths),
+                      std::invalid_argument);
+}
+
 TEST_CASE("Disabling Vulkan validation clears both layer modes", "[app]")
 {
     const std::array args{
@@ -84,6 +116,18 @@ TEST_CASE("Smoke run parses an optional glTF scene without Vulkan",
         .smoke = true,
         .gltf_scene_path =
             lg::assets::asset_path("models/gltf/boombox/BoomBox.gltf"),
+    }};
+
+    REQUIRE(app.run() == 0);
+}
+
+TEST_CASE("Smoke run validates an authored scene without Vulkan",
+          "[app][smoke][scene]")
+{
+    lg::Application app{lg::ApplicationConfig{
+        .smoke = true,
+        .scene_path = std::filesystem::path{LG_SOURCE_DIR} /
+                      "data/scenes/test_scene.json",
     }};
 
     REQUIRE(app.run() == 0);

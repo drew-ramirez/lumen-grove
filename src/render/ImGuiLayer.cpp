@@ -318,7 +318,7 @@ void ImGuiLayer::build_debug_panel(
                 stats.visible_instance_count,
                 stats.instance_count);
     if (stats.scene_primitive_count > 0U) {
-        ImGui::Text("glTF scene %u primitives, %u materials, %u textures",
+        ImGui::Text("Scene %u primitives, %u materials, %u textures",
                     stats.scene_primitive_count,
                     stats.scene_material_count,
                     stats.scene_texture_count);

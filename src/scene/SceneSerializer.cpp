@@ -1,5 +1,8 @@
 #include "scene/SceneSerializer.hpp"
 
+#include "core/PathText.hpp"
+#include "scene/GameplayComponentJson.hpp"
+
 #include <array>
 #include <cmath>
 #include <fstream>
@@ -154,21 +157,219 @@ template <glm::length_t Length>
     return components;
 }
 
+[[nodiscard]] std::uint32_t unsigned_integer(const Json& value, const char* key)
+{
+    if (!value.is_number_integer()) {
+        throw std::runtime_error("Scene field '" + std::string{key} +
+                                 "' must be an unsigned integer.");
+    }
+    const auto result = value.get<double>();
+    if (result < 0.0 || result > std::numeric_limits<std::uint32_t>::max()) {
+        throw std::runtime_error("Scene field '" + std::string{key} +
+                                 "' is out of range.");
+    }
+    return static_cast<std::uint32_t>(result);
+}
+
 [[nodiscard]] std::uint32_t sort_key_field(const Json& object,
                                            std::uint32_t fallback)
 {
     const auto field = object.find("sortKey");
-    if (field == object.end()) {
-        return fallback;
+    return field == object.end() ? fallback
+                                 : unsigned_integer(*field, "sortKey");
+}
+
+[[nodiscard]] std::string asset_id(std::string id)
+{
+    if (id.empty() || id.find('\0') != std::string::npos) {
+        throw std::runtime_error("Scene asset ID must have a name.");
     }
-    if (!field->is_number_integer()) {
-        throw std::runtime_error("Scene sortKey must be an unsigned integer.");
+    return id;
+}
+
+[[nodiscard]] float material_factor(const Json& value, const char* key)
+{
+    const auto factor = number(value, key);
+    if (factor < 0.0F || factor > 1.0F) {
+        throw std::runtime_error("Scene material factor '" + std::string{key} +
+                                 "' must be between zero and one.");
     }
-    const auto value = field->get<double>();
-    if (value < 0.0 || value > std::numeric_limits<std::uint32_t>::max()) {
-        throw std::runtime_error("Scene sortKey is out of range.");
+    return factor;
+}
+
+[[nodiscard]] std::filesystem::path asset_path(const Json& value)
+{
+    const auto path = value.get<std::string>();
+    if (path.empty() || path.find('\0') != std::string::npos) {
+        throw std::runtime_error("Scene asset path must have a file name.");
     }
-    return static_cast<std::uint32_t>(value);
+    return path_from_utf8(path);
+}
+
+constexpr std::array material_texture_fields{
+    std::pair{"baseColor", &SceneMaterialAsset::base_color_texture},
+    std::pair{"metallicRoughness",
+              &SceneMaterialAsset::metallic_roughness_texture},
+    std::pair{"normal", &SceneMaterialAsset::normal_texture},
+    std::pair{"occlusion", &SceneMaterialAsset::occlusion_texture},
+    std::pair{"emissive", &SceneMaterialAsset::emissive_texture},
+};
+
+[[nodiscard]] SceneMaterialAsset decode_material(const Json& value)
+{
+    if (!value.is_object()) {
+        throw std::runtime_error("Scene material must be an object.");
+    }
+    SceneMaterialAsset material{};
+    if (value.contains("baseColor")) {
+        material.base_color = vector_field<4>(value, "baseColor", {});
+    }
+    if (value.contains("metallic")) {
+        material.metallic = material_factor(value.at("metallic"), "metallic");
+    }
+    if (value.contains("roughness")) {
+        material.roughness =
+            material_factor(value.at("roughness"), "roughness");
+    }
+    if (value.contains("emissive")) {
+        material.emissive = vector_field<3>(value, "emissive", {});
+    }
+    const auto& textures = optional_object(value, "textures");
+    for (const auto& [key, member] : material_texture_fields) {
+        if (const auto texture = textures.find(key);
+            texture != textures.end()) {
+            material.*member = asset_id(texture->get<std::string>());
+        }
+    }
+    return material;
+}
+
+[[nodiscard]] Json encode_material(const SceneMaterialAsset& material)
+{
+    auto result = Json::object();
+    if (material.base_color) {
+        result["baseColor"] = encode_vector(*material.base_color);
+    }
+    if (material.metallic) {
+        result["metallic"] = *material.metallic;
+    }
+    if (material.roughness) {
+        result["roughness"] = *material.roughness;
+    }
+    if (material.emissive) {
+        result["emissive"] = encode_vector(*material.emissive);
+    }
+    auto textures = Json::object();
+    for (const auto& [key, member] : material_texture_fields) {
+        if (!(material.*member).empty()) {
+            textures[key] = material.*member;
+        }
+    }
+    if (!textures.empty()) {
+        result["textures"] = std::move(textures);
+    }
+    return result;
+}
+
+void validate_material_textures(const SceneAssetCatalog& catalog)
+{
+    for (const auto& [name, material] : catalog.materials) {
+        for (const auto& [key, member] : material_texture_fields) {
+            const auto& texture = material.*member;
+            if (!texture.empty() && !catalog.textures.contains(texture)) {
+                throw std::runtime_error("Scene material '" + name +
+                                         "' references unknown " + key +
+                                         " texture '" + texture + "'.");
+            }
+        }
+    }
+}
+
+[[nodiscard]] SceneAssetCatalog decode_assets(const Json& document)
+{
+    SceneAssetCatalog catalog{};
+    const auto& assets = optional_object(document, "assets");
+    for (const auto& [id, value] : optional_object(assets, "meshes").items()) {
+        SceneMeshAsset mesh{};
+        if (value.is_object()) {
+            mesh.path = asset_path(value.at("path"));
+            if (const auto primitive = value.find("primitive");
+                primitive != value.end()) {
+                mesh.primitive = unsigned_integer(*primitive, "primitive");
+            }
+        } else {
+            mesh.path = asset_path(value);
+        }
+        catalog.meshes.emplace(asset_id(id), std::move(mesh));
+    }
+    for (const auto& [id, value] :
+         optional_object(assets, "textures").items()) {
+        catalog.textures.emplace(asset_id(id), asset_path(value));
+    }
+    for (const auto& [id, value] :
+         optional_object(assets, "materials").items()) {
+        catalog.materials.emplace(asset_id(id), decode_material(value));
+    }
+    validate_material_textures(catalog);
+    return catalog;
+}
+
+[[nodiscard]] Json encode_assets(const SceneAssetCatalog& catalog)
+{
+    validate_material_textures(catalog);
+    auto assets = Json::object();
+    for (const auto& [id, mesh] : catalog.meshes) {
+        const auto path = path_utf8(mesh.path);
+        assets["meshes"][id] =
+            mesh.primitive
+                ? Json{{"path", path}, {"primitive", *mesh.primitive}}
+                : Json(path);
+    }
+    for (const auto& [id, path] : catalog.textures) {
+        assets["textures"][id] = path_utf8(path);
+    }
+    for (const auto& [id, material] : catalog.materials) {
+        assets["materials"][id] = encode_material(material);
+    }
+    return assets;
+}
+
+[[nodiscard]] SceneMetadata decode_metadata(const Json& document)
+{
+    const auto& fields = optional_object(document, "metadata");
+    SceneMetadata metadata{
+        .name = fields.value("name", std::string{}),
+        .author = fields.value("author", std::string{}),
+        .generator = fields.value("generator", std::string{}),
+    };
+    if (fields.contains("environment")) {
+        metadata.environment = asset_path(fields.at("environment"));
+    }
+    if (fields.contains("exposure")) {
+        metadata.exposure = number(fields.at("exposure"), "exposure");
+    }
+    return metadata;
+}
+
+[[nodiscard]] Json encode_metadata(const SceneMetadata& metadata)
+{
+    auto fields = Json::object();
+    if (!metadata.name.empty()) {
+        fields["name"] = metadata.name;
+    }
+    if (!metadata.author.empty()) {
+        fields["author"] = metadata.author;
+    }
+    if (!metadata.generator.empty()) {
+        fields["generator"] = metadata.generator;
+    }
+    if (!metadata.environment.empty()) {
+        fields["environment"] = path_utf8(metadata.environment);
+    }
+    if (metadata.exposure) {
+        fields["exposure"] = *metadata.exposure;
+    }
+    return fields;
 }
 
 constexpr std::array mesh_names{
@@ -225,6 +426,10 @@ constexpr std::array mesh_names{
     }
 
     Scene scene{};
+    if (!legacy) {
+        scene.assets() = decode_assets(document);
+        scene.metadata() = decode_metadata(document);
+    }
     std::unordered_map<std::string, EntityId> entity_ids{};
     std::vector<std::pair<EntityId, std::string>> pending_parents{};
     for (const auto& object : entities) {
@@ -237,10 +442,24 @@ constexpr std::array mesh_names{
         }
         const auto& transform =
             legacy ? object : optional_object(object, "transform");
-        const auto mesh =
-            legacy || object.contains("mesh")
-                ? mesh_for_name(object.at("mesh").get<std::string>(), meshes)
-                : render::MeshHandle{};
+        render::MeshHandle mesh{};
+        std::string mesh_asset;
+        std::string material_asset;
+        if (legacy || object.contains("mesh")) {
+            auto mesh_id = asset_id(object.at("mesh").get<std::string>());
+            if (scene.assets().meshes.contains(mesh_id)) {
+                mesh_asset = std::move(mesh_id);
+            } else {
+                mesh = mesh_for_name(mesh_id, meshes);
+            }
+        }
+        if (!legacy && object.contains("material")) {
+            material_asset = asset_id(object.at("material").get<std::string>());
+            if (!scene.assets().materials.contains(material_asset)) {
+                throw std::runtime_error("Scene references unknown material '" +
+                                         material_asset + "'.");
+            }
+        }
         const auto entity = scene.add(Renderable{
             .name = object.value("name", id),
             .mesh = mesh,
@@ -256,6 +475,10 @@ constexpr std::array mesh_names{
             .fixed_local_from_parent = matrix_field(transform),
             .orientation = orientation_field(transform),
             .persistent_id = legacy ? std::string{} : id,
+            .mesh_asset = std::move(mesh_asset),
+            .material_asset = std::move(material_asset),
+            .gameplay = legacy ? GameplayComponents{}
+                               : decode_gameplay_components(object),
         });
         const auto inserted = entity_ids.emplace(id, entity).second;
         if (!legacy && !inserted) {
@@ -351,12 +574,14 @@ Scene load_scene_file(const std::filesystem::path& path,
 {
     std::ifstream file{path, std::ios::binary};
     if (!file) {
-        throw std::runtime_error("Failed to open scene file: " + path.string());
+        throw std::runtime_error("Failed to open scene file: " +
+                                 path_utf8(path));
     }
     std::ostringstream source{};
     source << file.rdbuf();
     if (file.bad()) {
-        throw std::runtime_error("Failed to read scene file: " + path.string());
+        throw std::runtime_error("Failed to read scene file: " +
+                                 path_utf8(path));
     }
     return load_scene_json(source.str(), meshes);
 }
@@ -386,12 +611,27 @@ std::string save_scene_json(const Scene& scene, const SceneMeshHandles& meshes)
             {"localBoundsSphere",
              encode_vector(renderable.local_bounds_sphere)},
         };
-        if (renderable.mesh) {
+        if (!renderable.mesh_asset.empty()) {
+            if (!scene.assets().meshes.contains(renderable.mesh_asset)) {
+                throw std::runtime_error(
+                    "Scene references unknown mesh asset '" +
+                    renderable.mesh_asset + "'.");
+            }
+            entity["mesh"] = renderable.mesh_asset;
+        } else if (renderable.mesh) {
             entity["mesh"] = mesh_name(renderable.mesh, meshes);
+        }
+        if (!renderable.material_asset.empty()) {
+            if (!scene.assets().materials.contains(renderable.material_asset)) {
+                throw std::runtime_error("Scene references unknown material '" +
+                                         renderable.material_asset + "'.");
+            }
+            entity["material"] = renderable.material_asset;
         }
         if (renderable.parent) {
             entity["parent"] = ids.at(renderable.parent->index());
         }
+        encode_gameplay_components(entity, renderable.gameplay);
         entities.push_back(std::move(entity));
     }
 
@@ -420,6 +660,14 @@ std::string save_scene_json(const Scene& scene, const SceneMeshHandles& meshes)
          {{"directional", std::move(directionals)},
           {"point", std::move(points)}}},
     };
+    auto assets = encode_assets(scene.assets());
+    if (!assets.empty()) {
+        document["assets"] = std::move(assets);
+    }
+    auto metadata = encode_metadata(scene.metadata());
+    if (!metadata.empty()) {
+        document["metadata"] = std::move(metadata);
+    }
     return document.dump(2) + '\n';
 }
 

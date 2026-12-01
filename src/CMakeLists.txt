@@ -9,6 +9,7 @@ set(LUMEN_GROVE_CORE_SOURCES
     src/assets/GltfLoader.cpp
     src/assets/ImageLoader.cpp
     src/assets/ObjLoader.cpp
+    src/assets/SceneAssetLoader.cpp
     src/compute/Boids.cpp
     src/compute/Cloth.cpp
     src/compute/Dispatch.cpp
@@ -49,6 +50,7 @@ set(LUMEN_GROVE_CORE_SOURCES
     src/render/TangentBuilder.cpp
     src/render/Texture.cpp
     src/scene/Scene.cpp
+    src/scene/GameplayComponentJson.cpp
     src/scene/SceneSerializer.cpp
     src/scene/Transform.cpp
     src/tools/GpuProfiler.cpp
@@ -80,6 +82,7 @@ set(LUMEN_GROVE_CORE_HEADERS
     src/assets/GltfLoader.hpp
     src/assets/ImageLoader.hpp
     src/assets/ObjLoader.hpp
+    src/assets/SceneAssetLoader.hpp
     src/compute/Boids.hpp
     src/compute/Cloth.hpp
     src/compute/Dispatch.hpp
@@ -95,6 +98,7 @@ set(LUMEN_GROVE_CORE_HEADERS
     src/compute/SimulationControls.hpp
     src/core/Logger.hpp
     src/core/Math.hpp
+    src/core/PathText.hpp
     src/passes/BloomPass.hpp
     src/passes/ComputeImagePass.hpp
     src/passes/ClearPass.hpp
@@ -129,6 +133,9 @@ set(LUMEN_GROVE_CORE_HEADERS
     src/render/Texture.hpp
     src/scene/Scene.hpp
     src/scene/Components.hpp
+    src/scene/GameplayComponents.hpp
+    src/scene/GameplayComponentJson.hpp
+    src/scene/SceneAssetCatalog.hpp
     src/scene/SceneSerializer.hpp
     src/scene/Transform.hpp
     src/tools/GpuProfiler.hpp
