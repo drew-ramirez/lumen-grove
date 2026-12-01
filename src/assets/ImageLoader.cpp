@@ -18,6 +18,37 @@ namespace {
 
 using StbiPixels = std::unique_ptr<stbi_uc, decltype(&stbi_image_free)>;
 
+[[nodiscard]] ImageData copy_rgba8(const StbiPixels& decoded,
+                                   int width,
+                                   int height,
+                                   int source_channels,
+                                   std::string_view label)
+{
+    if (width <= 0 || height <= 0) {
+        throw std::runtime_error("Image '" + std::string{label} +
+                                 "' decoded with invalid dimensions.");
+    }
+    constexpr int rgba_channels = 4;
+    const auto byte_count = static_cast<std::size_t>(width) *
+                            static_cast<std::size_t>(height) * rgba_channels;
+    std::vector<std::byte> pixels(byte_count);
+    std::memcpy(pixels.data(), decoded.get(), byte_count);
+    return ImageData{
+        .width = width,
+        .height = height,
+        .source_channels = source_channels,
+        .channels = rgba_channels,
+        .pixels = std::move(pixels),
+    };
+}
+
+[[nodiscard]] std::runtime_error image_decode_error(std::string_view label)
+{
+    const char* reason = stbi_failure_reason();
+    return std::runtime_error("Failed to load image '" + std::string{label} +
+                              "': " + (reason == nullptr ? "unknown" : reason));
+}
+
 [[nodiscard]] std::string read_ppm_token(std::istream& stream,
                                          const std::string& filename)
 {
@@ -114,29 +145,36 @@ ImageData load_rgba8_image(const std::filesystem::path& path,
             return load_ascii_ppm3(path);
         } catch (const std::exception&) {
         }
-        const char* reason = stbi_failure_reason();
-        throw std::runtime_error("Failed to load image '" + filename + "': " +
-                                 (reason == nullptr ? "unknown" : reason));
+        throw image_decode_error(filename);
     }
-    if (width <= 0 || height <= 0) {
-        throw std::runtime_error("Image '" + filename +
-                                 "' decoded with invalid dimensions.");
+    return copy_rgba8(decoded, width, height, source_channels, filename);
+}
+
+ImageData load_rgba8_image(std::span<const std::byte> encoded,
+                           std::string_view label)
+{
+    if (encoded.empty() ||
+        encoded.size() >
+            static_cast<std::size_t>(std::numeric_limits<int>::max())) {
+        throw std::runtime_error("Image '" + std::string{label} +
+                                 "' has an invalid encoded byte count.");
     }
-
-    constexpr int rgba_channels = 4;
-    const auto byte_count = static_cast<std::size_t>(width) *
-                            static_cast<std::size_t>(height) *
-                            static_cast<std::size_t>(rgba_channels);
-    std::vector<std::byte> pixels(byte_count);
-    std::memcpy(pixels.data(), decoded.get(), byte_count);
-
-    return ImageData{
-        .width = width,
-        .height = height,
-        .source_channels = source_channels,
-        .channels = rgba_channels,
-        .pixels = std::move(pixels),
-    };
+    stbi_set_flip_vertically_on_load_thread(0);
+    int width = 0;
+    int height = 0;
+    int source_channels = 0;
+    StbiPixels decoded{
+        stbi_load_from_memory(reinterpret_cast<const stbi_uc*>(encoded.data()),
+                              static_cast<int>(encoded.size()),
+                              &width,
+                              &height,
+                              &source_channels,
+                              STBI_rgb_alpha),
+        stbi_image_free};
+    if (decoded == nullptr) {
+        throw image_decode_error(label);
+    }
+    return copy_rgba8(decoded, width, height, source_channels, label);
 }
 
 CubemapImageData load_rgba8_cubemap(

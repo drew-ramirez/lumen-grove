@@ -13,6 +13,9 @@
         "vulkan-binding"
       ]
     },
+    "meshoptimizer",
+    "mikktspace",
+    "nlohmann-json",
     "spdlog",
     "spirv-reflect",
     "stb",

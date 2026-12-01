@@ -3,6 +3,8 @@
 #include <array>
 #include <cstddef>
 #include <filesystem>
+#include <span>
+#include <string_view>
 #include <vector>
 
 namespace lg::assets {
@@ -25,6 +27,8 @@ struct CubemapImageData {
 
 [[nodiscard]] ImageData load_rgba8_image(const std::filesystem::path& path,
                                          bool flip_vertically = false);
+[[nodiscard]] ImageData load_rgba8_image(std::span<const std::byte> encoded,
+                                         std::string_view label);
 [[nodiscard]] CubemapImageData load_rgba8_cubemap(
     const std::array<std::filesystem::path, cubemap_face_count>& face_paths,
     bool flip_vertically = false);

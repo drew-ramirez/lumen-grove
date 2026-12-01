@@ -6,10 +6,15 @@
 #include <fastgltf/glm_element_traits.hpp>
 #include <fastgltf/tools.hpp>
 #include <fastgltf/types.hpp>
+#include <meshoptimizer.h>
 
 #include <algorithm>
+#include <array>
+#include <cmath>
 #include <cstddef>
 #include <filesystem>
+#include <limits>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -17,6 +22,7 @@
 #include <variant>
 
 #include <glm/ext/matrix_transform.hpp>
+#include <glm/geometric.hpp>
 #include <glm/gtc/quaternion.hpp>
 
 namespace lg::assets {
@@ -36,7 +42,7 @@ namespace {
     return message;
 }
 
-[[nodiscard]] glm::vec3 to_glm(const fastgltf::math::fvec3& value)
+[[nodiscard]] glm::vec3 to_glm(const fastgltf::math::nvec3& value)
 {
     return glm::vec3{value.x(), value.y(), value.z()};
 }
@@ -47,12 +53,12 @@ template <typename String>
     return std::string{value.begin(), value.end()};
 }
 
-[[nodiscard]] glm::vec4 to_glm(const fastgltf::math::fvec4& value)
+[[nodiscard]] glm::vec4 to_glm(const fastgltf::math::nvec4& value)
 {
     return glm::vec4{value.x(), value.y(), value.z(), value.w()};
 }
 
-[[nodiscard]] glm::mat4 to_glm(const fastgltf::math::fmat4x4& value)
+[[nodiscard]] glm::mat4 to_glm(const fastgltf::math::nmat4x4& value)
 {
     glm::mat4 result{1.0F};
     for (std::size_t column = 0; column < 4U; ++column) {
@@ -136,122 +142,150 @@ texture_semantic_name(TextureSemantic semantic) noexcept
     }
 
     const auto& sampler = asset.samplers.at(*texture.samplerIndex);
-    return ImportedSampler{
+    ImportedSampler imported{
         .wrap_s = to_wrap(sampler.wrapS),
         .wrap_t = to_wrap(sampler.wrapT),
+        .mag_filter = sampler.magFilter == fastgltf::Filter::Nearest
+                          ? TextureFilter::nearest
+                          : TextureFilter::linear,
     };
+    switch (sampler.minFilter.value_or(fastgltf::Filter::LinearMipMapLinear)) {
+    case fastgltf::Filter::Nearest:
+        imported.min_filter = TextureFilter::nearest;
+        imported.mip_filter = TextureMipFilter::none;
+        break;
+    case fastgltf::Filter::Linear:
+        imported.mip_filter = TextureMipFilter::none;
+        break;
+    case fastgltf::Filter::NearestMipMapNearest:
+        imported.min_filter = TextureFilter::nearest;
+        imported.mip_filter = TextureMipFilter::nearest;
+        break;
+    case fastgltf::Filter::LinearMipMapNearest:
+        imported.mip_filter = TextureMipFilter::nearest;
+        break;
+    case fastgltf::Filter::NearestMipMapLinear:
+        imported.min_filter = TextureFilter::nearest;
+        break;
+    case fastgltf::Filter::LinearMipMapLinear:
+        break;
+    }
+    return imported;
 }
 
-void warn_unsupported_image_source(ImportedScene& scene,
-                                   std::size_t texture_index,
-                                   TextureSemantic semantic,
-                                   std::string_view source_kind)
+[[nodiscard]] std::optional<std::span<const std::byte>>
+memory_source(const fastgltf::DataSource& data)
 {
-    scene.warnings.push_back(
-        "glTF " + std::string{texture_semantic_name(semantic)} + " texture " +
-        std::to_string(texture_index) + " uses unsupported " +
-        std::string{source_kind} + " image data; no source path was imported.");
+    if (const auto* source = std::get_if<fastgltf::sources::Array>(&data)) {
+        return std::span{source->bytes.data(), source->bytes.size()};
+    }
+    if (const auto* source = std::get_if<fastgltf::sources::Vector>(&data)) {
+        return std::span{source->bytes};
+    }
+    if (const auto* source = std::get_if<fastgltf::sources::ByteView>(&data)) {
+        return std::span{source->bytes.data(), source->bytes.size()};
+    }
+    return std::nullopt;
 }
 
-[[nodiscard]] std::filesystem::path
-resolve_texture_source_path(ImportedScene& scene,
-                            const fastgltf::Asset& asset,
-                            const std::filesystem::path& gltf_parent_dir,
-                            std::size_t texture_index,
-                            TextureSemantic semantic)
+[[nodiscard]] std::span<const std::byte>
+image_buffer_view(const fastgltf::Asset& asset, std::size_t view_index)
 {
-    const auto& texture = asset.textures.at(texture_index);
-    if (!texture.imageIndex) {
-        scene.warnings.push_back(
-            "glTF " + std::string{texture_semantic_name(semantic)} +
-            " texture " + std::to_string(texture_index) +
-            " does not reference a core image; no source path was imported.");
-        return {};
+    const auto& view = asset.bufferViews.at(view_index);
+    const auto& buffer = asset.buffers.at(view.bufferIndex);
+    const auto bytes = memory_source(buffer.data);
+    if (!bytes || view.byteOffset > buffer.byteLength ||
+        view.byteLength > buffer.byteLength - view.byteOffset ||
+        view.byteOffset > bytes->size() ||
+        view.byteLength > bytes->size() - view.byteOffset) {
+        throw std::runtime_error("glTF image buffer view " +
+                                 std::to_string(view_index) +
+                                 " extends beyond the loaded buffer.");
+    }
+    return bytes->subspan(view.byteOffset, view.byteLength);
+}
+
+class TextureImporter {
+  public:
+    TextureImporter(ImportedScene& scene,
+                    const fastgltf::Asset& asset,
+                    const std::filesystem::path& gltf_path)
+        : scene_{scene}, asset_{asset}, gltf_path_{gltf_path},
+          embedded_indices_(asset.images.size())
+    {
     }
 
-    const auto& image = asset.images.at(*texture.imageIndex);
-    if (const auto* uri_source =
-            std::get_if<fastgltf::sources::URI>(&image.data)) {
-        if (uri_source->uri.isLocalPath()) {
-            return (gltf_parent_dir / uri_source->uri.fspath())
-                .lexically_normal();
+    [[nodiscard]] std::uint32_t add(std::size_t texture_index,
+                                    TextureSemantic semantic)
+    {
+        ImportedTexture texture{
+            .semantic = semantic,
+            .sampler = sampler_for_texture(asset_, texture_index),
+        };
+        const auto image_index = asset_.textures.at(texture_index).imageIndex;
+        if (image_index) {
+            resolve_source(texture, *image_index);
         }
-        warn_unsupported_image_source(
-            scene, texture_index, semantic, "non-local URI");
-        return {};
-    }
-    if (std::holds_alternative<fastgltf::sources::BufferView>(image.data)) {
-        warn_unsupported_image_source(
-            scene, texture_index, semantic, "buffer-view");
-        return {};
+        if (texture.source_path.empty() && !texture.embedded_image) {
+            scene_.warnings.push_back(
+                "glTF " + std::string{texture_semantic_name(semantic)} +
+                " texture " + std::to_string(texture_index) +
+                " has no supported image source.");
+        }
+        scene_.textures.push_back(std::move(texture));
+        return static_cast<std::uint32_t>(scene_.textures.size() - 1U);
     }
 
-    warn_unsupported_image_source(scene, texture_index, semantic, "embedded");
-    return {};
-}
+  private:
+    void resolve_source(ImportedTexture& texture, std::size_t image_index)
+    {
+        const auto& data = asset_.images.at(image_index).data;
+        if (const auto* source = std::get_if<fastgltf::sources::URI>(&data)) {
+            if (source->uri->isLocalPath()) {
+                texture.source_path =
+                    (gltf_path_.parent_path() / source->uri->fspath())
+                        .lexically_normal();
+            }
+            return;
+        }
 
-[[nodiscard]] std::uint32_t
-add_texture(ImportedScene& scene,
-            const fastgltf::Asset& asset,
-            const std::filesystem::path& gltf_parent_dir,
-            std::size_t texture_index,
-            TextureSemantic semantic)
-{
-    scene.textures.push_back(ImportedTexture{
-        .source_path = resolve_texture_source_path(
-            scene, asset, gltf_parent_dir, texture_index, semantic),
-        .semantic = semantic,
-        .sampler = sampler_for_texture(asset, texture_index),
-    });
-    return static_cast<std::uint32_t>(scene.textures.size() - 1U);
-}
+        auto& embedded = embedded_indices_.at(image_index);
+        if (!embedded) {
+            auto bytes = memory_source(data);
+            if (const auto* view =
+                    std::get_if<fastgltf::sources::BufferView>(&data)) {
+                bytes = image_buffer_view(asset_, view->bufferViewIndex);
+            }
+            if (bytes) {
+                const auto label = gltf_path_.string() +
+                                   "#image=" + std::to_string(image_index);
+                auto image = load_rgba8_image(*bytes, label);
+                scene_.embedded_images.push_back(std::move(image));
+                embedded = static_cast<std::uint32_t>(
+                    scene_.embedded_images.size() - 1U);
+            }
+        }
+        texture.embedded_image = embedded;
+    }
+
+    ImportedScene& scene_;
+    const fastgltf::Asset& asset_;
+    const std::filesystem::path& gltf_path_;
+    std::vector<std::optional<std::uint32_t>> embedded_indices_;
+};
 
 void import_texture_slot(std::optional<std::uint32_t>& slot,
-                         ImportedScene& scene,
-                         const fastgltf::Asset& asset,
-                         const std::filesystem::path& gltf_parent_dir,
-                         const fastgltf::Optional<fastgltf::TextureInfo>& info,
+                         TextureImporter& textures,
+                         const auto& info,
                          TextureSemantic semantic)
 {
     if (info) {
-        slot = add_texture(
-            scene, asset, gltf_parent_dir, info->textureIndex, semantic);
+        slot = textures.add(info->textureIndex, semantic);
     }
 }
 
-void import_texture_slot(
-    std::optional<std::uint32_t>& slot,
-    ImportedScene& scene,
-    const fastgltf::Asset& asset,
-    const std::filesystem::path& gltf_parent_dir,
-    const fastgltf::Optional<fastgltf::NormalTextureInfo>& info,
-    TextureSemantic semantic)
-{
-    if (info) {
-        slot = add_texture(
-            scene, asset, gltf_parent_dir, info->textureIndex, semantic);
-    }
-}
-
-void import_texture_slot(
-    std::optional<std::uint32_t>& slot,
-    ImportedScene& scene,
-    const fastgltf::Asset& asset,
-    const std::filesystem::path& gltf_parent_dir,
-    const fastgltf::Optional<fastgltf::OcclusionTextureInfo>& info,
-    TextureSemantic semantic)
-{
-    if (info) {
-        slot = add_texture(
-            scene, asset, gltf_parent_dir, info->textureIndex, semantic);
-    }
-}
-
-[[nodiscard]] ImportedMaterial
-import_material(ImportedScene& scene,
-                const fastgltf::Asset& asset,
-                const std::filesystem::path& gltf_parent_dir,
-                const fastgltf::Material& source)
+[[nodiscard]] ImportedMaterial import_material(TextureImporter& textures,
+                                               const fastgltf::Material& source)
 {
     ImportedMaterial material{
         .name = to_std_string(source.name),
@@ -264,33 +298,23 @@ import_material(ImportedScene& scene,
         .double_sided = source.doubleSided,
     };
     import_texture_slot(material.base_color_texture,
-                        scene,
-                        asset,
-                        gltf_parent_dir,
+                        textures,
                         source.pbrData.baseColorTexture,
                         TextureSemantic::base_color_srgb);
     import_texture_slot(material.metallic_roughness_texture,
-                        scene,
-                        asset,
-                        gltf_parent_dir,
+                        textures,
                         source.pbrData.metallicRoughnessTexture,
                         TextureSemantic::metallic_roughness_linear);
     import_texture_slot(material.normal_texture,
-                        scene,
-                        asset,
-                        gltf_parent_dir,
+                        textures,
                         source.normalTexture,
                         TextureSemantic::normal_linear);
     import_texture_slot(material.occlusion_texture,
-                        scene,
-                        asset,
-                        gltf_parent_dir,
+                        textures,
                         source.occlusionTexture,
                         TextureSemantic::occlusion_linear);
     import_texture_slot(material.emissive_texture,
-                        scene,
-                        asset,
-                        gltf_parent_dir,
+                        textures,
                         source.emissiveTexture,
                         TextureSemantic::emissive_srgb);
     return material;
@@ -301,6 +325,12 @@ template <typename T>
                                            std::size_t accessor_index)
 {
     const auto& accessor = asset.accessors.at(accessor_index);
+    if (fastgltf::validateAccessorBounds(asset, accessor) !=
+        fastgltf::Error::None) {
+        throw std::runtime_error("glTF accessor " +
+                                 std::to_string(accessor_index) +
+                                 " extends beyond the loaded buffer.");
+    }
     std::vector<T> values(accessor.count);
     std::size_t index = 0;
     fastgltf::iterateAccessor<T>(
@@ -310,11 +340,84 @@ template <typename T>
     return values;
 }
 
+void generate_flat_normals(render::MeshData& mesh)
+{
+    std::vector<render::Vertex> corners;
+    corners.reserve(mesh.indices.size());
+    for (std::size_t base = 0; base < mesh.indices.size(); base += 3) {
+        auto a = mesh.vertices[mesh.indices[base]];
+        auto b = mesh.vertices[mesh.indices[base + 1]];
+        auto c = mesh.vertices[mesh.indices[base + 2]];
+        const auto normal =
+            glm::cross(b.position - a.position, c.position - a.position);
+        const auto length_squared = glm::dot(normal, normal);
+        a.normal = b.normal = c.normal =
+            length_squared > 0.0F && std::isfinite(length_squared)
+                ? normal / std::sqrt(length_squared)
+                : glm::vec3{0.0F, 1.0F, 0.0F};
+        corners.insert(corners.end(), {a, b, c});
+    }
+    for (std::size_t index = 0; index < mesh.indices.size(); ++index) {
+        mesh.indices[index] = static_cast<std::uint32_t>(index);
+    }
+    mesh.vertices = std::move(corners);
+}
+
+void optimize_mesh(render::MeshData& mesh, bool reorder_triangles)
+{
+    constexpr auto stride = sizeof(render::Vertex);
+    const auto& vertex = mesh.vertices.front();
+    const std::array streams{
+        meshopt_Stream{&vertex.position, 3 * sizeof(float), stride},
+        meshopt_Stream{&vertex.color, 3 * sizeof(float), stride},
+        meshopt_Stream{&vertex.normal, 3 * sizeof(float), stride},
+        meshopt_Stream{&vertex.uv, 2 * sizeof(float), stride},
+        meshopt_Stream{&vertex.tangent, 4 * sizeof(float), stride},
+    };
+    std::vector<unsigned int> remap(mesh.vertices.size());
+    const auto vertex_count =
+        meshopt_generateVertexRemapMulti(remap.data(),
+                                         mesh.indices.data(),
+                                         mesh.indices.size(),
+                                         mesh.vertices.size(),
+                                         streams.data(),
+                                         streams.size());
+    std::vector<render::Vertex> remapped_vertices(vertex_count);
+    meshopt_remapVertexBuffer(remapped_vertices.data(),
+                              mesh.vertices.data(),
+                              mesh.vertices.size(),
+                              stride,
+                              remap.data());
+    auto* indices = mesh.indices.data();
+    const auto index_count = mesh.indices.size();
+    meshopt_remapIndexBuffer(indices, indices, index_count, remap.data());
+    mesh.vertices = std::move(remapped_vertices);
+
+    // Preserve the source triangle order when blending depends on it.
+    if (reorder_triangles) {
+        meshopt_optimizeVertexCache(
+            indices, indices, index_count, vertex_count);
+        meshopt_optimizeOverdraw(indices,
+                                 indices,
+                                 index_count,
+                                 &mesh.vertices.front().position.x,
+                                 vertex_count,
+                                 stride,
+                                 1.05F);
+    }
+    auto* vertices = mesh.vertices.data();
+    const auto fetched = meshopt_optimizeVertexFetch(
+        vertices, indices, index_count, vertices, vertex_count, stride);
+    mesh.vertices.resize(fetched);
+}
+
 [[nodiscard]] ImportedPrimitive
 import_primitive(const fastgltf::Asset& asset,
                  const fastgltf::Mesh& mesh,
                  const fastgltf::Primitive& primitive,
-                 std::uint32_t primitive_index)
+                 std::uint32_t primitive_index,
+                 std::uint32_t material_index,
+                 AlphaMode alpha_mode)
 {
     if (primitive.type != fastgltf::PrimitiveType::Triangles) {
         throw std::runtime_error(
@@ -331,33 +434,41 @@ import_primitive(const fastgltf::Asset& asset,
     const auto normal_attribute = primitive.findAttribute("NORMAL");
     const auto uv_attribute = primitive.findAttribute("TEXCOORD_0");
     const auto tangent_attribute = primitive.findAttribute("TANGENT");
-    const std::vector<glm::vec3> normals =
-        normal_attribute == primitive.attributes.end()
-            ? std::vector<glm::vec3>(positions.size(), {0.0F, 1.0F, 0.0F})
-            : read_accessor<glm::vec3>(asset, normal_attribute->accessorIndex);
-    const std::vector<glm::vec2> uvs =
-        uv_attribute == primitive.attributes.end()
-            ? std::vector<glm::vec2>(positions.size(), {0.0F, 0.0F})
-            : read_accessor<glm::vec2>(asset, uv_attribute->accessorIndex);
-    const std::vector<glm::vec4> tangents =
-        tangent_attribute == primitive.attributes.end()
-            ? std::vector<glm::vec4>(positions.size(), {1.0F, 0.0F, 0.0F, 1.0F})
-            : read_accessor<glm::vec4>(asset, tangent_attribute->accessorIndex);
+    const bool has_normals = normal_attribute != primitive.attributes.end();
+    const bool has_tangents =
+        has_normals && tangent_attribute != primitive.attributes.end();
+    const bool has_uvs = uv_attribute != primitive.attributes.end();
+    const auto normals =
+        has_normals
+            ? read_accessor<glm::vec3>(asset, normal_attribute->accessorIndex)
+            : std::vector<glm::vec3>{};
+    const auto uvs =
+        has_uvs ? read_accessor<glm::vec2>(asset, uv_attribute->accessorIndex)
+                : std::vector<glm::vec2>{};
+    const auto tangents =
+        has_tangents
+            ? read_accessor<glm::vec4>(asset, tangent_attribute->accessorIndex)
+            : std::vector<glm::vec4>{};
+    if ((has_normals && normals.size() != positions.size()) ||
+        (has_uvs && uvs.size() != positions.size()) ||
+        (has_tangents && tangents.size() != positions.size())) {
+        throw std::runtime_error(
+            "glTF primitive vertex attribute counts do not match.");
+    }
 
     render::MeshData mesh_data{};
     mesh_data.vertices.reserve(positions.size());
     for (std::size_t index = 0; index < positions.size(); ++index) {
-        const glm::vec3 normal = index < normals.size()
-                                     ? normals[index]
-                                     : glm::vec3{0.0F, 1.0F, 0.0F};
+        auto tangent =
+            has_tangents ? tangents[index] : glm::vec4{1.0F, 0.0F, 0.0F, 1.0F};
+        tangent.w = tangent.w < 0.0F ? -1.0F : 1.0F;
         mesh_data.vertices.push_back(render::Vertex{
             .position = positions[index],
             .color = {1.0F, 1.0F, 1.0F},
-            .normal = normal,
-            .uv = index < uvs.size() ? uvs[index] : glm::vec2{0.0F, 0.0F},
-            .tangent = index < tangents.size()
-                           ? tangents[index]
-                           : glm::vec4{1.0F, 0.0F, 0.0F, 1.0F},
+            .normal =
+                has_normals ? normals[index] : glm::vec3{0.0F, 1.0F, 0.0F},
+            .uv = has_uvs ? uvs[index] : glm::vec2{},
+            .tangent = tangent,
         });
     }
 
@@ -372,9 +483,21 @@ import_primitive(const fastgltf::Asset& asset,
         }
     }
 
-    if (tangent_attribute == primitive.attributes.end()) {
+    if (mesh_data.indices.empty() || mesh_data.indices.size() % 3 != 0 ||
+        mesh_data.indices.size() > std::numeric_limits<std::uint32_t>::max() ||
+        std::ranges::any_of(mesh_data.indices, [&](std::uint32_t index) {
+            return index >= mesh_data.vertices.size();
+        })) {
+        throw std::runtime_error(
+            "glTF primitive has invalid triangle indices.");
+    }
+    if (!has_normals) {
+        generate_flat_normals(mesh_data);
+    }
+    if (!has_tangents) {
         render::generate_tangents(mesh_data);
     }
+    optimize_mesh(mesh_data, alpha_mode != AlphaMode::blend);
 
     return ImportedPrimitive{
         .name = mesh.name.empty()
@@ -382,10 +505,7 @@ import_primitive(const fastgltf::Asset& asset,
                     : to_std_string(mesh.name) + "_" +
                           std::to_string(primitive_index),
         .mesh = std::move(mesh_data),
-        .material_index =
-            primitive.materialIndex
-                ? static_cast<std::uint32_t>(*primitive.materialIndex)
-                : 0U,
+        .material_index = material_index,
     };
 }
 
@@ -396,10 +516,26 @@ void append_mesh_primitives(ImportedScene& scene,
 {
     const auto& mesh = asset.meshes.at(mesh_index);
     for (const auto& primitive : mesh.primitives) {
+        if (primitive.materialIndex &&
+            *primitive.materialIndex >= asset.materials.size()) {
+            throw std::runtime_error(
+                "glTF primitive material index is out of range.");
+        }
+        const auto material_index =
+            primitive.materialIndex.value_or(asset.materials.size());
+        if (!primitive.materialIndex &&
+            scene.materials.size() == asset.materials.size()) {
+            scene.materials.emplace_back();
+        }
         const auto primitive_index =
             static_cast<std::uint32_t>(scene.primitives.size());
         scene.primitives.push_back(
-            import_primitive(asset, mesh, primitive, primitive_index));
+            import_primitive(asset,
+                             mesh,
+                             primitive,
+                             primitive_index,
+                             static_cast<std::uint32_t>(material_index),
+                             scene.materials.at(material_index).alpha_mode));
         node.primitive_indices.push_back(primitive_index);
     }
 }
@@ -452,16 +588,11 @@ ImportedScene load_gltf_scene(const std::filesystem::path& path)
     }
 
     ImportedScene scene{};
-    const auto gltf_parent_dir = path.parent_path();
+    TextureImporter textures{scene, asset.get(), path};
     scene.materials.reserve(asset->materials.size());
     for (const auto& material : asset->materials) {
-        scene.materials.push_back(
-            import_material(scene, asset.get(), gltf_parent_dir, material));
+        scene.materials.push_back(import_material(textures, material));
     }
-    if (scene.materials.empty()) {
-        scene.materials.push_back(ImportedMaterial{});
-    }
-
     const auto scene_index = asset->defaultScene.value_or(0U);
     if (scene_index >= asset->scenes.size()) {
         throw std::runtime_error("glTF default scene index is out of range.");

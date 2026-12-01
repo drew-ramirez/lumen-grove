@@ -197,6 +197,9 @@ target_link_libraries(lumen_grove_core
         GPUOpen::VulkanMemoryAllocator
         Vulkan::Vulkan
     PRIVATE
+        meshoptimizer::meshoptimizer
+        mikktspace::mikktspace
+        nlohmann_json::nlohmann_json
         unofficial::spirv-reflect)
 
 lumen_grove_apply_core_compile_options(lumen_grove_core)
