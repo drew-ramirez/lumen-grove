@@ -277,3 +277,155 @@ TEST_CASE(
     REQUIRE(compiled.barriers[0].dst_access ==
             VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
 }
+
+TEST_CASE("Render graph orders attachment loads after same-layout writes",
+          "[render][graph]")
+{
+    using lg::render::AccessKind;
+    lg::render::RenderGraph graph{};
+    const auto color =
+        graph.add_image("color",
+                        fake_image(1),
+                        VK_IMAGE_ASPECT_COLOR_BIT,
+                        VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+    const auto clear = graph.add_pass("clear");
+    graph.use_image(clear, color, AccessKind::color_attachment_write);
+    const auto overlay = graph.add_pass("overlay");
+    graph.use_image(overlay, color, AccessKind::color_attachment_read_write);
+
+    const auto compiled = graph.compile();
+    const auto barriers = compiled.barriers_for_pass("overlay");
+
+    REQUIRE(barriers.size() == 1);
+    CHECK(barriers.front().old_layout ==
+          VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+    CHECK(barriers.front().new_layout == barriers.front().old_layout);
+    CHECK(barriers.front().src_access ==
+          VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
+    CHECK(barriers.front().dst_access ==
+          (VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT |
+           VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT));
+}
+
+TEST_CASE("Render graph orders same-layout storage image reads and writes",
+          "[render][graph][compute]")
+{
+    using lg::render::AccessKind;
+    lg::render::RenderGraph graph{};
+    const auto image = graph.add_image("storage",
+                                       fake_image(1),
+                                       VK_IMAGE_ASPECT_COLOR_BIT,
+                                       VK_IMAGE_LAYOUT_GENERAL);
+    const auto seed = graph.add_pass("seed");
+    graph.use_image(seed, image, AccessKind::storage_image_write);
+    const auto read = graph.add_pass("read");
+    graph.use_image(read, image, AccessKind::storage_image_read);
+    const auto overwrite = graph.add_pass("overwrite");
+    graph.use_image(overwrite, image, AccessKind::storage_image_write);
+
+    const auto compiled = graph.compile();
+    const auto raw = compiled.barriers_for_pass("read");
+    const auto war = compiled.barriers_for_pass("overwrite");
+
+    REQUIRE(raw.size() == 1);
+    REQUIRE(war.size() == 1);
+    CHECK(raw.front().old_layout == raw.front().new_layout);
+    CHECK(raw.front().src_access == VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
+    CHECK(raw.front().dst_access == VK_ACCESS_2_SHADER_STORAGE_READ_BIT);
+    CHECK(war.front().old_layout == war.front().new_layout);
+    CHECK(war.front().src_stage == VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT);
+    CHECK(war.front().src_access == VK_ACCESS_2_SHADER_STORAGE_READ_BIT);
+    CHECK(war.front().dst_access == VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
+}
+
+TEST_CASE("Render graph joins vertex and compute image readers",
+          "[render][graph]")
+{
+    using lg::render::AccessKind;
+    lg::render::RenderGraph graph{};
+    const auto image = graph.add_image("read across shader stages",
+                                       fake_image(1),
+                                       VK_IMAGE_ASPECT_COLOR_BIT,
+                                       VK_IMAGE_LAYOUT_GENERAL);
+    const auto write = graph.add_pass("write");
+    graph.use_image(write, image, AccessKind::storage_image_write);
+    const auto vertex = graph.add_pass("vertex sample");
+    graph.use_image(vertex,
+                    image,
+                    AccessKind::sampled_read,
+                    VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT);
+    const auto compute = graph.add_pass("compute sample");
+    graph.use_image(compute,
+                    image,
+                    AccessKind::sampled_read,
+                    VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT);
+    const auto overwrite = graph.add_pass("overwrite");
+    graph.use_image(overwrite, image, AccessKind::storage_image_write);
+
+    const auto compiled = graph.compile();
+    const auto read = compiled.barriers_for_pass("vertex sample");
+    const auto after_reads = compiled.barriers_for_pass("overwrite");
+    constexpr auto reader_stages = VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT |
+                                   VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
+
+    REQUIRE(read.size() == 1);
+    REQUIRE(after_reads.size() == 1);
+    CHECK(compiled.barriers_for_pass("compute sample").empty());
+    CHECK(read.front().dst_stage == reader_stages);
+    CHECK(read.front().dst_access == VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+    CHECK(after_reads.front().src_stage == reader_stages);
+    CHECK(after_reads.front().src_access ==
+          VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+}
+
+TEST_CASE(
+    "Render graph joins buffer readers between transfer and compute writes",
+    "[render][graph]")
+{
+    using lg::render::AccessKind;
+    lg::render::RenderGraph graph{};
+    const auto buffer = graph.add_buffer("data", fake_buffer(1), 4096);
+    const auto copy = graph.add_pass("copy");
+    graph.use_buffer(copy, buffer, AccessKind::transfer_buffer_write);
+    const auto vertex = graph.add_pass("vertex read");
+    graph.use_buffer(vertex, buffer, AccessKind::vertex_storage_buffer_read);
+    const auto fragment = graph.add_pass("fragment read");
+    graph.use_buffer(fragment, buffer, AccessKind::storage_buffer_read);
+    const auto update = graph.add_pass("update");
+    graph.use_buffer(update, buffer, AccessKind::storage_buffer_read_write);
+
+    const auto compiled = graph.compile();
+    const auto read = compiled.buffer_barriers_for_pass("vertex read");
+    const auto write = compiled.buffer_barriers_for_pass("update");
+    constexpr auto reader_stages = VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT |
+                                   VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
+
+    REQUIRE(read.size() == 1);
+    REQUIRE(write.size() == 1);
+    CHECK(compiled.buffer_barriers_for_pass("fragment read").empty());
+    CHECK(read.front().src_stage == VK_PIPELINE_STAGE_2_COPY_BIT);
+    CHECK(read.front().src_access == VK_ACCESS_2_TRANSFER_WRITE_BIT);
+    CHECK(read.front().dst_stage == reader_stages);
+    CHECK(write.front().src_stage == reader_stages);
+    CHECK(write.front().dst_access == (VK_ACCESS_2_SHADER_STORAGE_READ_BIT |
+                                       VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT));
+}
+
+TEST_CASE("Render graph rejects duplicate resource declarations in a pass",
+          "[render][graph]")
+{
+    using lg::render::AccessKind;
+    lg::render::RenderGraph graph{};
+    const auto color = graph.add_image("color",
+                                       fake_image(1),
+                                       VK_IMAGE_ASPECT_COLOR_BIT,
+                                       VK_IMAGE_LAYOUT_UNDEFINED);
+    const auto buffer = graph.add_buffer("data", fake_buffer(1), 4096);
+    const auto pass = graph.add_pass("draw");
+    graph.use_image(pass, color, AccessKind::color_attachment_read_write);
+    graph.use_buffer(pass, buffer, AccessKind::storage_buffer_read_write);
+
+    CHECK_THROWS(graph.use_image(pass, color, AccessKind::sampled_read));
+    CHECK_THROWS(
+        graph.use_buffer(pass, buffer, AccessKind::storage_buffer_read));
+}

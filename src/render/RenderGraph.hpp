@@ -13,13 +13,18 @@ namespace lg::render {
 
 enum class AccessKind {
     color_attachment_write,
+    color_attachment_read_write,
     depth_attachment_write,
     sampled_read,
     storage_image_write,
     storage_image_read,
+    transfer_image_read,
     storage_buffer_write,
+    storage_buffer_read_write,
     storage_buffer_read,
     vertex_storage_buffer_read,
+    transfer_buffer_write,
+    host_buffer_read,
     present,
 };
 
@@ -34,6 +39,7 @@ struct RenderGraphResource {
 struct RenderGraphUse {
     std::uint32_t resource{0};
     AccessKind access{AccessKind::sampled_read};
+    VkPipelineStageFlags2 stages{VK_PIPELINE_STAGE_2_NONE};
 };
 
 struct RenderGraphBuffer {
@@ -104,8 +110,10 @@ class RenderGraph {
     [[nodiscard]] std::uint32_t
     add_buffer(std::string_view name, VkBuffer buffer, VkDeviceSize size);
     [[nodiscard]] std::uint32_t add_pass(std::string_view name);
-    void
-    use_image(std::uint32_t pass, std::uint32_t resource, AccessKind access);
+    void use_image(std::uint32_t pass,
+                   std::uint32_t resource,
+                   AccessKind access,
+                   VkPipelineStageFlags2 stages = VK_PIPELINE_STAGE_2_NONE);
     void
     use_buffer(std::uint32_t pass, std::uint32_t resource, AccessKind access);
     [[nodiscard]] CompiledRenderGraph compile() const;

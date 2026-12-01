@@ -28,7 +28,10 @@ constexpr VkExtent2D extent{.width = 64, .height = 64};
 constexpr VkFormat color_format = VK_FORMAT_R8G8B8A8_UNORM;
 constexpr std::size_t pixel_bytes = 4;
 constexpr std::size_t image_bytes = extent.width * extent.height * pixel_bytes;
+constexpr std::string_view clear_pass_name = "Offscreen clear";
 constexpr std::string_view triangle_pass_name = "Offscreen triangle";
+constexpr std::string_view copy_pass_name = "Offscreen copy";
+constexpr std::string_view host_pass_name = "Offscreen readback";
 
 void check_vk(VkResult result, const char* message)
 {
@@ -42,34 +45,44 @@ void record_offscreen_triangle(VkCommandBuffer command_buffer,
                                const lg::vk::Image& color,
                                const lg::vk::Buffer& readback)
 {
+    using lg::render::AccessKind;
+
     lg::render::RenderGraph graph{};
     const auto image = graph.add_image("Validation color",
                                        color.handle(),
                                        VK_IMAGE_ASPECT_COLOR_BIT,
                                        VK_IMAGE_LAYOUT_UNDEFINED);
-    const auto pass = graph.add_pass(triangle_pass_name);
+    const auto buffer = graph.add_buffer(
+        "Validation readback", readback.handle(), readback.size());
+    const auto clear_pass = graph.add_pass(clear_pass_name);
+    graph.use_image(clear_pass, image, AccessKind::color_attachment_write);
+    const auto triangle_pass = graph.add_pass(triangle_pass_name);
     graph.use_image(
-        pass, image, lg::render::AccessKind::color_attachment_write);
-    graph.compile().emit_barriers_for_pass(command_buffer, triangle_pass_name);
+        triangle_pass, image, AccessKind::color_attachment_read_write);
+    const auto copy_pass = graph.add_pass(copy_pass_name);
+    graph.use_image(copy_pass, image, AccessKind::transfer_image_read);
+    graph.use_buffer(copy_pass, buffer, AccessKind::transfer_buffer_write);
+    const auto host_pass = graph.add_pass(host_pass_name);
+    graph.use_buffer(host_pass, buffer, AccessKind::host_buffer_read);
+    const auto compiled = graph.compile();
 
     const lg::passes::ClearPass clear{};
+    constexpr std::array black{0.0F, 0.0F, 0.0F, 1.0F};
+    compiled.emit_barriers_for_pass(command_buffer, clear_pass_name);
+    clear.begin(command_buffer, color.view(), VK_NULL_HANDLE, extent, black);
+    clear.end(command_buffer);
+
+    compiled.emit_barriers_for_pass(command_buffer, triangle_pass_name);
     clear.begin(command_buffer,
                 color.view(),
                 VK_NULL_HANDLE,
                 extent,
-                {0.0F, 0.0F, 0.0F, 1.0F});
+                black,
+                VK_ATTACHMENT_LOAD_OP_LOAD);
     triangle.record(command_buffer, extent);
     clear.end(command_buffer);
 
-    lg::vk::transition_color_image(
-        command_buffer,
-        color.handle(),
-        VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-        VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-        VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
-        VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
-        VK_PIPELINE_STAGE_2_COPY_BIT,
-        VK_ACCESS_2_TRANSFER_READ_BIT);
+    compiled.emit_barriers_for_pass(command_buffer, copy_pass_name);
     const VkBufferImageCopy region{
         .bufferOffset = 0,
         .bufferRowLength = 0,
@@ -90,26 +103,7 @@ void record_offscreen_triangle(VkCommandBuffer command_buffer,
                            1,
                            &region);
 
-    const VkMemoryBarrier2 barrier{
-        .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2,
-        .pNext = nullptr,
-        .srcStageMask = VK_PIPELINE_STAGE_2_COPY_BIT,
-        .srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT,
-        .dstStageMask = VK_PIPELINE_STAGE_2_HOST_BIT,
-        .dstAccessMask = VK_ACCESS_2_HOST_READ_BIT,
-    };
-    const VkDependencyInfo dependency{
-        .sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
-        .pNext = nullptr,
-        .dependencyFlags = 0,
-        .memoryBarrierCount = 1,
-        .pMemoryBarriers = &barrier,
-        .bufferMemoryBarrierCount = 0,
-        .pBufferMemoryBarriers = nullptr,
-        .imageMemoryBarrierCount = 0,
-        .pImageMemoryBarriers = nullptr,
-    };
-    vkCmdPipelineBarrier2(command_buffer, &dependency);
+    compiled.emit_barriers_for_pass(command_buffer, host_pass_name);
 }
 
 void draw_and_read_back(const lg::vk::Device& device,

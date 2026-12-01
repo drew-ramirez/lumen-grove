@@ -776,12 +776,13 @@ void Renderer::record_command_buffer(
     graph.use_image(
         clear_pass, hdr_color, render::AccessKind::color_attachment_write);
     const auto skybox_pass = graph.add_pass("Skybox Pass");
-    graph.use_image(
-        skybox_pass, hdr_color, render::AccessKind::color_attachment_write);
+    graph.use_image(skybox_pass,
+                    hdr_color,
+                    render::AccessKind::color_attachment_read_write);
     const auto mesh_pass = graph.add_pass("Mesh Pass");
     graph.use_image(mesh_pass, shadow_depth, render::AccessKind::sampled_read);
     graph.use_image(
-        mesh_pass, hdr_color, render::AccessKind::color_attachment_write);
+        mesh_pass, hdr_color, render::AccessKind::color_attachment_read_write);
     graph.use_image(
         mesh_pass, scene_depth, render::AccessKind::depth_attachment_write);
     const auto bloom_extract_pass = graph.add_pass("Bloom Extract Pass");
@@ -812,14 +813,14 @@ void Renderer::record_command_buffer(
     const auto particle_update_pass = graph.add_pass("GPU Particle Update");
     graph.use_buffer(particle_update_pass,
                      gpu_particles,
-                     render::AccessKind::storage_buffer_write);
+                     render::AccessKind::storage_buffer_read_write);
     const auto particle_render_pass = graph.add_pass("GPU Particle Render");
     graph.use_buffer(particle_render_pass,
                      gpu_particles,
                      render::AccessKind::vertex_storage_buffer_read);
     graph.use_image(particle_render_pass,
                     swapchain_image,
-                    render::AccessKind::color_attachment_write);
+                    render::AccessKind::color_attachment_read_write);
     const auto compute_image_pass = graph.add_pass("Compute Image Pass");
     graph.use_image(compute_image_pass,
                     compute_output,
@@ -827,7 +828,7 @@ void Renderer::record_command_buffer(
     const auto imgui_pass = graph.add_pass("Dear ImGui Overlay");
     graph.use_image(imgui_pass,
                     swapchain_image,
-                    render::AccessKind::color_attachment_write);
+                    render::AccessKind::color_attachment_read_write);
     graph.use_image(
         imgui_pass, compute_output, render::AccessKind::sampled_read);
     graph.use_image(
@@ -967,17 +968,6 @@ void Renderer::record_command_buffer(
         {
             compiled_graph.emit_barriers_for_pass(command_buffer,
                                                   "Dear ImGui Overlay");
-            // Order the overlay's attachment load after the previous writes.
-            vk::transition_color_image(
-                command_buffer,
-                image,
-                VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-                VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-                VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
-                VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
-                VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
-                VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT |
-                    VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
             imgui_layer_->render(command_buffer, image_view, extent);
         }
 
