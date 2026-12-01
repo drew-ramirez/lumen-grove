@@ -546,7 +546,10 @@ void ImGuiLayer::build_playground_panel(
     }
 }
 
-void ImGuiLayer::build_player_controls(bool preview)
+void ImGuiLayer::build_player_controls(bool preview,
+                                       std::string_view room_name,
+                                       bool switch_in_reach,
+                                       std::string_view exit_error)
 {
     const auto origin = ImGui::GetMainViewport()->WorkPos;
     ImGui::SetNextWindowPos({origin.x + 16.0F, origin.y + 16.0F});
@@ -554,8 +557,19 @@ void ImGuiLayer::build_player_controls(bool preview)
         ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize |
         ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoInputs;
     ImGui::Begin("Player Controls", nullptr, flags);
+    if (!room_name.empty()) {
+        ImGui::TextUnformatted(room_name.data(),
+                               room_name.data() + room_name.size());
+    }
     ImGui::TextUnformatted(preview ? "WASD  Move    Esc  Stop"
                                    : "WASD  Move    Esc  Close");
+    if (switch_in_reach) {
+        ImGui::TextUnformatted("E  Use switch");
+    }
+    if (!exit_error.empty()) {
+        ImGui::TextUnformatted(exit_error.data(),
+                               exit_error.data() + exit_error.size());
+    }
     ImGui::End();
 }
 

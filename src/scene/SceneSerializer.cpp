@@ -432,6 +432,24 @@ constexpr std::array mesh_names{
     throw std::runtime_error("Scene mesh has no serializable name.");
 }
 
+void validate_switch_targets(std::span<const Renderable> entities)
+{
+    std::unordered_set<std::string_view> doors;
+    for (const auto& entity : entities) {
+        if (entity.gameplay.door && !entity.persistent_id.empty()) {
+            doors.insert(entity.persistent_id);
+        }
+    }
+    for (const auto& entity : entities) {
+        const auto& control = entity.gameplay.switch_control;
+        if (control && !doors.contains(control->door)) {
+            throw std::runtime_error("Switch '" + entity.name +
+                                     "' references missing door '" +
+                                     control->door + "'.");
+        }
+    }
+}
+
 [[nodiscard]] Scene decode_scene(const Json& document,
                                  const SceneMeshHandles& meshes)
 {
@@ -530,6 +548,7 @@ constexpr std::array mesh_names{
         scene.set_parent(child, parent->second);
     }
 
+    validate_switch_targets(scene.renderables());
     const auto& lights = optional_object(document, "lights");
     for (const auto& light : optional_array(lights, "directional")) {
         if (!light.is_object()) {
@@ -593,6 +612,7 @@ serialized_ids(std::span<const Renderable> entities)
 {
     const auto renderables = scene.renderables();
     const auto ids = serialized_ids(renderables);
+    validate_switch_targets(renderables);
     auto entities = Json::array();
     for (const auto& renderable : renderables) {
         const auto& rotation = renderable.orientation;
@@ -635,9 +655,13 @@ serialized_ids(std::span<const Renderable> entities)
             entity["parent"] = ids.at(renderable.parent->index());
         }
         encode_gameplay_components(entity, renderable.gameplay);
-        if (renderable.gameplay.audio && !paths.source_directory.empty()) {
-            entity["audio"]["clip"] =
-                paths.encode(renderable.gameplay.audio->clip);
+        if (!paths.source_directory.empty()) {
+            if (const auto& audio = renderable.gameplay.audio) {
+                entity["audio"]["clip"] = paths.encode(audio->clip);
+            }
+            if (const auto& exit = renderable.gameplay.scene_exit) {
+                entity["sceneExit"]["scene"] = paths.encode(exit->scene);
+            }
         }
         entities.push_back(std::move(entity));
     }

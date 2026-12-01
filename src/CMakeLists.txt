@@ -282,6 +282,8 @@ lumen_grove_add_module(lumen_grove_core runtime
     src/app/Application.hpp
     src/app/MaterialViewer.cpp
     src/app/MaterialViewer.hpp
+    src/gameplay/RoomGameplay.cpp
+    src/gameplay/RoomGameplay.hpp
     src/render/Renderer.cpp
     src/render/Renderer.hpp)
 add_library(lumen_grove::core ALIAS lumen_grove_core)

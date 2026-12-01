@@ -2,6 +2,7 @@
 
 #include "assets/AssetManager.hpp"
 #include "audio/AudioWorld.hpp"
+#include "gameplay/RoomGameplay.hpp"
 #include "passes/BloomPass.hpp"
 #include "passes/ClearPass.hpp"
 #include "passes/ComputeImagePass.hpp"
@@ -75,6 +76,7 @@ class Renderer {
     void load_gltf_scene(const std::filesystem::path& path);
     void load_scene(const std::filesystem::path& path);
     [[nodiscard]] bool process_workspace_action();
+    [[nodiscard]] bool process_scene_transition();
     [[nodiscard]] bool handle_workspace_escape() noexcept;
     void fixed_update(double timestep, const InputTick& input);
     [[nodiscard]] bool
@@ -90,6 +92,8 @@ class Renderer {
   private:
     static constexpr std::size_t frames_in_flight = 2;
 
+    enum class SceneActivation { play, edit, transition, restore_edit };
+
     struct SceneWorkspace {
         render::WorkspaceMode mode{render::WorkspaceMode::welcome};
         std::optional<render::WorkspaceAction> pending{};
@@ -98,6 +102,7 @@ class Renderer {
         std::string error{};
         std::string status{};
         std::optional<scene::Scene> edit_snapshot{};
+        std::optional<assets::GltfSceneAssets> retained_edit_assets{};
         Camera edit_camera{};
         bool unsaved{false};
     };
@@ -117,7 +122,7 @@ class Renderer {
     void activate_scene(assets::GltfSceneAssets candidate,
                         const std::filesystem::path& path,
                         std::string_view source,
-                        bool start_simulation = true);
+                        SceneActivation activation = SceneActivation::play);
     void open_workspace_scene(const std::filesystem::path& path,
                               render::WorkspaceMode mode);
     void play_workspace_scene();
@@ -161,10 +166,14 @@ class Renderer {
     assets::AssetManager asset_manager_;
     physics::PhysicsWorld physics_{};
     audio::AudioWorld audio_{};
+    gameplay::RoomGameplay gameplay_{};
     vk::PipelineCache pipeline_cache_{};
     assets::MaterialViewerAssets material_viewer_assets_{};
     assets::GltfSceneAssets scene_assets_{};
     render::SceneHandle scene_handle_{};
+    std::filesystem::path scene_path_{};
+    std::optional<std::filesystem::path> pending_scene_exit_{};
+    std::string scene_exit_error_{};
     std::optional<SceneWorkspace> workspace_{};
     VkFormat depth_format_{VK_FORMAT_UNDEFINED};
     vk::Image depth_image_{};

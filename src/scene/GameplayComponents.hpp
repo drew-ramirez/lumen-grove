@@ -55,12 +55,29 @@ struct PlayerComponent {
     float move_speed{4.0F};
 };
 
+struct SwitchComponent {
+    std::string door{};
+    float reach{1.6F};
+};
+
+struct DoorComponent {
+    glm::vec3 open_offset{};
+    float open_seconds{0.45F};
+};
+
+struct SceneExitComponent {
+    std::filesystem::path scene{};
+};
+
 struct GameplayComponents {
     std::optional<PhysicsComponent> physics{};
     std::optional<AudioComponent> audio{};
     // Each named component holds a complete serialized JSON value.
     std::map<std::string, std::string> custom{};
     std::optional<PlayerComponent> player{};
+    std::optional<SwitchComponent> switch_control{};
+    std::optional<DoorComponent> door{};
+    std::optional<SceneExitComponent> scene_exit{};
 };
 
 } // namespace lg::scene

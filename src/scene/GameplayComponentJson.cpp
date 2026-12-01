@@ -83,6 +83,16 @@ void require_positive(float value, std::string_view key)
     }
 }
 
+[[nodiscard]] glm::vec3 vector3(const Json& field, std::string_view key)
+{
+    if (!field.is_array() || field.size() != 3) {
+        invalid_field(key, "must hold three numbers");
+    }
+    return {number(field.at(0), key),
+            number(field.at(1), key),
+            number(field.at(2), key)};
+}
+
 [[nodiscard]] PhysicsCollider decode_collider(const Json& object)
 {
     const auto shape = object.value("shape", std::string{"box"});
@@ -90,12 +100,7 @@ void require_positive(float value, std::string_view key)
         BoxCollider box{};
         if (const auto field = object.find("halfExtents");
             field != object.end()) {
-            if (!field->is_array() || field->size() != 3) {
-                invalid_field("halfExtents", "must hold three numbers");
-            }
-            box.half_extents = {number(field->at(0), "halfExtents"),
-                                number(field->at(1), "halfExtents"),
-                                number(field->at(2), "halfExtents")};
+            box.half_extents = vector3(*field, "halfExtents");
         }
         return box;
     }
@@ -245,6 +250,42 @@ void validate_player(const PlayerComponent& player)
     require_positive(player.move_speed, "player.moveSpeed");
 }
 
+void validate_interactions(const GameplayComponents& components)
+{
+    if (const auto& control = components.switch_control) {
+        if (control->door.empty() ||
+            control->door.find('\0') != std::string::npos) {
+            invalid_field("switch.door", "must name a door entity");
+        }
+        require_positive(control->reach, "switch.reach");
+    }
+    if (const auto& door = components.door) {
+        if (!components.physics || components.physics->sensor ||
+            components.physics->body_type != PhysicsBodyType::kinematic) {
+            invalid_field("door", "requires solid kinematic physics");
+        }
+        const auto& offset = door->open_offset;
+        require_range(offset.x, -max_float, max_float, "door.openOffset");
+        require_range(offset.y, -max_float, max_float, "door.openOffset");
+        require_range(offset.z, -max_float, max_float, "door.openOffset");
+        if (offset == glm::vec3{}) {
+            invalid_field("door.openOffset", "must move the door");
+        }
+        require_positive(door->open_seconds, "door.openSeconds");
+    }
+    if (const auto& exit = components.scene_exit) {
+        if (!components.physics || !components.physics->sensor) {
+            invalid_field("sceneExit", "requires sensor physics");
+        }
+        const auto path = path_utf8(exit->scene);
+        if (path.find('\0') != std::string::npos ||
+            !exit->scene.has_filename() || exit->scene.filename() == "." ||
+            exit->scene.filename() == "..") {
+            invalid_field("sceneExit.scene", "must name a scene file");
+        }
+    }
+}
+
 } // namespace
 
 GameplayComponents decode_gameplay_components(const Json& entity)
@@ -276,12 +317,32 @@ GameplayComponents decode_gameplay_components(const Json& entity)
             components.custom.emplace(name, value.dump());
         }
     }
+    if (const auto* control = object_field(entity, "switch")) {
+        auto& component = components.switch_control.emplace();
+        component.door = control->value("door", std::string{});
+        component.reach = number_field(*control, "reach", component.reach);
+    }
+    if (const auto* door = object_field(entity, "door")) {
+        auto& component = components.door.emplace();
+        if (const auto offset = door->find("openOffset");
+            offset != door->end()) {
+            component.open_offset = vector3(*offset, "door.openOffset");
+        }
+        component.open_seconds =
+            number_field(*door, "openSeconds", component.open_seconds);
+    }
+    if (const auto* exit = object_field(entity, "sceneExit")) {
+        components.scene_exit = SceneExitComponent{
+            .scene = path_from_utf8(exit->value("scene", std::string{}))};
+    }
+    validate_interactions(components);
     return components;
 }
 
 void encode_gameplay_components(Json& entity,
                                 const GameplayComponents& components)
 {
+    validate_interactions(components);
     if (components.physics) {
         entity["physics"] = encode_physics(*components.physics);
     }
@@ -308,6 +369,17 @@ void encode_gameplay_components(Json& entity,
             custom.emplace(name, std::move(value));
         }
         entity["custom"] = std::move(custom);
+    }
+    if (const auto& control = components.switch_control) {
+        entity["switch"] = {{"door", control->door}, {"reach", control->reach}};
+    }
+    if (const auto& door = components.door) {
+        const auto& offset = door->open_offset;
+        entity["door"] = {{"openOffset", {offset.x, offset.y, offset.z}},
+                          {"openSeconds", door->open_seconds}};
+    }
+    if (const auto& exit = components.scene_exit) {
+        entity["sceneExit"] = {{"scene", path_utf8(exit->scene)}};
     }
 }
 

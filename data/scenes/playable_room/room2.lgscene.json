@@ -1,0 +1,98 @@
+{
+  "schema": "lumen_grove.scene",
+  "version": 1,
+  "metadata": {"name": "Relay Vault", "exposure": 1.05},
+  "assets": {
+    "meshes": {
+      "box": "../../../assets/models/playable_room/box.obj",
+      "capsule": "../../../assets/models/playable_room/capsule.obj"
+    },
+    "materials": {
+      "floor": {"baseColor": [0.095, 0.14, 0.25, 1], "roughness": 0.68},
+      "wall": {"baseColor": [0.23, 0.31, 0.46, 1], "roughness": 0.74},
+      "plinth": {"baseColor": [0.14, 0.2, 0.36, 1], "metallic": 0.34, "roughness": 0.46},
+      "player": {"baseColor": [0.04, 0.83, 0.62, 1], "roughness": 0.36},
+      "core": {"baseColor": [0.67, 0.46, 1, 1], "emissive": [0.5, 0.23, 0.95], "roughness": 0.42},
+      "guides": {"baseColor": [0.19, 0.73, 0.99, 1], "emissive": [0.06, 0.24, 0.55], "roughness": 0.5},
+      "return": {"baseColor": [0.36, 0.91, 0.96, 1], "emissive": [0.1, 0.58, 0.64], "roughness": 0.4}
+    }
+  },
+  "entities": [
+    {
+      "id": "floor", "name": "Vault floor", "mesh": "box", "material": "floor",
+      "transform": {"translation": [0, -0.2, 0], "scale": [8, 0.4, 9]},
+      "physics": {}
+    },
+    {
+      "id": "west-wall", "name": "West wall", "mesh": "box", "material": "wall",
+      "transform": {"translation": [-4.15, 0.75, 0], "scale": [0.3, 1.5, 9.6]},
+      "physics": {}
+    },
+    {
+      "id": "east-wall", "name": "East wall", "mesh": "box", "material": "wall",
+      "transform": {"translation": [4.15, 0.75, 0], "scale": [0.3, 1.5, 9.6]},
+      "physics": {}
+    },
+    {
+      "id": "north-wall", "name": "North wall", "mesh": "box", "material": "wall",
+      "transform": {"translation": [0, 0.75, -4.65], "scale": [8, 1.5, 0.3]},
+      "physics": {}
+    },
+    {
+      "id": "south-wall", "name": "South wall", "mesh": "box", "material": "wall",
+      "transform": {"translation": [0, 0.3, 4.65], "scale": [8, 0.6, 0.3]},
+      "physics": {}
+    },
+    {
+      "id": "player", "name": "Player", "mesh": "capsule", "material": "player",
+      "transform": {"translation": [0, 0.92, 2.9]},
+      "player": {}
+    },
+    {
+      "id": "core-base", "name": "Relay plinth", "mesh": "box", "material": "plinth",
+      "transform": {"translation": [-1.65, 0.16, -0.85], "scale": [1.7, 0.32, 1.6]},
+      "physics": {}
+    },
+    {
+      "id": "core", "name": "Relay core", "mesh": "capsule", "material": "core",
+      "transform": {"translation": [-1.65, 1, -0.85], "scale": [1.15, 0.8, 1.15]}
+    },
+    {
+      "id": "reward-pad", "name": "Vault chime", "mesh": "box", "material": "core",
+      "transform": {"translation": [0, 0.045, -1], "scale": [1.35, 0.09, 1.25]},
+      "physics": {"sensor": true, "collider": {"shape": "box", "halfExtents": [0.5, 14, 0.5]}},
+      "audio": {"clip": "chime.wav", "gain": 0.86, "pitch": 0.78}
+    },
+    {
+      "id": "west-guide", "name": "West guide light", "mesh": "box", "material": "guides",
+      "transform": {"translation": [-0.82, 0.016, 1.02], "scale": [0.07, 0.032, 2.4]}
+    },
+    {
+      "id": "east-guide", "name": "East guide light", "mesh": "box", "material": "guides",
+      "transform": {"translation": [0.82, 0.016, 1.02], "scale": [0.07, 0.032, 2.4]}
+    },
+    {
+      "id": "return-post-left", "name": "Left return post", "mesh": "box", "material": "plinth",
+      "transform": {"translation": [1.2, 0.68, -3.38], "scale": [0.23, 1.36, 0.23]},
+      "physics": {}
+    },
+    {
+      "id": "return-post-right", "name": "Right return post", "mesh": "box", "material": "plinth",
+      "transform": {"translation": [3.2, 0.68, -3.38], "scale": [0.23, 1.36, 0.23]},
+      "physics": {}
+    },
+    {
+      "id": "return-pad", "name": "Return to the station", "mesh": "box", "material": "return",
+      "transform": {"translation": [2.2, 0.045, -3.38], "scale": [1.7, 0.09, 1.05]},
+      "physics": {"sensor": true, "collider": {"shape": "box", "halfExtents": [0.5, 14, 0.5]}},
+      "sceneExit": {"scene": "room.lgscene.json"}
+    }
+  ],
+  "lights": {
+    "directional": [{"direction": [-0.3, -0.82, -0.5], "color": [0.76, 0.86, 1], "intensity": 2.6}],
+    "point": [
+      {"position": [-1.65, 1.8, -0.85], "color": [0.56, 0.28, 1], "intensity": 4.2, "radius": 4.8},
+      {"position": [2.2, 1.4, -3.38], "color": [0.23, 0.82, 1], "intensity": 2.4, "radius": 3.5}
+    ]
+  }
+}

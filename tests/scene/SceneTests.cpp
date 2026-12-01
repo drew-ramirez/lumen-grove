@@ -374,7 +374,9 @@ TEST_CASE("Scene copies preserve file references and existing saves", "[scene]")
         "id": "wall",
         "mesh": "wall",
         "material": "paint",
-        "audio": {"clip": "assets/chime.wav"}
+        "audio": {"clip": "assets/chime.wav"},
+        "physics": {"sensor": true},
+        "sceneExit": {"scene": "assets/next.lgscene.json"}
       }],
       "lights": {"point": [{"position": [0, 1, 0]}]}
     })";
@@ -408,6 +410,10 @@ TEST_CASE("Scene copies preserve file references and existing saves", "[scene]")
     REQUIRE(loaded.renderables().front().gameplay.audio);
     REQUIRE(copied_asset(loaded.renderables().front().gameplay.audio->clip) ==
             original_asset("chime.wav"));
+    REQUIRE(loaded.renderables().front().gameplay.scene_exit);
+    REQUIRE(
+        copied_asset(loaded.renderables().front().gameplay.scene_exit->scene) ==
+        original_asset("next.lgscene.json"));
     REQUIRE(loaded.point_light_count() == 1);
     REQUIRE(loaded.point_lights().front().position.y == 2.0F);
 

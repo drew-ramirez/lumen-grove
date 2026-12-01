@@ -93,7 +93,10 @@ class ImGuiLayer {
         show_rendering_ = true;
     }
     void on_scene_replaced() noexcept;
-    void build_player_controls(bool preview);
+    void build_player_controls(bool preview,
+                               std::string_view room_name,
+                               bool switch_in_reach,
+                               std::string_view exit_error);
     void build_playground_panel(compute::ComputeImageSettings& compute_image,
                                 compute::ParticleSimSettings& particles,
                                 compute::SimulationControls& simulation);

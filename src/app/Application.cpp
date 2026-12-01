@@ -268,6 +268,9 @@ int Application::run(vk::ValidationReport* report)
             renderer.fixed_update(FixedStepClock::timestep_seconds,
                                   window.input().latch_tick());
         }
+        if (renderer.process_scene_transition()) {
+            timer.reset_delta();
+        }
         if (renderer.draw_frame(frame_time.delta_seconds,
                                 simulation.elapsed_seconds,
                                 simulation.interpolation_alpha)) {

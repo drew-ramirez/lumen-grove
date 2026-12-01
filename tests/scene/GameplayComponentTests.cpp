@@ -89,6 +89,9 @@ TEST_CASE("Scene JSON distinguishes optional gameplay components and defaults",
     const auto& components = loaded.renderables().front().gameplay;
     REQUIRE_FALSE(components.physics);
     REQUIRE_FALSE(components.audio);
+    REQUIRE_FALSE(components.switch_control);
+    REQUIRE_FALSE(components.door);
+    REQUIRE_FALSE(components.scene_exit);
     REQUIRE(components.custom.empty());
 
     const auto populated = load_entity(R"("physics": {},
@@ -122,7 +125,7 @@ TEST_CASE("Scene JSON round-trips authored player dimensions and speed",
 
 TEST_CASE("Scene JSON rejects malformed gameplay fields", "[scene][gameplay]")
 {
-    constexpr std::array<std::string_view, 17> malformed{
+    constexpr std::array<std::string_view, 26> malformed{
         R"("physics": null)",
         R"("physics": {"bodyType": "rigid"})",
         R"("physics": {"bodyType": "dynamic", "mass": 0})",
@@ -140,11 +143,65 @@ TEST_CASE("Scene JSON rejects malformed gameplay fields", "[scene][gameplay]")
         R"("player": {}, "physics": {})",
         R"("custom": [])",
         R"("custom": {"": {}})",
+        R"("switch": {})",
+        R"("switch": {"door": "unknown"})",
+        R"("door": {"openOffset": [0, 2, 0]})",
+        R"("physics": {"bodyType": "kinematic", "sensor": true}, "door": {"openOffset": [0, 2, 0]})",
+        R"("physics": {"bodyType": "kinematic"}, "door": {"openOffset": [0, 0, 0]})",
+        R"("physics": {"bodyType": "kinematic"}, "door": {"openOffset": [0, 2, 0], "openSeconds": 0})",
+        R"("physics": {}, "sceneExit": {"scene": "next.lgscene.json"})",
+        R"("physics": {"sensor": true}, "sceneExit": {"scene": "rooms/"})",
+        R"("physics": {"sensor": true}, "sceneExit": {"scene": "room\u0000copy.lgscene.json"})",
     };
     for (const auto input : malformed) {
         CAPTURE(input);
         REQUIRE_THROWS_AS(load_entity(input), std::runtime_error);
     }
+}
+
+TEST_CASE("Scene JSON round-trips switches, doors and scene exits",
+          "[scene][gameplay]")
+{
+    const auto authored = lg::scene::load_scene_json(
+        R"({
+            "schema": "lumen_grove.scene",
+            "version": 1,
+            "entities": [
+                {"id": "control", "switch": {"door": "north-door"}},
+                {"id": "north-door", "physics": {"bodyType": "kinematic"},
+                 "door": {"openOffset": [0, 2.5, 0], "openSeconds": 0.75}},
+                {"id": "threshold", "physics": {"sensor": true},
+                 "sceneExit": {"scene": "rooms/suite \u00e9lan.lgscene.json"}}
+            ]
+        })",
+        {});
+    auto reopened = lg::scene::load_scene_json(
+        lg::scene::save_scene_json(authored, {}), {});
+    const auto entities = reopened.renderables();
+    REQUIRE(entities.size() == 3);
+    auto* control = reopened.renderable(entities[0].id);
+    REQUIRE(control->gameplay.switch_control);
+    REQUIRE(control->gameplay.switch_control->door ==
+            entities[1].persistent_id);
+    REQUIRE(control->gameplay.switch_control->reach == 1.6F);
+    REQUIRE(entities[1].gameplay.door);
+    REQUIRE(entities[1].gameplay.door->open_offset ==
+            glm::vec3(0.0F, 2.5F, 0.0F));
+    REQUIRE(entities[1].gameplay.door->open_seconds == 0.75F);
+    REQUIRE(entities[2].gameplay.scene_exit);
+    REQUIRE(entities[2].gameplay.scene_exit->scene ==
+            std::filesystem::path{u8"rooms/suite \u00e9lan.lgscene.json"});
+
+    SECTION("the switch reach must be positive")
+    {
+        control->gameplay.switch_control->reach = 0.0F;
+    }
+    SECTION("the switch target must still have a door component")
+    {
+        control->gameplay.switch_control->door = entities[2].persistent_id;
+    }
+    REQUIRE_THROWS_AS(lg::scene::save_scene_json(reopened, {}),
+                      std::runtime_error);
 }
 
 TEST_CASE("Scene JSON validates gameplay components when saving",
