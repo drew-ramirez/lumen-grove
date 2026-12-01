@@ -31,7 +31,6 @@ set(LUMEN_GROVE_CORE_SOURCES
     src/passes/DenoisePass.cpp
     src/passes/ClearPass.cpp
     src/passes/ClusteredLightingPass.cpp
-    src/passes/DeferredLightingPass.cpp
     src/passes/DepthPrepass.cpp
     src/passes/ForwardPlusPass.cpp
     src/passes/GBufferPass.cpp
@@ -41,7 +40,6 @@ set(LUMEN_GROVE_CORE_SOURCES
     src/passes/SkyboxPass.cpp
     src/passes/SsaoPass.cpp
     src/passes/SsrPass.cpp
-    src/passes/TaaPass.cpp
     src/passes/ToneMapPass.cpp
     src/passes/TransparentPass.cpp
     src/passes/TrianglePass.cpp
@@ -81,7 +79,6 @@ set(LUMEN_GROVE_CORE_SOURCES
     src/render/LightGizmos.cpp
     src/render/Lighting.cpp
     src/render/Mesh.cpp
-    src/render/Particle.cpp
     src/render/Renderer.cpp
     src/render/RenderGraph.cpp
     src/render/RenderState.cpp
@@ -144,7 +141,6 @@ set(LUMEN_GROVE_CORE_HEADERS
     src/passes/DenoisePass.hpp
     src/passes/ClearPass.hpp
     src/passes/ClusteredLightingPass.hpp
-    src/passes/DeferredLightingPass.hpp
     src/passes/DepthPrepass.hpp
     src/passes/ForwardPlusPass.hpp
     src/passes/GBufferPass.hpp
@@ -154,7 +150,6 @@ set(LUMEN_GROVE_CORE_HEADERS
     src/passes/SkyboxPass.hpp
     src/passes/SsaoPass.hpp
     src/passes/SsrPass.hpp
-    src/passes/TaaPass.hpp
     src/passes/ToneMapPass.hpp
     src/passes/TransparentPass.hpp
     src/passes/TrianglePass.hpp
@@ -198,7 +193,6 @@ set(LUMEN_GROVE_CORE_HEADERS
     src/render/Lighting.hpp
     src/render/Materials.hpp
     src/render/Mesh.hpp
-    src/render/Particle.hpp
     src/render/RenderFeatures.hpp
     src/render/RenderTargets.hpp
     src/render/Renderer.hpp

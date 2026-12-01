@@ -10,7 +10,6 @@
 #include "passes/VelocityPass.hpp"
 #include "passes/VolumetricFogPass.hpp"
 #include "render/AdvancedRasterPipeline.hpp"
-#include "render/Particle.hpp"
 #include "render/Transparency.hpp"
 
 #include <catch2/catch_approx.hpp>
