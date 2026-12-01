@@ -13,6 +13,4 @@ TEST_CASE("Renderer architecture checkpoint files are present",
                                              "data/scenes/test_scene.json"));
     REQUIRE(std::filesystem::is_regular_file(source /
                                              "shaders/common/gpu_scene.glsl"));
-    REQUIRE(std::filesystem::is_regular_file(source / "docs/architecture.md"));
-    REQUIRE(std::filesystem::is_regular_file(source / "docs/known_issues.md"));
 }

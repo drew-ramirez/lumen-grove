@@ -123,3 +123,33 @@ foreach(shader ${LUMEN_GROVE_SHADERS})
 endforeach()
 
 add_custom_target(compile_shaders DEPENDS ${LUMEN_GROVE_SPIRV_OUTPUTS})
+
+find_program(SPIRV_VAL_EXE
+    NAMES spirv-val spirv-val.exe
+    HINTS "$ENV{VULKAN_SDK}/Bin")
+
+if(SPIRV_VAL_EXE)
+    set(LUMEN_GROVE_SPIRV_VALIDATION_STAMPS)
+    foreach(shader_output IN LISTS LUMEN_GROVE_SPIRV_OUTPUTS)
+        set(validation_stamp "${shader_output}.validated")
+        file(RELATIVE_PATH shader_rel "${LUMEN_GROVE_BINARY_DIR}/shaders"
+             "${shader_output}")
+        add_custom_command(
+            OUTPUT "${validation_stamp}"
+            COMMAND "${SPIRV_VAL_EXE}" --target-env vulkan1.3 "${shader_output}"
+            COMMAND ${CMAKE_COMMAND} -E touch "${validation_stamp}"
+            DEPENDS "${shader_output}" "${SPIRV_VAL_EXE}"
+            COMMENT "Validating SPIR-V shader ${shader_rel}"
+            VERBATIM)
+        list(APPEND LUMEN_GROVE_SPIRV_VALIDATION_STAMPS "${validation_stamp}")
+    endforeach()
+
+    add_custom_target(validate_spirv
+        DEPENDS ${LUMEN_GROVE_SPIRV_VALIDATION_STAMPS})
+else()
+    add_custom_target(validate_spirv
+        COMMAND ${CMAKE_COMMAND} -E echo
+                "spirv-val was not found. Install the Vulkan SDK, set VULKAN_SDK or add spirv-val to PATH, and reconfigure CMake."
+        COMMAND ${CMAKE_COMMAND} -E false
+        VERBATIM)
+endif()
