@@ -148,14 +148,16 @@ GpuProfiler::ScopedPass::~ScopedPass()
 }
 
 void GpuProfiler::begin_frame(VkCommandBuffer command_buffer,
-                              std::size_t frame_index)
+                              std::size_t frame_index,
+                              bool enabled)
 {
     auto& frame = frames_.at(frame_index);
-    if (frame.pool == VK_NULL_HANDLE) {
-        return;
-    }
     frame.pass_count = 0;
     frame.complete = false;
+    frame.recording = enabled && frame.pool != VK_NULL_HANDLE;
+    if (!frame.recording) {
+        return;
+    }
     vkCmdResetQueryPool(command_buffer, frame.pool, 0, query_count);
     vkCmdWriteTimestamp2(
         command_buffer, VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT, frame.pool, 0);
@@ -166,7 +168,7 @@ GpuProfiler::ScopedPass GpuProfiler::time_pass(VkCommandBuffer command_buffer,
                                                std::string_view name)
 {
     auto& frame = frames_.at(frame_index);
-    if (frame.pool == VK_NULL_HANDLE || frame.pass_count == max_passes) {
+    if (!frame.recording || frame.pass_count == max_passes) {
         return ScopedPass{};
     }
     frame.pass_names[frame.pass_count] = name;
@@ -182,12 +184,13 @@ void GpuProfiler::end_frame(VkCommandBuffer command_buffer,
                             std::size_t frame_index)
 {
     auto& frame = frames_.at(frame_index);
-    if (frame.pool == VK_NULL_HANDLE) {
+    if (!frame.recording) {
         return;
     }
     vkCmdWriteTimestamp2(
         command_buffer, VK_PIPELINE_STAGE_2_BOTTOM_OF_PIPE_BIT, frame.pool, 1);
     frame.complete = true;
+    frame.recording = false;
 }
 
 std::optional<GpuFrameProfile>

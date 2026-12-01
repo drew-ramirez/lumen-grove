@@ -31,6 +31,7 @@ struct ApplicationConfig {
     std::optional<std::filesystem::path> scene_path{};
     spacetime::SpacetimeDemoMode spacetime_mode{
         spacetime::SpacetimeDemoMode::none};
+    bool playground_ui{false};
 };
 
 [[nodiscard]] ApplicationConfig

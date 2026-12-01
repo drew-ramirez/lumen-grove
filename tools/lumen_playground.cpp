@@ -18,7 +18,8 @@ int main(int argc, char** argv)
             if (command == "--help") {
                 std::cout
                     << "lumen_playground [viewer] [renderer options]\n"
-                       "lumen_playground cpu-raytrace [--mesh] [output.ppm]\n";
+                       "lumen_playground cpu-raytrace [--mesh] [output.ppm]\n"
+                       "Press F7 in the viewer to open Playground.\n";
                 return 0;
             }
             if (command == "cpu-raytrace") {
@@ -30,6 +31,7 @@ int main(int argc, char** argv)
         }
         auto config = lg::parse_arguments(arguments);
         config.title = "Lumen Grove Playground";
+        config.playground_ui = true;
         return lg::Application{config}.run();
     } catch (const std::exception& error) {
         lg::initialize_logger();

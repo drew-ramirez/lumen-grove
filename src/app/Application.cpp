@@ -227,6 +227,7 @@ int Application::run(vk::ValidationReport* report)
                           .gltf_scene_path = config_.gltf_scene_path,
                           .scene_path = config_.scene_path,
                           .spacetime_mode = config_.spacetime_mode,
+                          .playground_ui = config_.playground_ui,
                       }};
     FrameTimer timer{};
     FixedStepClock simulation_clock{};

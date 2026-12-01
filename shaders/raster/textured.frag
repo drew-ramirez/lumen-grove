@@ -207,7 +207,10 @@ void main()
                      0.0,
                      1.0);
     vec3 emissive = materialData.emissive.rgb * texture(emissiveTexture, inUv).rgb;
-    uint debugMode = uint(materialData.pbrFactors.w + 0.5);
+    uint debugMode = lightingData.lighting.materialDebugMode;
+    if (debugMode == 0U) {
+        debugMode = uint(materialData.pbrFactors.w + 0.5);
+    }
 
     if (debugMode == 1U) {
         outColor = vec4(normal * 0.5 + 0.5, 1.0);

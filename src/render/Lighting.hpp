@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <span>
 
+#include <glm/vec2.hpp>
 #include <glm/vec3.hpp>
 #include <glm/vec4.hpp>
 
@@ -40,7 +41,9 @@ struct LightingGpuData {
         directional_lights{};
     std::array<GpuPointLight, max_point_lights> point_lights{};
     glm::uvec4 counts{0, 0, 0, 0};
-    glm::vec4 ibl_parameters{1.0F, 0.35F, 0.0F, 0.0F};
+    glm::vec2 ibl_parameters{1.0F, 0.35F};
+    std::uint32_t material_debug_mode{0};
+    std::uint32_t padding{0};
 };
 
 static_assert(sizeof(GpuDirectionalLight) == 32);

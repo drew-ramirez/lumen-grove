@@ -17,7 +17,6 @@
 #include "platform/Window.hpp"
 #include "render/Camera.hpp"
 #include "render/ImGuiLayer.hpp"
-#include "render/RenderFeatures.hpp"
 #include "render/RenderGraph.hpp"
 #include "render/RenderTargets.hpp"
 #include "render/RendererStats.hpp"
@@ -58,6 +57,7 @@ struct RendererConfig {
     std::optional<std::filesystem::path> scene_path{};
     spacetime::SpacetimeDemoMode spacetime_mode{
         spacetime::SpacetimeDemoMode::none};
+    bool playground_ui{false};
 };
 
 class Renderer {
@@ -129,6 +129,7 @@ class Renderer {
                           double elapsed_seconds);
 
     Window& window_;
+    const bool profile_validation_;
     vk::VulkanContext context_;
     vk::Device device_;
     tools::GpuProfiler gpu_profiler_;
@@ -152,10 +153,10 @@ class Renderer {
     passes::SkyboxPass skybox_pass_;
     passes::ToneMapPass tone_map_pass_;
     passes::BloomPass bloom_pass_;
-    passes::ComputeImagePass compute_image_pass_;
+    std::optional<passes::ComputeImagePass> compute_image_pass_{};
     std::optional<passes::PathTracePass> path_trace_pass_{};
     std::optional<passes::SpacetimePass> spacetime_pass_{};
-    passes::ParticlePass particle_pass_;
+    std::optional<passes::ParticlePass> particle_pass_{};
     std::unique_ptr<render::ImGuiLayer> imgui_layer_;
     std::array<vk::FrameContext, frames_in_flight> frames_{};
     vk::DeferredDeletionQueue deferred_deletions_{};
@@ -172,7 +173,7 @@ class Renderer {
     render::ShadowSettings shadow_settings_{};
     render::ToneMapSettings tone_map_settings_{};
     render::BloomSettings bloom_settings_{};
-    compute::ComputeImageSettings compute_image_settings_{};
+    compute::ComputeImageSettings compute_image_settings_{.enabled = false};
     rt::PathTraceSettings path_trace_settings_{};
     spacetime::SpacetimeSettings spacetime_settings_{};
     spacetime::SpacetimeBlackHolePreset spacetime_black_hole_preset_{};
@@ -184,34 +185,9 @@ class Renderer {
     spacetime::NBodyState nbody_state_{};
     double nbody_accumulator_{0.0};
     spacetime::TovProfile neutron_profile_{};
-    compute::ComputeQueuePolicy compute_queue_policy_{};
-    compute::ComputeQueueStats compute_queue_stats_{};
-    compute::AsyncComputeSettings async_compute_settings_{};
-    compute::AsyncComputeDecision async_compute_decision_{};
-    compute::BufferUpdateSettings buffer_update_settings_{};
-    compute::BufferUpdateStats buffer_update_stats_{};
     compute::SimulationControls simulation_controls_{};
-    compute::SimulationDebugCounters simulation_counters_{};
     compute::ParticleSimSettings particle_settings_{};
-    compute::SpatialHashSettings spatial_hash_settings_{};
-    compute::SpatialHashDebugStats spatial_hash_stats_{};
-    compute::BoidSettings boid_settings_{};
-    compute::BoidRenderSettings boid_render_settings_{};
-    compute::BoidRenderStats boid_render_stats_{};
-    compute::ClothSettings cloth_settings_{};
-    compute::ClothSolveSettings cloth_solve_settings_{};
-    compute::ClothRenderSettings cloth_render_settings_{};
-    compute::ClothRenderStats cloth_render_stats_{};
-    compute::TerrainSettings terrain_settings_{};
-    compute::TerrainRenderSettings terrain_render_settings_{};
-    compute::TerrainRenderStats terrain_render_stats_{};
-    compute::FieldSettings field_settings_{};
-    compute::FieldSimulationSettings field_simulation_settings_{};
-    compute::FieldBrushSettings field_brush_settings_{};
-    compute::FieldDisplayStats field_display_stats_{};
-    compute::FieldBrushStats field_brush_stats_{};
     render::EnvironmentSettings environment_settings_{};
-    render::AdvancedRasterSettings advanced_raster_settings_{};
     std::size_t current_frame_{0};
 };
 

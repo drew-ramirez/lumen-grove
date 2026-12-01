@@ -77,7 +77,9 @@ class GpuProfiler {
         std::uint32_t end_query_{0};
     };
 
-    void begin_frame(VkCommandBuffer command_buffer, std::size_t frame_index);
+    void begin_frame(VkCommandBuffer command_buffer,
+                     std::size_t frame_index,
+                     bool enabled = true);
     [[nodiscard]] ScopedPass time_pass(VkCommandBuffer command_buffer,
                                        std::size_t frame_index,
                                        std::string_view name);
@@ -97,6 +99,7 @@ class GpuProfiler {
         VkQueryPool pool{VK_NULL_HANDLE};
         std::array<std::string, max_passes> pass_names{};
         std::uint32_t pass_count{0};
+        bool recording{false};
         bool complete{false};
     };
 

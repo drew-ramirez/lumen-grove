@@ -240,6 +240,12 @@ lumen_grove_add_module(lg_profiler profiler
 target_link_libraries(lg_profiler PUBLIC lg::rhi)
 
 lumen_grove_add_module(lg_editor_ui editor_ui
+    src/render/DebugPlaygroundPanel.cpp
+    src/render/DebugPlaygroundPanel.hpp
+    src/render/DebugProfilerPanel.cpp
+    src/render/DebugProfilerPanel.hpp
+    src/render/SceneInspectorPanel.cpp
+    src/render/SceneInspectorPanel.hpp
     src/render/ImGuiLayer.cpp
     src/render/ImGuiLayer.hpp
     src/render/LightGizmos.cpp

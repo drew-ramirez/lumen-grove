@@ -18,7 +18,9 @@ struct LightingGpuData {
     DirectionalLightGpu directionalLights[lgMaxDirectionalLights];
     PointLightGpu pointLights[lgMaxPointLights];
     uvec4 counts;
-    vec4 iblParameters;
+    vec2 iblParameters;
+    uint materialDebugMode;
+    uint _padding;
 };
 
 vec3 evaluateUploadedLighting(LightingGpuData lighting,
