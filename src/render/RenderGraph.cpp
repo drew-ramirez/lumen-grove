@@ -2,8 +2,10 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <iterator>
 #include <sstream>
 #include <stdexcept>
+#include <utility>
 
 namespace lg::render {
 namespace {
@@ -17,6 +19,7 @@ struct AccessState {
     AccessScope scope{};
     std::string_view producer{"external"};
     std::optional<std::size_t> entry_barrier{};
+    AccessScope read_source{};
 };
 
 struct ImageState {
@@ -39,14 +42,7 @@ image_memory_barrier(const CompiledImageBarrier& barrier)
         .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
         .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
         .image = barrier.image,
-        .subresourceRange =
-            VkImageSubresourceRange{
-                .aspectMask = barrier.aspect,
-                .baseMipLevel = 0,
-                .levelCount = VK_REMAINING_MIP_LEVELS,
-                .baseArrayLayer = 0,
-                .layerCount = VK_REMAINING_ARRAY_LAYERS,
-            },
+        .subresourceRange = barrier.range,
     };
 }
 
@@ -89,6 +85,33 @@ buffer_memory_barrier(const CompiledBufferBarrier& barrier)
     return scope.access != VK_ACCESS_2_NONE && !has_write(scope.access);
 }
 
+[[nodiscard]] AccessScope join_scopes(AccessScope left, AccessScope right)
+{
+    return AccessScope{left.stage | right.stage, left.access | right.access};
+}
+
+[[nodiscard]] AccessScope
+initial_scope(std::optional<AccessKind> access,
+              VkPipelineStageFlags2 stages = VK_PIPELINE_STAGE_2_NONE)
+{
+    if (!access) {
+        return {};
+    }
+    return AccessScope{
+        stages == VK_PIPELINE_STAGE_2_NONE ? access_stage(*access) : stages,
+        access_mask(*access),
+    };
+}
+
+[[nodiscard]] bool needs_read_visibility(const AccessState& previous,
+                                         AccessScope next)
+{
+    return !previous.entry_barrier && is_read_only(previous.scope) &&
+           is_read_only(next) &&
+           ((next.stage & ~previous.scope.stage) != 0 ||
+            (next.access & ~previous.scope.access) != 0);
+}
+
 template <typename Barrier>
 void advance_access(AccessState& state,
                     AccessScope next,
@@ -104,19 +127,123 @@ void advance_access(AccessState& state,
             entry.dst_stage |= next.stage;
             entry.dst_access |= next.access;
         }
-        state.scope.stage |= next.stage;
-        state.scope.access |= next.access;
+        state.scope = join_scopes(state.scope, next);
         state.producer = pass_name;
         return;
     }
 
+    const auto read_source = join_scopes(state.scope, state.read_source);
     state = AccessState{.scope = next, .producer = pass_name};
     if (emitted_barrier && is_read_only(next)) {
         state.entry_barrier = barriers.size() - 1;
+        state.read_source = read_source;
     }
 }
 
+[[nodiscard]] ImageSubresourceRange resolve_range(ImageSubresourceRange range,
+                                                  ImageSubresourceSize size)
+{
+    if (range.base_mip_level >= size.mip_levels ||
+        range.base_array_layer >= size.array_layers) {
+        throw std::runtime_error(
+            "Render graph image range starts out of bounds.");
+    }
+    const auto remaining_mips = size.mip_levels - range.base_mip_level;
+    const auto remaining_layers = size.array_layers - range.base_array_layer;
+    if (range.level_count == VK_REMAINING_MIP_LEVELS) {
+        range.level_count = remaining_mips;
+    }
+    if (range.layer_count == VK_REMAINING_ARRAY_LAYERS) {
+        range.layer_count = remaining_layers;
+    }
+    if (range.level_count == 0 || range.level_count > remaining_mips ||
+        range.layer_count == 0 || range.layer_count > remaining_layers) {
+        throw std::runtime_error(
+            "Render graph image range has an invalid size.");
+    }
+    return range;
+}
+
+[[nodiscard]] bool ranges_overlap(ImageSubresourceRange left,
+                                  ImageSubresourceRange right)
+{
+    return left.base_mip_level < right.base_mip_level + right.level_count &&
+           right.base_mip_level < left.base_mip_level + left.level_count &&
+           left.base_array_layer < right.base_array_layer + right.layer_count &&
+           right.base_array_layer < left.base_array_layer + left.layer_count;
+}
+
+[[nodiscard]] bool same_dependency(const CompiledImageBarrier& left,
+                                   const CompiledImageBarrier& right)
+{
+    return left.image == right.image &&
+           left.range.aspectMask == right.range.aspectMask &&
+           left.producer_pass == right.producer_pass &&
+           left.consumer_pass == right.consumer_pass &&
+           left.old_layout == right.old_layout &&
+           left.new_layout == right.new_layout &&
+           left.src_stage == right.src_stage &&
+           left.src_access == right.src_access &&
+           left.dst_stage == right.dst_stage &&
+           left.dst_access == right.dst_access;
+}
+
+bool combine_layers(CompiledImageBarrier& previous,
+                    const CompiledImageBarrier& next)
+{
+    auto& range = previous.range;
+    if (!same_dependency(previous, next) ||
+        range.baseMipLevel != next.range.baseMipLevel ||
+        range.levelCount != next.range.levelCount ||
+        range.baseArrayLayer + range.layerCount != next.range.baseArrayLayer) {
+        return false;
+    }
+    range.layerCount += next.range.layerCount;
+    return true;
+}
+
+bool combine_mips(CompiledImageBarrier& previous,
+                  const CompiledImageBarrier& next)
+{
+    auto& range = previous.range;
+    if (!same_dependency(previous, next) ||
+        range.baseMipLevel + range.levelCount != next.range.baseMipLevel ||
+        range.baseArrayLayer != next.range.baseArrayLayer ||
+        range.layerCount != next.range.layerCount) {
+        return false;
+    }
+    range.levelCount += next.range.levelCount;
+    return true;
+}
+
+template <typename Merge>
+void merge_image_barriers(std::vector<CompiledImageBarrier>& barriers,
+                          Merge merge)
+{
+    auto end = barriers.begin();
+    for (auto current = barriers.begin(); current != barriers.end();
+         ++current) {
+        if (end == barriers.begin() || !merge(*std::prev(end), *current)) {
+            if (end != current) {
+                *end = std::move(*current);
+            }
+            ++end;
+        }
+    }
+    barriers.erase(end, barriers.end());
+}
+
 } // namespace
+
+void RenderGraphImageStates::forget(VkImage image)
+{
+    images_.erase(image);
+}
+
+void RenderGraphImageStates::clear() noexcept
+{
+    images_.clear();
+}
 
 std::span<const CompiledImageBarrier>
 CompiledRenderGraph::barriers_for_pass(std::string_view pass_name) const
@@ -216,26 +343,40 @@ std::uint32_t RenderGraph::add_image(std::string_view name,
                                      VkImage image,
                                      VkImageAspectFlags aspect,
                                      VkImageLayout initial_layout,
-                                     std::optional<AccessKind> initial_access)
+                                     std::optional<AccessKind> initial_access,
+                                     ImageSubresourceSize size)
 {
+    if (size.mip_levels == 0 || size.array_layers == 0) {
+        throw std::runtime_error(
+            "Render graph image requires mips and layers.");
+    }
+    if (std::ranges::find(resources_, image, &RenderGraphResource::image) !=
+        resources_.end()) {
+        throw std::runtime_error("Render graph image is already registered.");
+    }
     resources_.push_back(RenderGraphResource{
         .name = std::string{name},
         .image = image,
         .aspect = aspect,
         .initial_layout = initial_layout,
         .initial_access = initial_access,
+        .size = size,
     });
     return static_cast<std::uint32_t>(resources_.size() - 1U);
 }
 
 std::uint32_t RenderGraph::add_buffer(std::string_view name,
                                       VkBuffer buffer,
-                                      VkDeviceSize size)
+                                      VkDeviceSize size,
+                                      std::optional<AccessKind> initial_access,
+                                      VkPipelineStageFlags2 initial_stages)
 {
     buffers_.push_back(RenderGraphBuffer{
         .name = std::string{name},
         .buffer = buffer,
         .size = size,
+        .initial_access = initial_access,
+        .initial_stages = initial_stages,
     });
     return static_cast<std::uint32_t>(buffers_.size() - 1U);
 }
@@ -249,21 +390,25 @@ std::uint32_t RenderGraph::add_pass(std::string_view name)
 void RenderGraph::use_image(std::uint32_t pass,
                             std::uint32_t resource,
                             AccessKind access,
-                            VkPipelineStageFlags2 stages)
+                            VkPipelineStageFlags2 stages,
+                            ImageSubresourceRange range)
 {
     if (pass >= passes_.size() || resource >= resources_.size()) {
         throw std::runtime_error("Render graph use references an invalid id.");
     }
+    range = resolve_range(range, resources_.at(resource).size);
     auto& uses = passes_.at(pass).uses;
-    if (std::ranges::find(uses, resource, &RenderGraphUse::resource) !=
-        uses.end()) {
+    if (std::ranges::any_of(uses, [resource, range](const auto& use) {
+            return use.resource == resource && ranges_overlap(use.range, range);
+        })) {
         throw std::runtime_error(
-            "Render graph image is declared twice in one pass.");
+            "Render graph image uses overlap in one pass.");
     }
     uses.push_back(RenderGraphUse{
         .resource = resource,
         .access = access,
         .stages = stages,
+        .range = range,
     });
 }
 
@@ -287,25 +432,64 @@ void RenderGraph::use_buffer(std::uint32_t pass,
     });
 }
 
-CompiledRenderGraph RenderGraph::compile() const
+CompiledRenderGraph
+RenderGraph::compile(const RenderGraphImageStates& image_states) const
 {
-    CompiledRenderGraph compiled{.passes = passes_};
-    std::vector<ImageState> states{};
+    CompiledRenderGraph compiled{
+        .passes = passes_,
+        .final_image_states = image_states,
+    };
+    auto& tracked_images = compiled.final_image_states.images_;
+    std::vector<std::vector<ImageState>> states{};
     states.reserve(resources_.size());
     for (const auto& resource : resources_) {
-        auto& state = states.emplace_back();
-        state.layout = resource.initial_layout;
-        if (const auto access = resource.initial_access) {
-            state.access.scope =
-                AccessScope{access_stage(*access), access_mask(*access)};
+        const auto [stored, inserted] =
+            tracked_images.try_emplace(resource.image,
+                                       RenderGraphImageStates::Image{
+                                           .aspect = resource.aspect,
+                                           .size = resource.size,
+                                       });
+        const auto first_scope = initial_scope(resource.initial_access);
+        auto& persistent = stored->second;
+        if (inserted) {
+            const auto count =
+                static_cast<std::size_t>(resource.size.mip_levels) *
+                resource.size.array_layers;
+            persistent.subresources.resize(count,
+                                           {.layout = resource.initial_layout,
+                                            .stage = first_scope.stage,
+                                            .access = first_scope.access});
+        } else if (persistent.aspect != resource.aspect ||
+                   persistent.size != resource.size) {
+            throw std::runtime_error("Render graph image metadata changed "
+                                     "without forgetting its state.");
+        }
+        auto& image = states.emplace_back();
+        image.reserve(persistent.subresources.size());
+        for (const auto& subresource : persistent.subresources) {
+            auto& state = image.emplace_back();
+            state.layout = subresource.layout;
+            state.access.scope = {subresource.stage, subresource.access};
+            state.access.read_source = {subresource.read_source_stage,
+                                        subresource.read_source_access};
+            if (resource.initial_access == AccessKind::present) {
+                // A newly acquired image always waits on the acquire semaphore.
+                state.access = AccessState{.scope = first_scope};
+            }
         }
     }
-    std::vector<AccessState> buffer_states(buffers_.size());
+    std::vector<AccessState> buffer_states{};
+    buffer_states.reserve(buffers_.size());
+    for (const auto& buffer : buffers_) {
+        buffer_states.push_back(
+            AccessState{.scope = initial_scope(buffer.initial_access,
+                                               buffer.initial_stages)});
+    }
 
     for (const auto& pass : passes_) {
         for (const auto& use : pass.uses) {
             const auto& resource = resources_.at(use.resource);
-            auto& previous = states.at(use.resource);
+            auto& image = states.at(use.resource);
             const auto next_layout = access_layout(use.access, resource.aspect);
             const AccessScope next{
                 .stage = use.stages != VK_PIPELINE_STAGE_2_NONE
@@ -313,29 +497,54 @@ CompiledRenderGraph RenderGraph::compile() const
                              : access_stage(use.access),
                 .access = access_mask(use.access),
             };
-            const bool emit_barrier = previous.layout != next_layout ||
-                                      has_hazard(previous.access.scope, next);
-            if (emit_barrier) {
-                compiled.barriers.push_back(CompiledImageBarrier{
-                    .resource_name = resource.name,
-                    .producer_pass = std::string{previous.access.producer},
-                    .consumer_pass = pass.name,
-                    .image = resource.image,
-                    .aspect = resource.aspect,
-                    .old_layout = previous.layout,
-                    .new_layout = next_layout,
-                    .src_stage = previous.access.scope.stage,
-                    .src_access = previous.access.scope.access,
-                    .dst_stage = next.stage,
-                    .dst_access = next.access,
-                });
+            const auto& range = use.range;
+            const auto end_mip = range.base_mip_level + range.level_count;
+            const auto end_layer = range.base_array_layer + range.layer_count;
+            for (auto mip = range.base_mip_level; mip < end_mip; ++mip) {
+                const auto first_cell =
+                    static_cast<std::size_t>(mip) * resource.size.array_layers;
+                for (auto layer = range.base_array_layer; layer < end_layer;
+                     ++layer) {
+                    auto& previous = image.at(first_cell + layer);
+                    const bool needs_visibility =
+                        needs_read_visibility(previous.access, next);
+                    const bool emit_barrier =
+                        previous.layout != next_layout ||
+                        has_hazard(previous.access.scope, next) ||
+                        needs_visibility;
+                    if (emit_barrier) {
+                        const auto source =
+                            needs_visibility
+                                ? join_scopes(previous.access.scope,
+                                              previous.access.read_source)
+                                : previous.access.scope;
+                        compiled.barriers.push_back(CompiledImageBarrier{
+                            .resource_name = resource.name,
+                            .producer_pass =
+                                std::string{previous.access.producer},
+                            .consumer_pass = pass.name,
+                            .image = resource.image,
+                            .range = {.aspectMask = resource.aspect,
+                                      .baseMipLevel = mip,
+                                      .levelCount = 1,
+                                      .baseArrayLayer = layer,
+                                      .layerCount = 1},
+                            .old_layout = previous.layout,
+                            .new_layout = next_layout,
+                            .src_stage = source.stage,
+                            .src_access = source.access,
+                            .dst_stage = next.stage,
+                            .dst_access = next.access,
+                        });
+                    }
+                    previous.layout = next_layout;
+                    advance_access(previous.access,
+                                   next,
+                                   pass.name,
+                                   compiled.barriers,
+                                   emit_barrier);
+                }
             }
-            previous.layout = next_layout;
-            advance_access(previous.access,
-                           next,
-                           pass.name,
-                           compiled.barriers,
-                           emit_barrier);
         }
 
         for (const auto& use : pass.buffer_uses) {
@@ -366,6 +575,25 @@ CompiledRenderGraph RenderGraph::compile() const
         }
     }
 
+    for (std::size_t index = 0; index < resources_.size(); ++index) {
+        auto& persistent = tracked_images.at(resources_.at(index).image);
+        std::ranges::transform(
+            states.at(index),
+            persistent.subresources.begin(),
+            [](const auto& state) {
+                return RenderGraphImageStates::Subresource{
+                    .layout = state.layout,
+                    .stage = state.access.scope.stage,
+                    .access = state.access.scope.access,
+                    .read_source_stage = state.access.read_source.stage,
+                    .read_source_access = state.access.read_source.access,
+                };
+            });
+    }
+    // Reader groups can widen barriers during compilation. Merge only after
+    // those scopes are final and their vector indices are no longer used.
+    merge_image_barriers(compiled.barriers, combine_layers);
+    merge_image_barriers(compiled.barriers, combine_mips);
     return compiled;
 }
 

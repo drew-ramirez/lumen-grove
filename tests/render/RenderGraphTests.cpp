@@ -429,3 +429,202 @@ TEST_CASE("Render graph rejects duplicate resource declarations in a pass",
     CHECK_THROWS(
         graph.use_buffer(pass, buffer, AccessKind::storage_buffer_read));
 }
+
+TEST_CASE("Render graph merges adjacent subresources with equal dependencies",
+          "[render][graph]")
+{
+    using lg::render::AccessKind;
+    using lg::render::RenderGraph;
+    RenderGraph graph{};
+    const auto image = graph.add_image("array image",
+                                       fake_image(1),
+                                       VK_IMAGE_ASPECT_COLOR_BIT,
+                                       VK_IMAGE_LAYOUT_UNDEFINED,
+                                       std::nullopt,
+                                       {.mip_levels = 3, .array_layers = 4});
+    const auto pass = graph.add_pass("sample texture");
+    graph.use_image(pass,
+                    image,
+                    AccessKind::sampled_read,
+                    VK_PIPELINE_STAGE_2_NONE,
+                    {.base_mip_level = 1, .base_array_layer = 1});
+
+    const auto compiled = graph.compile();
+    const auto barriers = compiled.barriers_for_pass("sample texture");
+    REQUIRE(barriers.size() == 1);
+    CHECK(barriers.front().range.aspectMask == VK_IMAGE_ASPECT_COLOR_BIT);
+    CHECK(barriers.front().range.baseMipLevel == 1);
+    CHECK(barriers.front().range.levelCount == 2);
+    CHECK(barriers.front().range.baseArrayLayer == 1);
+    CHECK(barriers.front().range.layerCount == 3);
+}
+
+TEST_CASE("Render graph tracks mip and layer layouts across submissions",
+          "[render][graph]")
+{
+    using lg::render::AccessKind;
+    using lg::render::ImageSubresourceSize;
+    using lg::render::RenderGraph;
+    const auto texture = fake_image(1);
+    constexpr ImageSubresourceSize size{.mip_levels = 2, .array_layers = 2};
+    RenderGraph first{};
+    const auto image = first.add_image("texture",
+                                       texture,
+                                       VK_IMAGE_ASPECT_COLOR_BIT,
+                                       VK_IMAGE_LAYOUT_UNDEFINED,
+                                       std::nullopt,
+                                       size);
+    const auto init = first.add_pass("Initialize texture");
+    first.use_image(init,
+                    image,
+                    AccessKind::storage_image_write,
+                    VK_PIPELINE_STAGE_2_NONE,
+                    {.level_count = 1});
+    first.use_image(init,
+                    image,
+                    AccessKind::color_attachment_write,
+                    VK_PIPELINE_STAGE_2_NONE,
+                    {.base_mip_level = 1, .base_array_layer = 1});
+    CHECK_THROWS(first.use_image(init, image, AccessKind::sampled_read));
+    CHECK_THROWS(first.use_image(init,
+                                 image,
+                                 AccessKind::sampled_read,
+                                 VK_PIPELINE_STAGE_2_NONE,
+                                 {.base_mip_level = 1, .level_count = 2}));
+
+    const auto submitted = first.compile();
+    RenderGraph next{};
+    const auto persisted = next.add_image("texture",
+                                          texture,
+                                          VK_IMAGE_ASPECT_COLOR_BIT,
+                                          VK_IMAGE_LAYOUT_UNDEFINED,
+                                          std::nullopt,
+                                          size);
+    const auto sample = next.add_pass("Sample texture");
+    next.use_image(sample, persisted, AccessKind::sampled_read);
+
+    const auto compiled = next.compile(submitted.final_image_states);
+    const auto barriers = compiled.barriers_for_pass("Sample texture");
+    REQUIRE(barriers.size() == 3);
+    CHECK(barriers[0].old_layout == VK_IMAGE_LAYOUT_GENERAL);
+    CHECK(barriers[0].src_stage == VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT);
+    CHECK(barriers[0].src_access == VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
+    CHECK(barriers[0].range.baseMipLevel == 0);
+    CHECK(barriers[0].range.layerCount == 2);
+    CHECK(barriers[1].old_layout == VK_IMAGE_LAYOUT_UNDEFINED);
+    CHECK(barriers[1].range.baseMipLevel == 1);
+    CHECK(barriers[1].range.baseArrayLayer == 0);
+    CHECK(barriers[2].old_layout == VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+    CHECK(barriers[2].src_access == VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
+    CHECK(barriers[2].range.baseMipLevel == 1);
+    CHECK(barriers[2].range.baseArrayLayer == 1);
+}
+
+TEST_CASE("Render graph preserves unused swapchain image state until forgotten",
+          "[render][graph]")
+{
+    using lg::render::AccessKind;
+    using lg::render::RenderGraph;
+    using lg::render::RenderGraphImageStates;
+    const auto record = [](VkImage image,
+                           const RenderGraphImageStates& previous) {
+        RenderGraph graph{};
+        const auto resource = graph.add_image("swapchain",
+                                              image,
+                                              VK_IMAGE_ASPECT_COLOR_BIT,
+                                              VK_IMAGE_LAYOUT_UNDEFINED,
+                                              AccessKind::present);
+        const auto draw = graph.add_pass("draw");
+        graph.use_image(draw, resource, AccessKind::color_attachment_write);
+        const auto present = graph.add_pass("present");
+        graph.use_image(present, resource, AccessKind::present);
+        return graph.compile(previous);
+    };
+    const auto first_image = fake_image(1);
+    const auto second_image = fake_image(2);
+    const auto first = record(first_image, {});
+    const auto second = record(second_image, first.final_image_states);
+    auto third = record(first_image, second.final_image_states);
+    const auto reused = third.barriers_for_pass("draw");
+    REQUIRE(reused.size() == 1);
+    CHECK(reused.front().old_layout == VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
+    CHECK(reused.front().src_stage ==
+          VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT);
+    CHECK(reused.front().src_access == VK_ACCESS_2_NONE);
+
+    third.final_image_states.forget(first_image);
+    const auto recreated = record(first_image, third.final_image_states);
+    const auto fresh = recreated.barriers_for_pass("draw");
+    REQUIRE(fresh.size() == 1);
+    CHECK(fresh.front().old_layout == VK_IMAGE_LAYOUT_UNDEFINED);
+    CHECK(fresh.front().src_stage ==
+          VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT);
+}
+
+TEST_CASE("Render graph extends persistent visibility to another reader stage",
+          "[render][graph]")
+{
+    using lg::render::AccessKind;
+    using lg::render::RenderGraph;
+    const auto texture = fake_image(1);
+    RenderGraph first{};
+    const auto image = first.add_image("texture",
+                                       texture,
+                                       VK_IMAGE_ASPECT_COLOR_BIT,
+                                       VK_IMAGE_LAYOUT_UNDEFINED);
+    const auto write = first.add_pass("write");
+    first.use_image(write, image, AccessKind::storage_image_write);
+    const auto read = first.add_pass("vertex");
+    first.use_image(read,
+                    image,
+                    AccessKind::sampled_read,
+                    VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT);
+    const auto submitted = first.compile();
+
+    RenderGraph next{};
+    const auto persisted = next.add_image("texture",
+                                          texture,
+                                          VK_IMAGE_ASPECT_COLOR_BIT,
+                                          VK_IMAGE_LAYOUT_UNDEFINED);
+    const auto sample = next.add_pass("fragment");
+    next.use_image(sample, persisted, AccessKind::sampled_read);
+    const auto compiled = next.compile(submitted.final_image_states);
+    const auto barriers = compiled.barriers_for_pass("fragment");
+    REQUIRE(barriers.size() == 1);
+    CHECK(barriers.front().old_layout ==
+          VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    CHECK(barriers.front().new_layout == barriers.front().old_layout);
+    CHECK((barriers.front().src_stage &
+           VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT) != 0);
+    CHECK((barriers.front().src_access &
+           VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT) != 0);
+    CHECK(barriers.front().dst_stage ==
+          VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT);
+}
+
+TEST_CASE("Render graph seeds imported buffer hazards across submissions",
+          "[render][graph]")
+{
+    using lg::render::AccessKind;
+    using lg::render::RenderGraph;
+    constexpr auto initial_stages = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT |
+                                    VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT;
+    RenderGraph graph{};
+    const auto particles =
+        graph.add_buffer("particles",
+                         fake_buffer(1),
+                         4096,
+                         AccessKind::storage_buffer_read_write,
+                         initial_stages);
+    const auto update = graph.add_pass("update");
+    graph.use_buffer(update, particles, AccessKind::storage_buffer_read_write);
+
+    const auto compiled = graph.compile();
+    const auto barriers = compiled.buffer_barriers_for_pass("update");
+    REQUIRE(barriers.size() == 1);
+    CHECK(barriers.front().src_stage == initial_stages);
+    CHECK(barriers.front().src_access ==
+          (VK_ACCESS_2_SHADER_STORAGE_READ_BIT |
+           VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT));
+    CHECK(barriers.front().dst_stage == VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT);
+}
