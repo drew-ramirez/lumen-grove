@@ -138,36 +138,29 @@ int Application::run(vk::ValidationReport* report)
             assets::asset_path("textures/material_viewer/boombox/"
                                "BoomBox_normal.png"),
             "material viewer normal texture");
-        require_existing_file(std::filesystem::path{LG_SHADER_DIR} /
-                                  "raster/textured.vert.spv",
+        require_existing_file(assets::shader_path("raster/textured.vert.spv"),
                               "textured vertex shader");
-        require_existing_file(std::filesystem::path{LG_SHADER_DIR} /
-                                  "raster/textured.frag.spv",
+        require_existing_file(assets::shader_path("raster/textured.frag.spv"),
                               "textured fragment shader");
-        require_existing_file(std::filesystem::path{LG_SHADER_DIR} /
-                                  "raster/shadow_depth.vert.spv",
-                              "shadow depth vertex shader");
-        require_existing_file(std::filesystem::path{LG_SHADER_DIR} /
-                                  "raster/skybox.vert.spv",
+        require_existing_file(
+            assets::shader_path("raster/shadow_depth.vert.spv"),
+            "shadow depth vertex shader");
+        require_existing_file(assets::shader_path("raster/skybox.vert.spv"),
                               "skybox vertex shader");
-        require_existing_file(std::filesystem::path{LG_SHADER_DIR} /
-                                  "raster/skybox.frag.spv",
+        require_existing_file(assets::shader_path("raster/skybox.frag.spv"),
                               "skybox fragment shader");
-        require_existing_file(std::filesystem::path{LG_SHADER_DIR} /
-                                  "post/fullscreen.vert.spv",
+        require_existing_file(assets::shader_path("post/fullscreen.vert.spv"),
                               "fullscreen post vertex shader");
-        require_existing_file(std::filesystem::path{LG_SHADER_DIR} /
-                                  "post/tonemap.frag.spv",
+        require_existing_file(assets::shader_path("post/tonemap.frag.spv"),
                               "tone map fragment shader");
-        require_existing_file(std::filesystem::path{LG_SHADER_DIR} /
-                                  "post/bright_extract.frag.spv",
-                              "bright extract fragment shader");
-        require_existing_file(std::filesystem::path{LG_SHADER_DIR} /
-                                  "post/blur.frag.spv",
+        require_existing_file(
+            assets::shader_path("post/bright_extract.frag.spv"),
+            "bright extract fragment shader");
+        require_existing_file(assets::shader_path("post/blur.frag.spv"),
                               "bloom blur fragment shader");
-        require_existing_file(std::filesystem::path{LG_SHADER_DIR} /
-                                  "compute/first_image.comp.spv",
-                              "first compute image shader");
+        require_existing_file(
+            assets::shader_path("compute/first_image.comp.spv"),
+            "first compute image shader");
         if (config_.scene_path) {
             assets::validate_scene_file_assets(*config_.scene_path, {});
             log().info("Smoke validated authored scene '{}'.",
@@ -203,6 +196,7 @@ int Application::run(vk::ValidationReport* report)
                           .scene_path = config_.scene_path,
                       }};
     FrameTimer timer{};
+    FixedStepClock simulation_clock{};
 
     std::uint32_t rendered_frames = 0;
     while (!window.should_close()) {
@@ -211,19 +205,29 @@ int Application::run(vk::ValidationReport* report)
         }
 
         window.poll_events();
-        if (window.input().is_key_down(Key::escape)) {
+        if (window.input().key_pressed(Key::escape)) {
             window.request_close();
         }
-
-        const auto frame_time = timer.tick();
+        if (window.should_close()) {
+            break;
+        }
         if (window.is_minimized()) {
             renderer.wait_idle();
             window.wait_events();
+            timer.reset_delta();
             continue;
         }
 
+        const auto frame_time = timer.tick();
+        const auto simulation =
+            simulation_clock.advance(frame_time.delta_seconds);
+        for (std::uint32_t step = 0; step < simulation.steps; ++step) {
+            renderer.fixed_update(FixedStepClock::timestep_seconds,
+                                  window.input().latch_tick());
+        }
         if (renderer.draw_frame(frame_time.delta_seconds,
-                                frame_time.elapsed_seconds)) {
+                                simulation.elapsed_seconds,
+                                simulation.interpolation_alpha)) {
             ++rendered_frames;
         }
     }

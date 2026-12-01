@@ -1,12 +1,12 @@
 #include "passes/ToneMapPass.hpp"
 
+#include "assets/AssetPaths.hpp"
 #include "render/DescriptorModel.hpp"
 #include "vk/DebugUtils.hpp"
 #include "vk/Device.hpp"
 
 #include <array>
 #include <cstdint>
-#include <filesystem>
 #include <stdexcept>
 #include <utility>
 
@@ -38,11 +38,6 @@ static_assert(sizeof(ToneMapPushConstants) == 16);
     }
 }
 
-std::filesystem::path shader_path(const char* relative_path)
-{
-    return std::filesystem::path{LG_SHADER_DIR} / relative_path;
-}
-
 void check_vk(VkResult result, const char* message)
 {
     if (result != VK_SUCCESS) {
@@ -56,8 +51,8 @@ ToneMapPass::ToneMapPass(const vk::Device& device,
                          VkFormat color_format,
                          VkPipelineCache pipeline_cache)
     : device_{device.logical_device()},
-      vertex_shader_{device_, shader_path("post/fullscreen.vert.spv")},
-      fragment_shader_{device_, shader_path("post/tonemap.frag.spv")}
+      vertex_shader_{device_, assets::shader_path("post/fullscreen.vert.spv")},
+      fragment_shader_{device_, assets::shader_path("post/tonemap.frag.spv")}
 {
     create_sampler();
     create_layout();

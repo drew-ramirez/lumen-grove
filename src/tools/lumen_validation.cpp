@@ -273,11 +273,10 @@ void draw_and_read_back(const lg::vk::Device& device,
         },
     };
     const auto vk_device = device.logical_device();
-    const std::filesystem::path shader_dir{LG_SHADER_DIR};
     const lg::vk::ShaderModule vertex_shader{
-        vk_device, shader_dir / "raster/validation_depth.vert.spv"};
+        vk_device, lg::assets::shader_path("raster/validation_depth.vert.spv")};
     const lg::vk::ShaderModule fragment_shader{
-        vk_device, shader_dir / "raster/triangle.frag.spv"};
+        vk_device, lg::assets::shader_path("raster/triangle.frag.spv")};
     const lg::vk::ShaderInterfaceSpec shader_spec{
         .name = "Validation depth",
         .push_constants = {{.stages = depth_draw_range.stageFlags,
@@ -680,14 +679,16 @@ void verify_scene_switch(const lg::ApplicationConfig& config,
         }};
 
     constexpr double frame_time = 1.0 / 60.0;
+    double simulation_time = 0.0;
     const auto draw_until = [&](std::uint32_t target) {
         for (std::uint64_t attempt = 0;
              report.rendered_frames < target &&
              attempt < static_cast<std::uint64_t>(target) + 16;
              ++attempt) {
             window.poll_events();
-            if (renderer.draw_frame(frame_time,
-                                    frame_time * report.rendered_frames)) {
+            renderer.fixed_update(frame_time, window.input().latch_tick());
+            simulation_time += frame_time;
+            if (renderer.draw_frame(frame_time, simulation_time, 1.0)) {
                 ++report.rendered_frames;
             }
         }

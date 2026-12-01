@@ -1,6 +1,7 @@
 #pragma once
 
 #include "assets/AssetManager.hpp"
+#include "audio/AudioWorld.hpp"
 #include "passes/BloomPass.hpp"
 #include "passes/ClearPass.hpp"
 #include "passes/ComputeImagePass.hpp"
@@ -10,6 +11,7 @@
 #include "passes/SkyboxPass.hpp"
 #include "passes/ToneMapPass.hpp"
 #include "passes/TrianglePass.hpp"
+#include "physics/PhysicsWorld.hpp"
 #include "platform/Window.hpp"
 #include "render/Camera.hpp"
 #include "render/ImGuiLayer.hpp"
@@ -63,7 +65,11 @@ class Renderer {
 
     void load_gltf_scene(const std::filesystem::path& path);
     void load_scene(const std::filesystem::path& path);
-    [[nodiscard]] bool draw_frame(double delta_seconds, double elapsed_seconds);
+    void fixed_update(double timestep, const InputTick& input);
+    [[nodiscard]] bool
+    draw_frame(double delta_seconds,
+               double elapsed_seconds,
+               std::optional<double> interpolation = std::nullopt);
     void wait_idle() const;
     [[nodiscard]] const render::RendererStats& stats() const noexcept
     {
@@ -81,7 +87,7 @@ class Renderer {
     [[nodiscard]] passes::MeshPass::Descriptors prepare_mesh_descriptors(
         std::span<const render::MaterialHandle> scene_materials) const;
     void activate_scene(assets::GltfSceneAssets candidate,
-                        std::string_view path,
+                        const std::filesystem::path& path,
                         std::string_view source);
     void destroy_frame_contexts() noexcept;
     void destroy_swapchain_sync() noexcept;
@@ -90,8 +96,11 @@ class Renderer {
     void frame_camera_to_scene(glm::vec4 bounds_sphere);
     [[nodiscard]] scene::Scene& active_scene();
     [[nodiscard]] const scene::Scene& active_scene() const;
-    [[nodiscard]] CameraGpuData update_camera_buffer(vk::FrameContext& frame,
-                                                     double delta_seconds);
+    void update_camera(double delta_seconds, const InputTick& input);
+    [[nodiscard]] CameraGpuData
+    update_camera_buffer(vk::FrameContext& frame,
+                         double delta_seconds,
+                         std::optional<double> interpolation);
     void update_lighting_buffer(vk::FrameContext& frame);
     [[nodiscard]] render::ShadowGpuData
     update_shadow_buffer(vk::FrameContext& frame,
@@ -112,6 +121,8 @@ class Renderer {
     vk::Allocator allocator_;
     vk::Swapchain swapchain_;
     assets::AssetManager asset_manager_;
+    physics::PhysicsWorld physics_{};
+    audio::AudioWorld audio_{};
     vk::PipelineCache pipeline_cache_{};
     assets::MaterialViewerAssets material_viewer_assets_{};
     assets::GltfSceneAssets scene_assets_{};
@@ -136,7 +147,9 @@ class Renderer {
     std::uint64_t completed_submission_{0};
     std::vector<VkSemaphore> image_render_finished_{};
     Camera camera_{};
+    Camera previous_camera_{};
     CameraController camera_controller_{};
+    double simulation_seconds_{0.0};
     tools::GpuFrameProfile gpu_profile_{};
     render::RendererStats stats_{};
     render::ShadowSettings shadow_settings_{};

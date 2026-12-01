@@ -1,5 +1,6 @@
 #include "passes/ParticlePass.hpp"
 
+#include "assets/AssetPaths.hpp"
 #include "render/RenderState.hpp"
 #include "vk/DebugUtils.hpp"
 #include "vk/Device.hpp"
@@ -8,7 +9,6 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <filesystem>
 #include <span>
 #include <stdexcept>
 #include <utility>
@@ -39,11 +39,6 @@ struct ParticleRenderPushConstants {
 
 static_assert(sizeof(ParticleRenderPushConstants) == 16);
 
-std::filesystem::path shader_path(const char* relative_path)
-{
-    return std::filesystem::path{LG_SHADER_DIR} / relative_path;
-}
-
 [[nodiscard]] bool same_settings(const compute::ParticleSimSettings& left,
                                  const compute::ParticleSimSettings& right)
 {
@@ -64,9 +59,9 @@ ParticlePass::ParticlePass(const vk::Device& device,
     : device_{device.logical_device()}, allocator_{&allocator},
       pipeline_cache_{&pipeline_cache},
       vertex_shader_{device_,
-                     shader_path("raster/particle_billboard.vert.spv")},
-      fragment_shader_{device_,
-                       shader_path("raster/particle_billboard.frag.spv")}
+                     assets::shader_path("raster/particle_billboard.vert.spv")},
+      fragment_shader_{
+          device_, assets::shader_path("raster/particle_billboard.frag.spv")}
 {
     create_pipelines(color_format, depth_format);
     storage_ = create_storage(current_settings_);
@@ -208,7 +203,8 @@ void ParticlePass::create_pipelines(VkFormat color_format,
     update_pipeline_ =
         compute::ComputePipeline{compute::ComputePipelineCreateInfo{
             .device = device_,
-            .shader_path = shader_path("compute/particle_update.comp.spv"),
+            .shader_path =
+                assets::shader_path("compute/particle_update.comp.spv"),
             .descriptor_bindings = bindings,
             .push_constant_ranges = std::span{&update_push_constants, 1},
             .shader_interface = &update_shader_spec,

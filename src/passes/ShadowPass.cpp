@@ -1,5 +1,6 @@
 #include "passes/ShadowPass.hpp"
 
+#include "assets/AssetPaths.hpp"
 #include "render/DescriptorModel.hpp"
 #include "render/Mesh.hpp"
 #include "render/RenderState.hpp"
@@ -12,7 +13,6 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <filesystem>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -25,11 +25,6 @@ struct ShadowPushConstants {
     glm::mat4 light_view_projection{1.0F};
     glm::mat4 model{1.0F};
 };
-
-std::filesystem::path shader_path(const char* relative_path)
-{
-    return std::filesystem::path{LG_SHADER_DIR} / relative_path;
-}
 
 [[nodiscard]] VkSampler create_shadow_sampler(VkDevice device)
 {
@@ -195,7 +190,8 @@ ShadowPass::ShadowPass(const vk::Device& device,
               .debug_name = "Directional Shadow Map",
           },
       },
-      vertex_shader_{device_, shader_path("raster/shadow_depth.vert.spv")}
+      vertex_shader_{device_,
+                     assets::shader_path("raster/shadow_depth.vert.spv")}
 {
     const auto binding = render::vertex_binding_description();
     const VkVertexInputAttributeDescription position_attribute{
@@ -240,10 +236,10 @@ void ShadowPass::initialize_masked(VkDescriptorSetLayout material_layout,
             "Masked shadows require a material layout.");
     }
 
-    const vk::ShaderModule vertex{device_,
-                                  shader_path("raster/shadow_mask.vert.spv")};
-    const vk::ShaderModule fragment{device_,
-                                    shader_path("raster/shadow_mask.frag.spv")};
+    const vk::ShaderModule vertex{
+        device_, assets::shader_path("raster/shadow_mask.vert.spv")};
+    const vk::ShaderModule fragment{
+        device_, assets::shader_path("raster/shadow_mask.frag.spv")};
     empty_layout_ =
         vk::DescriptorSetLayout{device_, {}, "Shadow Empty Set Layout"};
     const std::array layouts{empty_layout_.handle(), material_layout};

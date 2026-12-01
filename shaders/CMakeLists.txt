@@ -141,6 +141,11 @@ add_custom_target(compile_playground_shaders
 add_custom_target(compile_shaders)
 add_dependencies(compile_shaders compile_core_shaders compile_playground_shaders)
 
+set(LUMEN_GROVE_CORE_SPIRV_OUTPUTS
+    ${LUMEN_GROVE_CORE_SPIRV_OUTPUTS} PARENT_SCOPE)
+set(LUMEN_GROVE_PLAYGROUND_SPIRV_OUTPUTS
+    ${LUMEN_GROVE_PLAYGROUND_SPIRV_OUTPUTS} PARENT_SCOPE)
+
 find_program(SPIRV_VAL_EXE
     NAMES spirv-val spirv-val.exe
     HINTS "$ENV{VULKAN_SDK}/Bin")

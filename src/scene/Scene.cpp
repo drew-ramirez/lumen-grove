@@ -1,6 +1,5 @@
 #include "scene/Scene.hpp"
 
-#include "render/Mesh.hpp"
 #include "scene/Transform.hpp"
 
 #include <algorithm>
@@ -220,12 +219,21 @@ render::LightingGpuData SceneWorld::lighting_gpu_data() const
     return render::build_lighting_gpu_data(directional_lights_, point_lights_);
 }
 
-std::vector<glm::mat4> SceneWorld::world_matrices(double elapsed_seconds) const
+std::vector<glm::mat4>
+SceneWorld::world_matrices(double elapsed_seconds,
+                           std::span<const WorldTransform> overrides) const
 {
     std::vector<glm::mat4> matrices(renderables_.size(), glm::mat4{1.0F});
     std::vector<bool> resolved(renderables_.size(), false);
     std::vector<std::uint32_t> ancestry{};
 
+    for (const auto& transform : overrides) {
+        const auto index = dense_index(transform.entity);
+        if (index != no_entity) {
+            matrices[index] = transform.matrix;
+            resolved[index] = true;
+        }
+    }
     for (std::uint32_t index = 0; index < renderables_.size(); ++index) {
         auto cursor = index;
         while (cursor != no_entity && !resolved[cursor]) {
@@ -252,9 +260,10 @@ std::vector<glm::mat4> SceneWorld::world_matrices(double elapsed_seconds) const
 
 std::vector<render::DrawPacket>
 SceneWorld::build_draw_packets(const MeshResolver& resolve_mesh,
-                               double elapsed_seconds) const
+                               double elapsed_seconds,
+                               std::span<const WorldTransform> overrides) const
 {
-    const auto matrices = world_matrices(elapsed_seconds);
+    const auto matrices = world_matrices(elapsed_seconds, overrides);
     std::vector<std::size_t> draw_order(renderables_.size());
     std::iota(draw_order.begin(), draw_order.end(), std::size_t{0});
     std::stable_sort(draw_order.begin(),

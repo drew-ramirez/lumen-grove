@@ -1,5 +1,6 @@
 #include "app/MaterialViewer.hpp"
 
+#include "assets/AssetPaths.hpp"
 #include <array>
 #include <numbers>
 
@@ -54,8 +55,7 @@ std::span<const MaterialViewerPreset> material_viewer_presets() noexcept
 
 std::filesystem::path material_viewer_preset_path()
 {
-    return std::filesystem::path{LG_SOURCE_DIR} /
-           "data/scenes/material_viewer.json";
+    return assets::data_path("scenes/material_viewer.json");
 }
 
 scene::Scene create_material_viewer_scene(const scene::SceneMeshHandles& meshes)

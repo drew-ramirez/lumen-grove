@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
@@ -21,6 +22,7 @@
 #include <string>
 #include <utility>
 
+#include <glm/common.hpp>
 #include <glm/vec3.hpp>
 
 namespace lg {
@@ -190,25 +192,39 @@ Renderer::~Renderer()
 
 void Renderer::load_gltf_scene(const std::filesystem::path& path)
 {
-    const auto scene_path = path_utf8(path);
-    activate_scene(
-        asset_manager_.load_gltf_scene_assets(path), scene_path, "glTF");
+    activate_scene(asset_manager_.load_gltf_scene_assets(path), path, "glTF");
 }
 
 void Renderer::load_scene(const std::filesystem::path& path)
 {
-    const auto scene_path = path_utf8(path);
     activate_scene(
         asset_manager_.load_scene_assets(path, material_viewer_assets_.meshes),
-        scene_path,
+        path,
         "authored");
 }
 
 void Renderer::activate_scene(assets::GltfSceneAssets candidate,
-                              std::string_view path,
+                              const std::filesystem::path& path,
                               std::string_view source)
 {
+    physics::PhysicsWorld next_physics;
+    audio::AudioWorld next_audio;
+    std::vector<glm::mat4> next_audio_matrices;
+    std::string display_path;
+    bool audio_stopped = false;
     try {
+        display_path = path_utf8(path);
+        const auto* next_scene = asset_manager_.scene(candidate.scene);
+        if (next_scene == nullptr) {
+            throw std::runtime_error("Cannot activate an invalid scene.");
+        }
+        next_physics = physics::PhysicsWorld{*next_scene, simulation_seconds_};
+        next_audio = audio::AudioWorld{*next_scene, path};
+        if (next_audio.voice_count() != 0) {
+            const auto poses = next_physics.transforms(1.0);
+            next_audio_matrices =
+                next_scene->world_matrices(simulation_seconds_, poses);
+        }
         auto descriptors = prepare_mesh_descriptors(candidate.materials);
         std::shared_ptr<passes::MeshPass::Descriptors> retired;
         if (last_submission_ > completed_submission_) {
@@ -216,6 +232,8 @@ void Renderer::activate_scene(assets::GltfSceneAssets candidate,
             deferred_deletions_.retire(
                 last_submission_, [retired]() mutable { retired.reset(); });
         }
+        audio_.stop();
+        audio_stopped = true;
         if (scene_assets_.bundle.is_valid()) {
             (void)asset_manager_.unload_bundle(scene_assets_.bundle,
                                                deferred_deletions_,
@@ -229,13 +247,19 @@ void Renderer::activate_scene(assets::GltfSceneAssets candidate,
             *retired = std::move(previous);
         }
     } catch (...) {
+        next_audio = audio::AudioWorld{};
         (void)asset_manager_.unload_bundle(
             candidate.bundle, deferred_deletions_, 0);
+        if (audio_stopped) {
+            audio_.start();
+        }
         throw;
     }
 
     scene_handle_ = candidate.scene;
     scene_assets_ = std::move(candidate);
+    physics_ = std::move(next_physics);
+    audio_ = std::move(next_audio);
     frame_camera_to_scene(scene_assets_.stats.bounds_sphere);
     if (const auto exposure = active_scene().metadata().exposure) {
         tone_map_settings_.exposure = *exposure;
@@ -246,10 +270,16 @@ void Renderer::activate_scene(assets::GltfSceneAssets candidate,
     log().info("Loaded {} scene '{}' with {} primitive(s), {} material(s), "
                "and {} texture reference(s).",
                source,
-               path,
+               display_path,
                scene_assets_.stats.primitive_count,
                scene_assets_.stats.material_count,
                scene_assets_.stats.texture_count);
+    if (audio_.voice_count() != 0) {
+        const auto basis = camera_basis(camera_);
+        audio_.update(
+            next_audio_matrices, camera_.position, basis.forward, basis.up);
+        audio_.start();
+    }
 }
 
 passes::MeshPass::Descriptors Renderer::prepare_mesh_descriptors(
@@ -263,7 +293,28 @@ passes::MeshPass::Descriptors Renderer::prepare_mesh_descriptors(
                                           skybox_pass_.lighting());
 }
 
-bool Renderer::draw_frame(double delta_seconds, double elapsed_seconds)
+void Renderer::fixed_update(double timestep, const InputTick& input)
+{
+    if (!std::isfinite(timestep) || timestep <= 0.0) {
+        throw std::invalid_argument(
+            "Fixed tick duration must be finite and positive.");
+    }
+    simulation_seconds_ += timestep;
+    previous_camera_ = camera_;
+    update_camera(timestep, input);
+    const auto& scene = active_scene();
+    physics_.step(scene, simulation_seconds_, timestep);
+    if (audio_.voice_count() != 0) {
+        const auto poses = physics_.transforms(1.0);
+        const auto matrices = scene.world_matrices(simulation_seconds_, poses);
+        const auto basis = camera_basis(camera_);
+        audio_.update(matrices, camera_.position, basis.forward, basis.up);
+    }
+}
+
+bool Renderer::draw_frame(double delta_seconds,
+                          double elapsed_seconds,
+                          std::optional<double> interpolation)
 {
     if (window_.consume_framebuffer_resized()) {
         recreate_swapchain();
@@ -378,13 +429,16 @@ bool Renderer::draw_frame(double delta_seconds, double elapsed_seconds)
                            simulation_step,
                            deferred_deletions_,
                            last_submission_);
-    const auto camera_data = update_camera_buffer(frame, delta_seconds);
+    const auto camera_data =
+        update_camera_buffer(frame, delta_seconds, interpolation);
     update_lighting_buffer(frame);
+    const auto poses = physics_.transforms(interpolation.value_or(1.0));
     const auto draws = scene.build_draw_packets(
         [this](render::MeshHandle handle) {
             return asset_manager_.mesh(handle);
         },
-        elapsed_seconds);
+        elapsed_seconds,
+        poses);
     const auto shadow_data = update_shadow_buffer(frame, draws);
     mesh_pass_.upload_material_data();
     imgui_layer_->build_light_gizmos(camera_data,
@@ -739,6 +793,7 @@ void Renderer::frame_camera_to_scene(glm::vec4 bounds_sphere)
     camera_.near_plane = std::max(0.01F, radius / 1000.0F);
     camera_.far_plane = std::max(1000.0F, radius * 8.0F);
     camera_controller_.move_speed = std::max(3.0F, radius * 0.75F);
+    previous_camera_ = camera_;
 }
 
 scene::Scene& Renderer::active_scene()
@@ -759,11 +814,9 @@ const scene::Scene& Renderer::active_scene() const
     return *scene;
 }
 
-CameraGpuData Renderer::update_camera_buffer(vk::FrameContext& frame,
-                                             double delta_seconds)
+void Renderer::update_camera(double delta_seconds, const InputTick& input)
 {
-    auto& input = window_.input();
-    const auto cursor_delta = input.consume_cursor_delta();
+    const auto cursor_delta = input.cursor_delta();
     const bool keyboard_blocked = imgui_layer_->wants_keyboard();
     const bool mouse_blocked = imgui_layer_->wants_mouse();
     const CameraControlState controls{
@@ -783,11 +836,34 @@ CameraGpuData Renderer::update_camera_buffer(vk::FrameContext& frame,
         .delta_seconds = static_cast<float>(delta_seconds),
     };
     update_fly_camera(camera_, controls, camera_controller_);
+}
+
+CameraGpuData
+Renderer::update_camera_buffer(vk::FrameContext& frame,
+                               double delta_seconds,
+                               std::optional<double> interpolation)
+{
+    if (!interpolation) {
+        update_camera(delta_seconds, window_.input().latch_tick());
+        previous_camera_ = camera_;
+    }
+
+    auto display_camera = camera_;
+    if (interpolation && std::isfinite(*interpolation)) {
+        const auto alpha =
+            static_cast<float>(std::clamp(*interpolation, 0.0, 1.0));
+        display_camera.position =
+            glm::mix(previous_camera_.position, camera_.position, alpha);
+        display_camera.yaw_radians =
+            std::lerp(previous_camera_.yaw_radians, camera_.yaw_radians, alpha);
+        display_camera.pitch_radians = std::lerp(
+            previous_camera_.pitch_radians, camera_.pitch_radians, alpha);
+    }
 
     const auto extent = swapchain_.extent();
     const float aspect_ratio =
         static_cast<float>(extent.width) / static_cast<float>(extent.height);
-    const auto gpu_data = camera_gpu_data(camera_, aspect_ratio);
+    const auto gpu_data = camera_gpu_data(display_camera, aspect_ratio);
     frame.camera_buffer.write(camera_bytes(gpu_data));
     return gpu_data;
 }

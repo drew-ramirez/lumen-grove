@@ -126,8 +126,7 @@ TEST_CASE("Smoke run validates an authored scene without Vulkan",
 {
     lg::Application app{lg::ApplicationConfig{
         .smoke = true,
-        .scene_path = std::filesystem::path{LG_SOURCE_DIR} /
-                      "data/scenes/test_scene.json",
+        .scene_path = lg::assets::data_path("scenes/test_scene.json"),
     }};
 
     REQUIRE(app.run() == 0);

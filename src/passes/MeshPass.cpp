@@ -1,5 +1,6 @@
 #include "passes/MeshPass.hpp"
 
+#include "assets/AssetPaths.hpp"
 #include "core/Logger.hpp"
 #include "render/Camera.hpp"
 #include "render/DescriptorModel.hpp"
@@ -14,18 +15,12 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <filesystem>
 #include <stdexcept>
 #include <utility>
 #include <vector>
 
 namespace lg::passes {
 namespace {
-
-std::filesystem::path shader_path(const char* relative_path)
-{
-    return std::filesystem::path{LG_SHADER_DIR} / relative_path;
-}
 
 [[nodiscard]] std::span<const std::byte>
 material_bytes(const render::MaterialGpuData& material)
@@ -48,10 +43,12 @@ void MeshPass::initialize(const vk::Device& device,
     pipeline_cache_ = &pipeline_cache;
     assets_ = &assets;
     asset_handles_ = asset_handles;
-    vertex_shader_ = vk::ShaderModule{device.logical_device(),
-                                      shader_path("raster/textured.vert.spv")};
-    fragment_shader_ = vk::ShaderModule{
-        device.logical_device(), shader_path("raster/textured.frag.spv")};
+    vertex_shader_ =
+        vk::ShaderModule{device.logical_device(),
+                         assets::shader_path("raster/textured.vert.spv")};
+    fragment_shader_ =
+        vk::ShaderModule{device.logical_device(),
+                         assets::shader_path("raster/textured.frag.spv")};
     create_layouts();
     create_pipeline(color_format, depth_format);
     log().info("Mesh pass initialized with {} texture mip level(s)",

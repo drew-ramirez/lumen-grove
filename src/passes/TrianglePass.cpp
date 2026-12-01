@@ -1,28 +1,20 @@
 #include "passes/TrianglePass.hpp"
 
+#include "assets/AssetPaths.hpp"
 #include "vk/Device.hpp"
 
-#include <filesystem>
 #include <utility>
 
 namespace lg::passes {
-namespace {
-
-std::filesystem::path shader_path(const char* relative_path)
-{
-    return std::filesystem::path{LG_SHADER_DIR} / relative_path;
-}
-
-} // namespace
-
 TrianglePass::TrianglePass(const vk::Device& device,
                            vk::PipelineCache& pipeline_cache,
                            VkFormat color_format,
                            VkFormat depth_format)
-    : device_{&device}, vertex_shader_{device.logical_device(),
-                                       shader_path("raster/triangle.vert.spv")},
+    : device_{&device},
+      vertex_shader_{device.logical_device(),
+                     assets::shader_path("raster/triangle.vert.spv")},
       fragment_shader_{device.logical_device(),
-                       shader_path("raster/triangle.frag.spv")}
+                       assets::shader_path("raster/triangle.frag.spv")}
 {
     pipeline_cache_ = &pipeline_cache;
     recreate(color_format, depth_format);

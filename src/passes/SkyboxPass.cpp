@@ -17,11 +17,6 @@
 namespace lg::passes {
 namespace {
 
-std::filesystem::path shader_path(const char* relative_path)
-{
-    return std::filesystem::path{LG_SHADER_DIR} / relative_path;
-}
-
 std::array<std::filesystem::path, assets::cubemap_face_count>
 debug_environment_faces()
 {
@@ -59,9 +54,9 @@ SkyboxPass::SkyboxPass(const vk::Device& device,
                        const assets::CubemapImageData& source)
     : device_{&device}, native_cache_{native_cache},
       vertex_shader_{device.logical_device(),
-                     shader_path("raster/skybox.vert.spv")},
+                     assets::shader_path("raster/skybox.vert.spv")},
       fragment_shader_{device.logical_device(),
-                       shader_path("raster/skybox.frag.spv")},
+                       assets::shader_path("raster/skybox.frag.spv")},
       environment_{allocator,
                    device,
                    source,

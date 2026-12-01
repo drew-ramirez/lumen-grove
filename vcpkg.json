@@ -1,8 +1,8 @@
 {
   "name": "lumen-grove",
   "version-string": "0.1.0",
+  "builtin-baseline": "353415a59f07e661416c649acb2d720f32e99fef",
   "dependencies": [
-    "catch2",
     "fastgltf",
     "glfw3",
     "glm",
@@ -13,8 +13,10 @@
         "vulkan-binding"
       ]
     },
+    "joltphysics",
     "meshoptimizer",
     "mikktspace",
+    "miniaudio",
     "nlohmann-json",
     "spdlog",
     "spirv-reflect",
@@ -24,5 +26,12 @@
     "volk",
     "vulkan",
     "vulkan-memory-allocator"
-  ]
+  ],
+  "default-features": ["tests"],
+  "features": {
+    "tests": {
+      "description": "Engine and playground regression tests",
+      "dependencies": ["catch2"]
+    }
+  }
 }

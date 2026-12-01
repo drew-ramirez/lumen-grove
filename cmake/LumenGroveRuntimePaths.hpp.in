@@ -1,0 +1,12 @@
+#pragma once
+
+namespace lg::assets {
+
+inline constexpr char development_assets[] =
+    R"lg_path(@LUMEN_GROVE_SOURCE_DIR@/assets)lg_path";
+inline constexpr char development_data[] =
+    R"lg_path(@LUMEN_GROVE_SOURCE_DIR@/data)lg_path";
+inline constexpr char development_shaders[] =
+    R"lg_path(@LUMEN_GROVE_BINARY_DIR@/shaders)lg_path";
+
+} // namespace lg::assets

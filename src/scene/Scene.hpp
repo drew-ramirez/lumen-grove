@@ -12,6 +12,11 @@
 
 namespace lg::scene {
 
+struct WorldTransform {
+    EntityId entity{};
+    glm::mat4 matrix{1.0F};
+};
+
 class SceneWorld {
   public:
     using MeshResolver = std::function<const render::Mesh*(render::MeshHandle)>;
@@ -53,9 +58,13 @@ class SceneWorld {
     [[nodiscard]] std::span<PointLight> point_lights() noexcept;
     [[nodiscard]] std::span<const PointLight> point_lights() const noexcept;
     [[nodiscard]] render::LightingGpuData lighting_gpu_data() const;
+    [[nodiscard]] std::vector<glm::mat4>
+    world_matrices(double elapsed_seconds,
+                   std::span<const WorldTransform> overrides = {}) const;
     [[nodiscard]] std::vector<render::DrawPacket>
     build_draw_packets(const MeshResolver& resolve_mesh,
-                       double elapsed_seconds) const;
+                       double elapsed_seconds,
+                       std::span<const WorldTransform> overrides = {}) const;
 
   private:
     struct EntitySlot {
@@ -66,8 +75,6 @@ class SceneWorld {
 
     [[nodiscard]] std::uint32_t dense_index(EntityId id) const noexcept;
     void retire_slot(EntityId id) noexcept;
-    [[nodiscard]] std::vector<glm::mat4>
-    world_matrices(double elapsed_seconds) const;
 
     std::vector<Renderable> renderables_{};
     std::vector<EntitySlot> entities_{};

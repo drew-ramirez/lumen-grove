@@ -6,7 +6,9 @@ set(LUMEN_GROVE_TEST_SOURCES
     tests/assets/GltfLoaderTests.cpp
     tests/assets/ImageLoaderTests.cpp
     tests/assets/ObjLoaderTests.cpp
+    tests/audio/AudioWorldTests.cpp
     tests/math/CameraTests.cpp
+    tests/physics/PhysicsWorldTests.cpp
     tests/render/BatcherTests.cpp
     tests/render/CullingTests.cpp
     tests/render/GpuProfilerTests.cpp
@@ -47,6 +49,9 @@ function(lumen_grove_add_test_suite target sources library shader_target)
     list(TRANSFORM sources PREPEND "${LUMEN_GROVE_SOURCE_DIR}/")
     add_executable(${target} ${sources})
     target_link_libraries(${target} PRIVATE Catch2::Catch2WithMain ${library})
+    target_compile_definitions(${target} PRIVATE
+        LG_SOURCE_DIR=\"${LUMEN_GROVE_SOURCE_DIR}\"
+        LG_SHADER_DIR=\"${LUMEN_GROVE_BINARY_DIR}/shaders\")
     lumen_grove_apply_tool_compile_options(${target})
     lumen_grove_apply_runtime_output_directory(${target})
     add_dependencies(${target} ${shader_target})

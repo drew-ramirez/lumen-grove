@@ -1,12 +1,12 @@
 #include "passes/ComputeImagePass.hpp"
 
+#include "assets/AssetPaths.hpp"
 #include "render/DescriptorModel.hpp"
 #include "vk/DebugUtils.hpp"
 #include "vk/Device.hpp"
 
 #include <algorithm>
 #include <array>
-#include <filesystem>
 #include <stdexcept>
 #include <utility>
 
@@ -21,11 +21,6 @@ struct ComputeImagePushConstants {
 };
 
 static_assert(sizeof(ComputeImagePushConstants) == 16);
-
-std::filesystem::path shader_path(const char* relative_path)
-{
-    return std::filesystem::path{LG_SHADER_DIR} / relative_path;
-}
 
 void check_vk(VkResult result, const char* message)
 {
@@ -215,7 +210,7 @@ void ComputeImagePass::create_pipeline(VkPipelineCache pipeline_cache)
     const auto shader_spec = vk::make_compute_image_shader_spec();
     pipeline_ = compute::ComputePipeline{compute::ComputePipelineCreateInfo{
         .device = device_,
-        .shader_path = shader_path("compute/first_image.comp.spv"),
+        .shader_path = assets::shader_path("compute/first_image.comp.spv"),
         .descriptor_bindings = bindings,
         .push_constant_ranges = std::span{&push_constants, 1},
         .shader_interface = &shader_spec,

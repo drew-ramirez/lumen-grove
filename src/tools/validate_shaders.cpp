@@ -1,3 +1,4 @@
+#include "assets/AssetPaths.hpp"
 #include "vk/ShaderInterface.hpp"
 
 #include <filesystem>
@@ -12,10 +13,7 @@ struct ShaderValidationCase {
     std::vector<std::filesystem::path> modules{};
 };
 
-[[nodiscard]] std::filesystem::path shader_path(const char* relative_path)
-{
-    return std::filesystem::path{LG_SHADER_DIR} / relative_path;
-}
+using lg::assets::shader_path;
 
 [[nodiscard]] std::vector<ShaderValidationCase> validation_cases()
 {

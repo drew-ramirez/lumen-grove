@@ -1,11 +1,11 @@
 #include "passes/BloomPass.hpp"
 
+#include "assets/AssetPaths.hpp"
 #include "render/DescriptorModel.hpp"
 #include "vk/DebugUtils.hpp"
 #include "vk/Device.hpp"
 
 #include <array>
-#include <filesystem>
 #include <stdexcept>
 #include <string_view>
 #include <utility>
@@ -19,11 +19,6 @@ struct BloomPushConstants {
     float z{0.0F};
     float w{0.0F};
 };
-
-std::filesystem::path shader_path(const char* relative_path)
-{
-    return std::filesystem::path{LG_SHADER_DIR} / relative_path;
-}
 
 void check_vk(VkResult result, const char* message)
 {
@@ -40,9 +35,10 @@ BloomPass::BloomPass(const vk::Device& device,
                      VkFormat color_format,
                      VkPipelineCache pipeline_cache)
     : device_{device.logical_device()}, allocator_{&allocator},
-      vertex_shader_{device_, shader_path("post/fullscreen.vert.spv")},
-      extract_shader_{device_, shader_path("post/bright_extract.frag.spv")},
-      blur_shader_{device_, shader_path("post/blur.frag.spv")}
+      vertex_shader_{device_, assets::shader_path("post/fullscreen.vert.spv")},
+      extract_shader_{device_,
+                      assets::shader_path("post/bright_extract.frag.spv")},
+      blur_shader_{device_, assets::shader_path("post/blur.frag.spv")}
 {
     create_sampler();
     create_layout();
