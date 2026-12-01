@@ -1,3 +1,12 @@
+set(LUMEN_GROVE_VALIDATION_SOURCE
+    ${LUMEN_GROVE_SOURCE_DIR}/src/tools/lumen_validation.cpp)
+add_executable(lumen_validation ${LUMEN_GROVE_VALIDATION_SOURCE})
+target_link_libraries(lumen_validation PRIVATE lumen_grove::core)
+lumen_grove_apply_core_compile_options(lumen_validation)
+lumen_grove_apply_runtime_output_directory(lumen_validation)
+add_dependencies(lumen_validation compile_core_shaders)
+lumen_grove_register_format_files(${LUMEN_GROVE_VALIDATION_SOURCE})
+
 if(LUMEN_GROVE_BUILD_PLAYGROUND)
     set(LUMEN_GROVE_PLAYGROUND_TOOL_SOURCES
         ${LUMEN_GROVE_SOURCE_DIR}/tools/cpu_raytrace.cpp

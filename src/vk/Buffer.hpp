@@ -45,6 +45,7 @@ class Buffer {
     }
 
     void write(std::span<const std::byte> data, VkDeviceSize offset = 0);
+    void read(std::span<std::byte> data, VkDeviceSize offset = 0) const;
 
   private:
     void destroy() noexcept;

@@ -7,6 +7,9 @@ option(LUMEN_GROVE_ENABLE_CLANG_TIDY
 option(LUMEN_GROVE_BUILD_PLAYGROUND
        "Build the playground, CPU ray tracer, and their tests." ON)
 
+option(LUMEN_GROVE_ENABLE_GPU_TESTS
+       "Register offscreen and windowed Vulkan tests with CTest." OFF)
+
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)

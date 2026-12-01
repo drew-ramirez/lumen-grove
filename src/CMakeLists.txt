@@ -146,6 +146,7 @@ set(LUMEN_GROVE_CORE_HEADERS
     src/vk/ShaderModule.hpp
     src/vk/Swapchain.hpp
     src/vk/Sync.hpp
+    src/vk/Validation.hpp
     src/vk/VulkanContext.hpp)
 
 set(LUMEN_GROVE_APP_SOURCES src/main.cpp)

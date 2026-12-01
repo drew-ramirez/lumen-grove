@@ -113,12 +113,27 @@ endif()
 add_test(NAME lumen_grove_smoke COMMAND lumen_grove --smoke)
 add_test(NAME shader_interface_manifest COMMAND lumen_grove_shader_validator)
 
+set(LUMEN_GROVE_RUNTIME_TESTS lumen_grove_smoke shader_interface_manifest)
+if(LUMEN_GROVE_ENABLE_GPU_TESTS)
+    add_test(NAME lumen_validation_offscreen COMMAND lumen_validation --offscreen)
+    add_test(NAME lumen_validation_windowed COMMAND lumen_validation --windowed)
+    set_tests_properties(lumen_validation_offscreen lumen_validation_windowed
+        PROPERTIES
+            WORKING_DIRECTORY "${LUMEN_GROVE_BINARY_DIR}"
+            LABELS gpu
+            RESOURCE_LOCK lumen_grove_gpu
+            TIMEOUT 45)
+    list(APPEND LUMEN_GROVE_RUNTIME_TESTS
+        lumen_validation_offscreen lumen_validation_windowed)
+endif()
+
 if(LUMEN_GROVE_TEST_DLL_DIRS)
     set(LUMEN_GROVE_TEST_PATH_MODS)
     foreach(dll_dir IN LISTS LUMEN_GROVE_TEST_DLL_DIRS)
-        list(APPEND LUMEN_GROVE_TEST_PATH_MODS
+        # CTest applies prepends in order, so prepend the Debug directory last.
+        list(PREPEND LUMEN_GROVE_TEST_PATH_MODS
             "PATH=path_list_prepend:${dll_dir}")
     endforeach()
-    set_tests_properties(lumen_grove_smoke shader_interface_manifest
+    set_tests_properties(${LUMEN_GROVE_RUNTIME_TESTS}
         PROPERTIES ENVIRONMENT_MODIFICATION "${LUMEN_GROVE_TEST_PATH_MODS}")
 endif()

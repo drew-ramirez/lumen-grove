@@ -144,6 +144,26 @@ void Buffer::write(std::span<const std::byte> data, VkDeviceSize offset)
         "Failed to flush mapped Vulkan buffer allocation.");
 }
 
+void Buffer::read(std::span<std::byte> data, VkDeviceSize offset) const
+{
+    if (mapped_ == nullptr) {
+        throw std::runtime_error("Cannot read from an unmapped Vulkan buffer.");
+    }
+    if (offset > size_ || data.size_bytes() > size_ - offset) {
+        throw std::runtime_error("Vulkan buffer read exceeds buffer size.");
+    }
+    if (data.empty()) {
+        return;
+    }
+
+    check_vk(vmaInvalidateAllocation(
+                 allocator_, allocation_, offset, data.size_bytes()),
+             "Failed to invalidate mapped Vulkan buffer allocation.");
+    const auto* source = static_cast<const std::byte*>(mapped_) +
+                         static_cast<std::size_t>(offset);
+    std::memcpy(data.data(), source, data.size_bytes());
+}
+
 void Buffer::destroy() noexcept
 {
     if (buffer_ != VK_NULL_HANDLE) {
