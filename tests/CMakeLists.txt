@@ -125,10 +125,13 @@ endif()
 add_test(NAME lumen_grove_smoke COMMAND lumen_grove --smoke)
 add_test(NAME lumen_grove_spacetime_smoke
     COMMAND lumen_grove --smoke --spacetime blackhole)
+add_test(NAME lumen_grove_playable_room_smoke
+    COMMAND lumen_grove --smoke --playable-room)
 add_test(NAME shader_interface_manifest COMMAND lumen_grove_shader_validator)
 
 set(LUMEN_GROVE_RUNTIME_TESTS
-    lumen_grove_smoke lumen_grove_spacetime_smoke shader_interface_manifest)
+    lumen_grove_smoke lumen_grove_spacetime_smoke lumen_grove_playable_room_smoke
+    shader_interface_manifest)
 if(LUMEN_GROVE_ENABLE_GPU_TESTS)
     add_test(NAME lumen_validation_offscreen COMMAND lumen_validation --offscreen)
     add_test(NAME lumen_validation_windowed COMMAND lumen_validation --windowed)

@@ -106,6 +106,7 @@ class Renderer {
     void recreate_swapchain();
     void update_stats(double delta_seconds);
     void frame_camera_to_scene(glm::vec4 bounds_sphere);
+    void follow_player(glm::vec3 position);
     [[nodiscard]] scene::Scene& active_scene();
     [[nodiscard]] const scene::Scene& active_scene() const;
     void update_camera(double delta_seconds, const InputTick& input);

@@ -4,7 +4,12 @@
 
 #include <cstddef>
 #include <memory>
+#include <optional>
+#include <span>
 #include <vector>
+
+#include <glm/vec2.hpp>
+#include <glm/vec3.hpp>
 
 namespace lg::physics {
 
@@ -22,7 +27,11 @@ class PhysicsWorld {
 
     void step(const scene::SceneWorld& scene,
               double elapsed_seconds,
-              double timestep);
+              double timestep,
+              glm::vec2 player_movement = {});
+    [[nodiscard]] std::optional<glm::vec3> player_position() const noexcept;
+    [[nodiscard]] std::span<const scene::EntityId>
+    entered_triggers() const noexcept;
     [[nodiscard]] std::vector<scene::WorldTransform>
     transforms(double interpolation) const;
     [[nodiscard]] std::size_t body_count() const noexcept;

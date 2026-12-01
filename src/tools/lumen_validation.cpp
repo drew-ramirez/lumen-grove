@@ -779,7 +779,8 @@ int run(int argc, char** argv)
         std::cout
             << "lumen_validation [--offscreen | --windowed | --scene-switch] "
                "[--sync-validation] [--gpu-assisted-validation]\n"
-            << "Windowed options: --frames N, --gltf PATH or --scene PATH, "
+            << "Windowed options: --frames N, --playable-room, "
+               "--gltf PATH or --scene PATH, "
                "--shadow-resolution N, --spacetime MODE\n";
         return EXIT_SUCCESS;
     }

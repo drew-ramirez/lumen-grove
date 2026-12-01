@@ -238,6 +238,13 @@ void require_component_name(std::string_view name)
     }
 }
 
+void validate_player(const PlayerComponent& player)
+{
+    require_positive(player.collider.radius, "player.radius");
+    require_positive(player.collider.half_height, "player.halfHeight");
+    require_positive(player.move_speed, "player.moveSpeed");
+}
+
 } // namespace
 
 GameplayComponents decode_gameplay_components(const Json& entity)
@@ -248,6 +255,20 @@ GameplayComponents decode_gameplay_components(const Json& entity)
     }
     if (const auto* audio = object_field(entity, "audio")) {
         components.audio = decode_audio(*audio);
+    }
+    if (const auto* player = object_field(entity, "player")) {
+        if (components.physics) {
+            invalid_field("player", "cannot share an entity with physics");
+        }
+        PlayerComponent component{};
+        component.collider.radius =
+            number_field(*player, "radius", component.collider.radius);
+        component.collider.half_height =
+            number_field(*player, "halfHeight", component.collider.half_height);
+        component.move_speed =
+            number_field(*player, "moveSpeed", component.move_speed);
+        validate_player(component);
+        components.player = component;
     }
     if (const auto* custom = object_field(entity, "custom")) {
         for (const auto& [name, value] : custom->items()) {
@@ -266,6 +287,15 @@ void encode_gameplay_components(Json& entity,
     }
     if (components.audio) {
         entity["audio"] = encode_audio(*components.audio);
+    }
+    if (const auto& player = components.player) {
+        if (components.physics) {
+            invalid_field("player", "cannot share an entity with physics");
+        }
+        validate_player(*player);
+        entity["player"] = {{"radius", player->collider.radius},
+                            {"halfHeight", player->collider.half_height},
+                            {"moveSpeed", player->move_speed}};
     }
     if (!components.custom.empty()) {
         auto custom = Json::object();

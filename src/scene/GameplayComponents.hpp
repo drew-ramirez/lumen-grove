@@ -50,11 +50,17 @@ struct AudioComponent {
     bool spatial{true};
 };
 
+struct PlayerComponent {
+    CapsuleCollider collider{0.35F, 0.5F};
+    float move_speed{4.0F};
+};
+
 struct GameplayComponents {
     std::optional<PhysicsComponent> physics{};
     std::optional<AudioComponent> audio{};
     // Each named component holds a complete serialized JSON value.
     std::map<std::string, std::string> custom{};
+    std::optional<PlayerComponent> player{};
 };
 
 } // namespace lg::scene

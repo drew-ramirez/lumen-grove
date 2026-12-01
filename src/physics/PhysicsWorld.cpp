@@ -5,7 +5,12 @@
 #include <Jolt/Core/Factory.h>
 #include <Jolt/Core/JobSystemThreadPool.h>
 #include <Jolt/Core/TempAllocator.h>
+#include <Jolt/Physics/Body/Body.h>
 #include <Jolt/Physics/Body/BodyCreationSettings.h>
+#include <Jolt/Physics/Body/BodyFilter.h>
+#include <Jolt/Physics/Character/CharacterVirtual.h>
+#include <Jolt/Physics/Collision/CollideShape.h>
+#include <Jolt/Physics/Collision/CollisionCollectorImpl.h>
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
 #include <Jolt/Physics/Collision/Shape/CapsuleShape.h>
 #include <Jolt/Physics/Collision/Shape/SphereShape.h>
@@ -86,6 +91,19 @@ class BroadPhasePairs final : public JPH::ObjectVsBroadPhaseLayerFilter {
     }
 };
 
+class SensorFilter final : public JPH::BodyFilter {
+  public:
+    explicit SensorFilter(bool sensors) : sensors_{sensors} {}
+
+    bool ShouldCollideLocked(const JPH::Body& body) const override
+    {
+        return body.IsSensor() == sensors_;
+    }
+
+  private:
+    bool sensors_;
+};
+
 struct Pose {
     glm::vec3 position{};
     glm::quat orientation{1.0F, 0.0F, 0.0F, 0.0F};
@@ -140,6 +158,13 @@ struct BodyTransform {
 [[nodiscard]] JPH::RVec3 jolt_position(glm::vec3 value)
 {
     return {value.x, value.y, value.z};
+}
+
+[[nodiscard]] glm::vec3 glm_position(JPH::RVec3Arg value)
+{
+    return {static_cast<float>(value.GetX()),
+            static_cast<float>(value.GetY()),
+            static_cast<float>(value.GetZ())};
 }
 
 [[nodiscard]] JPH::Quat jolt_rotation(glm::quat value)
@@ -221,12 +246,23 @@ struct PhysicsWorld::Impl {
         Pose current{};
     };
 
+    struct Player {
+        scene::EntityId entity{};
+        std::unique_ptr<JPH::CharacterVirtual> controller;
+        float move_speed{};
+        glm::mat4 transform{1.0F};
+        glm::vec3 previous_position{};
+        std::vector<std::size_t> active_triggers{};
+        std::vector<std::size_t> next_triggers{};
+        std::vector<scene::EntityId> entered_triggers{};
+    };
+
     explicit Impl(std::uint32_t count)
         : jobs{
               JPH::cMaxPhysicsJobs, JPH::cMaxPhysicsBarriers, physics_workers()}
     {
         bodies.reserve(count);
-        system.Init(count,
+        system.Init(std::max(1U, count),
                     0,
                     std::max(1024U, count * 16U),
                     std::max(1024U, count * 8U),
@@ -237,6 +273,7 @@ struct PhysicsWorld::Impl {
 
     ~Impl()
     {
+        player.reset();
         auto& interface = system.GetBodyInterface();
         for (const auto& body : bodies) {
             interface.RemoveBody(body.id);
@@ -262,6 +299,7 @@ struct PhysicsWorld::Impl {
         settings.mFriction = component.friction;
         settings.mRestitution = component.restitution;
         settings.mIsSensor = component.sensor;
+        settings.mUserData = bodies.size();
         if (motion == JPH::EMotionType::Dynamic) {
             if (!std::isfinite(component.mass) || component.mass <= 0.0F) {
                 throw std::invalid_argument(
@@ -287,11 +325,115 @@ struct PhysicsWorld::Impl {
                           transform.pose});
     }
 
+    void spawn_player(scene::EntityId entity,
+                      const scene::PlayerComponent& component,
+                      const glm::mat4& matrix)
+    {
+        if (player) {
+            throw std::invalid_argument("A scene can contain only one player.");
+        }
+        if (!std::isfinite(component.move_speed) ||
+            component.move_speed <= 0.0F) {
+            throw std::invalid_argument(
+                "The player requires a positive move speed.");
+        }
+        const auto transform = decompose(matrix);
+        JPH::CharacterVirtualSettings settings;
+        settings.mShape = make_shape(component.collider, transform.size);
+        settings.mSupportingVolume =
+            JPH::Plane(JPH::Vec3::sAxisY(),
+                       component.collider.half_height * transform.size.y);
+
+        player.emplace(Player{
+            .entity = entity,
+            .controller = std::make_unique<JPH::CharacterVirtual>(
+                &settings,
+                jolt_position(transform.pose.position),
+                JPH::Quat::sIdentity(),
+                &system),
+            .move_speed = component.move_speed,
+            .transform = matrix,
+            .previous_position = transform.pose.position,
+        });
+    }
+
+    void update_player_triggers(Player& active)
+    {
+        auto& character = *active.controller;
+        JPH::AllHitCollisionCollector<JPH::CollideShapeCollector> overlaps;
+        system.GetNarrowPhaseQuery().CollideShape(
+            character.GetShape(),
+            JPH::Vec3::sReplicate(1.0F),
+            character.GetCenterOfMassTransform(),
+            JPH::CollideShapeSettings{},
+            character.GetPosition(),
+            overlaps,
+            {},
+            {},
+            SensorFilter{true});
+
+        active.next_triggers.clear();
+        for (const auto& hit : overlaps.mHits) {
+            const auto index =
+                system.GetBodyInterface().GetUserData(hit.mBodyID2);
+            active.next_triggers.push_back(static_cast<std::size_t>(index));
+        }
+        std::ranges::sort(active.next_triggers);
+        const auto duplicates = std::ranges::unique(active.next_triggers);
+        active.next_triggers.erase(duplicates.begin(), duplicates.end());
+
+        active.entered_triggers.clear();
+        for (const auto index : active.next_triggers) {
+            if (!std::ranges::binary_search(active.active_triggers, index)) {
+                active.entered_triggers.push_back(bodies[index].entity);
+            }
+        }
+        std::swap(active.next_triggers, active.active_triggers);
+    }
+
+    void step_player(float delta, glm::vec2 movement)
+    {
+        if (!player) {
+            return;
+        }
+        auto& character = *player->controller;
+        player->previous_position = glm_position(character.GetPosition());
+
+        const auto input_length =
+            std::max(1.0,
+                     std::hypot(static_cast<double>(movement.x),
+                                static_cast<double>(movement.y)));
+        const auto gravity = system.GetGravity();
+        character.UpdateGroundVelocity();
+        const auto base_velocity =
+            character.GetGroundState() ==
+                    JPH::CharacterVirtual::EGroundState::OnGround
+                ? character.GetGroundVelocity()
+                : JPH::Vec3{0.0F, character.GetLinearVelocity().GetY(), 0.0F};
+        const auto desired_velocity =
+            JPH::Vec3{static_cast<float>(movement.x / input_length),
+                      0.0F,
+                      static_cast<float>(movement.y / input_length)} *
+            player->move_speed;
+        character.SetLinearVelocity(base_velocity + desired_velocity +
+                                    gravity * delta);
+        character.ExtendedUpdate(
+            delta,
+            gravity,
+            JPH::CharacterVirtual::ExtendedUpdateSettings{},
+            system.GetDefaultBroadPhaseLayerFilter(moving),
+            system.GetDefaultLayerFilter(moving),
+            SensorFilter{false},
+            {},
+            scratch);
+        update_player_triggers(*player);
+    }
+
     [[nodiscard]] std::vector<scene::WorldTransform>
     transforms(float alpha, bool include_kinematics) const
     {
         std::vector<scene::WorldTransform> result;
-        result.reserve(bodies.size());
+        result.reserve(bodies.size() + (player ? 1U : 0U));
         for (const auto& body : bodies) {
             if (include_kinematics ||
                 body.motion != JPH::EMotionType::Kinematic) {
@@ -307,6 +449,14 @@ struct PhysicsWorld::Impl {
                     {body.entity, world_matrix(pose, body.stretch)});
             }
         }
+        if (player) {
+            auto matrix = player->transform;
+            const auto position =
+                glm_position(player->controller->GetPosition());
+            matrix[3] = glm::vec4{
+                glm::mix(player->previous_position, position, alpha), 1.0F};
+            result.push_back({player->entity, matrix});
+        }
         return result;
     }
 
@@ -317,6 +467,7 @@ struct PhysicsWorld::Impl {
     JPH::JobSystemThreadPool jobs;
     JPH::PhysicsSystem system;
     std::vector<Body> bodies;
+    std::optional<Player> player;
 };
 
 PhysicsWorld::PhysicsWorld() noexcept = default;
@@ -331,7 +482,9 @@ PhysicsWorld::PhysicsWorld(const scene::SceneWorld& scene,
     const auto count = std::ranges::count_if(entities, [](const auto& entity) {
         return entity.gameplay.physics.has_value();
     });
-    if (count == 0) {
+    if (count == 0 && std::ranges::none_of(entities, [](const auto& entity) {
+            return entity.gameplay.player.has_value();
+        })) {
         return;
     }
     if (static_cast<std::uint64_t>(count) > JPH::BodyID::cMaxBodyIndex) {
@@ -341,8 +494,15 @@ PhysicsWorld::PhysicsWorld(const scene::SceneWorld& scene,
     auto candidate = std::make_unique<Impl>(static_cast<std::uint32_t>(count));
     const auto matrices = scene.world_matrices(elapsed_seconds);
     for (std::size_t i = 0; i < entities.size(); ++i) {
-        if (const auto& physics = entities[i].gameplay.physics) {
-            candidate->spawn(entities[i].id, i, *physics, matrices[i]);
+        const auto& entity = entities[i];
+        if (const auto& player = entity.gameplay.player) {
+            if (entity.gameplay.physics) {
+                throw std::invalid_argument(
+                    "A player cannot also be a rigid body.");
+            }
+            candidate->spawn_player(entity.id, *player, matrices[i]);
+        } else if (const auto& physics = entity.gameplay.physics) {
+            candidate->spawn(entity.id, i, *physics, matrices[i]);
         }
     }
     candidate->system.OptimizeBroadPhase();
@@ -351,7 +511,8 @@ PhysicsWorld::PhysicsWorld(const scene::SceneWorld& scene,
 
 void PhysicsWorld::step(const scene::SceneWorld& scene,
                         double elapsed_seconds,
-                        double timestep)
+                        double timestep,
+                        glm::vec2 player_movement)
 {
     if (!impl_) {
         return;
@@ -360,6 +521,10 @@ void PhysicsWorld::step(const scene::SceneWorld& scene,
     if (!std::isfinite(delta) || delta <= 0.0F) {
         throw std::invalid_argument(
             "Physics tick duration must be finite and positive.");
+    }
+    if (impl_->player && (!std::isfinite(player_movement.x) ||
+                          !std::isfinite(player_movement.y))) {
+        throw std::invalid_argument("Player movement must be finite.");
     }
     auto& interface = impl_->system.GetBodyInterface();
     const auto has_kinematics =
@@ -391,15 +556,14 @@ void PhysicsWorld::step(const scene::SceneWorld& scene,
         interface.GetPositionAndRotation(body.id, position, orientation);
         body.previous = body.current;
         body.current = {
-            .position = {static_cast<float>(position.GetX()),
-                         static_cast<float>(position.GetY()),
-                         static_cast<float>(position.GetZ())},
+            .position = glm_position(position),
             .orientation = {orientation.GetW(),
                             orientation.GetX(),
                             orientation.GetY(),
                             orientation.GetZ()},
         };
     }
+    impl_->step_player(delta, player_movement);
 }
 
 std::vector<scene::WorldTransform>
@@ -411,6 +575,22 @@ PhysicsWorld::transforms(double interpolation) const
             : 1.0F;
     return impl_ ? impl_->transforms(alpha, true)
                  : std::vector<scene::WorldTransform>{};
+}
+
+std::optional<glm::vec3> PhysicsWorld::player_position() const noexcept
+{
+    if (impl_ && impl_->player) {
+        return glm_position(impl_->player->controller->GetPosition());
+    }
+    return std::nullopt;
+}
+
+std::span<const scene::EntityId> PhysicsWorld::entered_triggers() const noexcept
+{
+    return impl_ && impl_->player
+               ? std::span<const scene::EntityId>{impl_->player
+                                                      ->entered_triggers}
+               : std::span<const scene::EntityId>{};
 }
 
 std::size_t PhysicsWorld::body_count() const noexcept

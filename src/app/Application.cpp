@@ -47,11 +47,14 @@ void require_existing_file(const std::filesystem::path& path,
 ApplicationConfig parse_arguments(std::span<const char* const> args)
 {
     ApplicationConfig config{};
+    bool playable_room = false;
 
     for (std::size_t index = 1; index < args.size(); ++index) {
         const std::string_view arg{args[index]};
         if (arg == "--smoke") {
             config.smoke = true;
+        } else if (arg == "--playable-room") {
+            playable_room = true;
         } else if (arg == "--validation") {
             config.validation_enabled = true;
         } else if (arg == "--no-validation") {
@@ -102,9 +105,17 @@ ApplicationConfig parse_arguments(std::span<const char* const> args)
         }
     }
 
+    if (playable_room && (config.gltf_scene_path || config.scene_path)) {
+        throw std::invalid_argument(
+            "--playable-room cannot be combined with --gltf or --scene.");
+    }
     if (config.gltf_scene_path && config.scene_path) {
         throw std::invalid_argument(
             "--gltf and --scene are mutually exclusive.");
+    }
+    if (playable_room) {
+        config.scene_path =
+            assets::data_path("scenes/playable_room/room.lgscene.json");
     }
     return config;
 }

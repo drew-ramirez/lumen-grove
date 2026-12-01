@@ -280,6 +280,11 @@ void Renderer::activate_scene(assets::GltfSceneAssets candidate,
     audio_ = std::move(next_audio);
     particle_settings_.preview_enabled = false;
     frame_camera_to_scene(scene_assets_.stats.bounds_sphere);
+    const auto player = physics_.player_position();
+    if (player) {
+        follow_player(*player);
+        previous_camera_ = camera_;
+    }
     if (const auto exposure = active_scene().metadata().exposure) {
         tone_map_settings_.exposure = *exposure;
     }
@@ -295,8 +300,9 @@ void Renderer::activate_scene(assets::GltfSceneAssets candidate,
                scene_assets_.stats.texture_count);
     if (audio_.voice_count() != 0) {
         const auto basis = camera_basis(camera_);
-        audio_.update(
-            next_audio_matrices, camera_.position, basis.forward, basis.up);
+        const auto listener =
+            player ? *player + glm::vec3{0.0F, 0.5F, 0.0F} : camera_.position;
+        audio_.update(next_audio_matrices, listener, basis.forward, basis.up);
         audio_.start();
     }
 }
@@ -321,14 +327,36 @@ void Renderer::fixed_update(double timestep, const InputTick& input)
     simulation_seconds_ += timestep;
     advance_nbody(timestep);
     previous_camera_ = camera_;
-    update_camera(timestep, input);
+    glm::vec2 movement{};
+    if (physics_.player_position() && !imgui_layer_->wants_keyboard()) {
+        movement = {
+            static_cast<float>(input.is_key_down(Key::d)) -
+                static_cast<float>(input.is_key_down(Key::a)),
+            static_cast<float>(input.is_key_down(Key::s)) -
+                static_cast<float>(input.is_key_down(Key::w)),
+        };
+    }
     const auto& scene = active_scene();
-    physics_.step(scene, simulation_seconds_, timestep);
+    physics_.step(scene, simulation_seconds_, timestep, movement);
+    const auto player = physics_.player_position();
+    if (player) {
+        follow_player(*player);
+    } else {
+        update_camera(timestep, input);
+    }
     if (audio_.voice_count() != 0) {
         const auto poses = physics_.transforms(1.0);
         const auto matrices = scene.world_matrices(simulation_seconds_, poses);
         const auto basis = camera_basis(camera_);
-        audio_.update(matrices, camera_.position, basis.forward, basis.up);
+        const auto listener =
+            player ? *player + glm::vec3{0.0F, 0.5F, 0.0F} : camera_.position;
+        audio_.update(matrices, listener, basis.forward, basis.up);
+        for (const auto entity : physics_.entered_triggers()) {
+            if (const auto* sensor = scene.renderable(entity);
+                sensor && audio_.play(entity)) {
+                log().info("Played audio trigger '{}'.", sensor->name);
+            }
+        }
     }
 }
 
@@ -413,49 +441,54 @@ bool Renderer::draw_frame(double delta_seconds,
         .width = swapchain_.extent().width,
         .height = swapchain_.extent().height,
     };
-    imgui_layer_->build_debug_panel(stats_,
-                                    scene.directional_lights(),
-                                    scene.point_lights(),
-                                    mesh_pass_.material_data(),
-                                    tone_map_settings_,
-                                    bloom_settings_,
-                                    compute_image_settings_,
-                                    compute_image_pass_.stats(),
-                                    path_trace_settings_,
-                                    path_trace_pass_
-                                        ? path_trace_pass_->stats()
-                                        : compute::ComputeImageStats{},
-                                    spacetime_settings_,
-                                    compute_queue_stats_,
-                                    async_compute_settings_,
-                                    async_compute_decision_,
-                                    buffer_update_settings_,
-                                    buffer_update_stats_,
-                                    simulation_controls_,
-                                    simulation_counters_,
-                                    particle_settings_,
-                                    particle_stats,
-                                    spatial_hash_settings_,
-                                    spatial_hash_stats_,
-                                    boid_settings_,
-                                    boid_render_settings_,
-                                    boid_render_stats_,
-                                    cloth_settings_,
-                                    cloth_solve_settings_,
-                                    cloth_render_settings_,
-                                    cloth_render_stats_,
-                                    terrain_settings_,
-                                    terrain_render_settings_,
-                                    terrain_render_stats_,
-                                    field_settings_,
-                                    field_simulation_settings_,
-                                    field_brush_settings_,
-                                    field_display_stats_,
-                                    field_brush_stats_,
-                                    environment_settings_,
-                                    shadow_settings_,
-                                    advanced_raster_settings_,
-                                    asset_snapshot);
+    const bool playing = physics_.player_position().has_value();
+    if (playing) {
+        imgui_layer_->build_player_controls();
+    } else {
+        imgui_layer_->build_debug_panel(stats_,
+                                        scene.directional_lights(),
+                                        scene.point_lights(),
+                                        mesh_pass_.material_data(),
+                                        tone_map_settings_,
+                                        bloom_settings_,
+                                        compute_image_settings_,
+                                        compute_image_pass_.stats(),
+                                        path_trace_settings_,
+                                        path_trace_pass_
+                                            ? path_trace_pass_->stats()
+                                            : compute::ComputeImageStats{},
+                                        spacetime_settings_,
+                                        compute_queue_stats_,
+                                        async_compute_settings_,
+                                        async_compute_decision_,
+                                        buffer_update_settings_,
+                                        buffer_update_stats_,
+                                        simulation_controls_,
+                                        simulation_counters_,
+                                        particle_settings_,
+                                        particle_stats,
+                                        spatial_hash_settings_,
+                                        spatial_hash_stats_,
+                                        boid_settings_,
+                                        boid_render_settings_,
+                                        boid_render_stats_,
+                                        cloth_settings_,
+                                        cloth_solve_settings_,
+                                        cloth_render_settings_,
+                                        cloth_render_stats_,
+                                        terrain_settings_,
+                                        terrain_render_settings_,
+                                        terrain_render_stats_,
+                                        field_settings_,
+                                        field_simulation_settings_,
+                                        field_brush_settings_,
+                                        field_display_stats_,
+                                        field_brush_stats_,
+                                        environment_settings_,
+                                        shadow_settings_,
+                                        advanced_raster_settings_,
+                                        asset_snapshot);
+    }
     prepare_spacetime_pass();
     if (!interpolation) {
         advance_nbody(delta_seconds);
@@ -498,7 +531,7 @@ bool Renderer::draw_frame(double delta_seconds,
         poses);
     const auto shadow_data = update_shadow_buffer(frame, draws);
     mesh_pass_.upload_material_data();
-    if (!spacetime_enabled) {
+    if (!playing && !spacetime_enabled) {
         imgui_layer_->build_light_gizmos(camera_data,
                                          swapchain_.extent(),
                                          scene.directional_lights(),
@@ -936,6 +969,13 @@ void Renderer::frame_camera_to_scene(glm::vec4 bounds_sphere)
     previous_camera_ = camera_;
 }
 
+void Renderer::follow_player(glm::vec3 position)
+{
+    camera_.position = position + glm::vec3{0.0F, 2.8F, 4.2F};
+    camera_.yaw_radians = 0.0F;
+    camera_.pitch_radians = -0.58F;
+}
+
 scene::Scene& Renderer::active_scene()
 {
     auto* scene = asset_manager_.scene(scene_handle_);
@@ -1014,7 +1054,7 @@ Renderer::update_camera_buffer(vk::FrameContext& frame,
                                double delta_seconds,
                                std::optional<double> interpolation)
 {
-    if (!interpolation) {
+    if (!interpolation && !physics_.player_position()) {
         update_camera(delta_seconds, window_.input().latch_tick());
         previous_camera_ = camera_;
     }

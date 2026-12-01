@@ -24,6 +24,7 @@ constexpr ma_uint32 channels = 2;
 struct AudioWorld::Impl {
     struct Voice {
         ma_sound sound{};
+        scene::EntityId entity{};
         std::size_t renderable_index{};
         bool play_on_start{};
         bool initialized{};
@@ -126,6 +127,7 @@ AudioWorld::AudioWorld(const scene::SceneWorld& scene,
         }
 
         voice->initialized = true;
+        voice->entity = renderables[i].id;
         voice->renderable_index = i;
         voice->play_on_start = component->play_on_start;
         ma_sound_set_volume(&voice->sound, component->gain);
@@ -210,6 +212,22 @@ void AudioWorld::update(std::span<const glm::mat4> world_matrices,
                 &voice->sound, position.x, position.y, position.z);
         }
     }
+}
+
+bool AudioWorld::play(scene::EntityId entity) noexcept
+{
+    if (!impl_ || !impl_->running) {
+        return false;
+    }
+    const auto voice = std::ranges::find(
+        impl_->voices, entity, [](const auto& entry) { return entry->entity; });
+    if (voice == impl_->voices.end()) {
+        return false;
+    }
+    auto* sound = &(*voice)->sound;
+    return ma_sound_stop(sound) == MA_SUCCESS &&
+           ma_sound_seek_to_pcm_frame(sound, 0) == MA_SUCCESS &&
+           ma_sound_start(sound) == MA_SUCCESS;
 }
 
 std::size_t AudioWorld::voice_count() const noexcept

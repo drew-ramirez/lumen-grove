@@ -1113,6 +1113,18 @@ void ImGuiLayer::build_debug_panel(
     ImGui::End();
 }
 
+void ImGuiLayer::build_player_controls()
+{
+    const auto origin = ImGui::GetMainViewport()->WorkPos;
+    ImGui::SetNextWindowPos({origin.x + 16.0F, origin.y + 16.0F});
+    constexpr auto flags =
+        ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize |
+        ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoInputs;
+    ImGui::Begin("Player Controls", nullptr, flags);
+    ImGui::TextUnformatted("WASD  Move    Esc  Close");
+    ImGui::End();
+}
+
 void ImGuiLayer::build_light_gizmos(
     const CameraGpuData& camera_data,
     VkExtent2D extent,

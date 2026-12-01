@@ -1,5 +1,7 @@
 #pragma once
 
+#include "scene/Components.hpp"
+
 #include <cstddef>
 #include <filesystem>
 #include <memory>
@@ -28,6 +30,7 @@ class AudioWorld {
 
     void start() noexcept;
     void stop() noexcept;
+    [[nodiscard]] bool play(scene::EntityId entity) noexcept;
     void update(std::span<const glm::mat4> world_matrices,
                 glm::vec3 listener_position,
                 glm::vec3 listener_forward,

@@ -106,9 +106,23 @@ TEST_CASE("Scene JSON distinguishes optional gameplay components and defaults",
     REQUIRE_FALSE(defaults.audio->looping);
 }
 
+TEST_CASE("Scene JSON round-trips authored player dimensions and speed",
+          "[scene][gameplay]")
+{
+    const auto scene = load_entity(
+        R"("player": {"radius": 0.25, "halfHeight": 0.625, "moveSpeed": 3})");
+    const auto copy =
+        lg::scene::load_scene_json(lg::scene::save_scene_json(scene, {}), {});
+    const auto player = copy.renderables().front().gameplay.player;
+    REQUIRE(player);
+    REQUIRE(player->collider.radius == 0.25F);
+    REQUIRE(player->collider.half_height == 0.625F);
+    REQUIRE(player->move_speed == 3.0F);
+}
+
 TEST_CASE("Scene JSON rejects malformed gameplay fields", "[scene][gameplay]")
 {
-    constexpr std::array<std::string_view, 14> malformed{
+    constexpr std::array<std::string_view, 17> malformed{
         R"("physics": null)",
         R"("physics": {"bodyType": "rigid"})",
         R"("physics": {"bodyType": "dynamic", "mass": 0})",
@@ -121,6 +135,9 @@ TEST_CASE("Scene JSON rejects malformed gameplay fields", "[scene][gameplay]")
         R"("audio": {"clip": "clip.wav", "pitch": 0})",
         R"("audio": {"clip": "clip.wav", "gain": "0.5"})",
         R"("audio": {"clip": "clip.wav", "looping": 1})",
+        R"("player": null)",
+        R"("player": {"moveSpeed": 0})",
+        R"("player": {}, "physics": {})",
         R"("custom": [])",
         R"("custom": {"": {}})",
     };

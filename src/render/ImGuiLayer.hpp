@@ -115,6 +115,7 @@ class ImGuiLayer {
         ShadowSettings& shadow_settings,
         AdvancedRasterSettings& advanced_raster_settings,
         const assets::AssetDebugSnapshot& asset_snapshot);
+    void build_player_controls();
     void
     build_light_gizmos(const CameraGpuData& camera_data,
                        VkExtent2D extent,

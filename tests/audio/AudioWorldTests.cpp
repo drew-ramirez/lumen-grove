@@ -79,12 +79,12 @@ class TestClip {
     const std::filesystem::path name{u8"clip_\u9234.wav"};
 };
 
-void add_voice(lg::scene::SceneWorld& scene,
-               lg::scene::AudioComponent component)
+lg::scene::EntityId add_voice(lg::scene::SceneWorld& scene,
+                              lg::scene::AudioComponent component)
 {
     lg::scene::Renderable renderable{};
     renderable.gameplay.audio = std::move(component);
-    scene.add(std::move(renderable));
+    return scene.add(std::move(renderable));
 }
 
 } // namespace
@@ -143,6 +143,31 @@ TEST_CASE("Audio skips missing clips", "[audio]")
     std::array<float, 2> pcm{1.0F, 1.0F};
     REQUIRE(audio.mix_offline(pcm) == 0);
     REQUIRE(pcm == std::array<float, 2>{});
+}
+
+TEST_CASE("A scene emitter starts only when triggered and can play again",
+          "[audio]")
+{
+    const TestClip clip;
+    clip.write_pcm();
+    lg::scene::SceneWorld scene;
+    const auto emitter =
+        add_voice(scene, {.clip = clip.name, .spatial = false});
+    lg::audio::AudioWorld audio{scene, clip.directory / "scene.json", false};
+    std::array<float, wav_frames * 4U> pcm{};
+
+    REQUIRE_FALSE(audio.play(emitter));
+    audio.start();
+    REQUIRE_FALSE(audio.play({}));
+    REQUIRE(audio.mix_offline(pcm) == pcm.size() / 2U);
+    REQUIRE(pcm[64] == 0.0F);
+
+    for (int entry = 0; entry < 2; ++entry) {
+        REQUIRE(audio.play(emitter));
+        REQUIRE(audio.mix_offline(pcm) == pcm.size() / 2U);
+        REQUIRE(pcm[64] == Catch::Approx(0.5F).margin(0.01F));
+        REQUIRE(pcm.back() == 0.0F);
+    }
 }
 
 TEST_CASE("Audio pitch changes the playback duration", "[audio]")
