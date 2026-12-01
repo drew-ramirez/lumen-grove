@@ -1,443 +1,333 @@
 #include "vk/ShaderInterface.hpp"
 
 #include "render/DescriptorModel.hpp"
+#include "vk/ShaderModule.hpp"
+
+#include <spirv-reflect/spirv_reflect.h>
 
 #include <algorithm>
-#include <cctype>
-#include <fstream>
-#include <optional>
-#include <regex>
-#include <sstream>
+#include <cstddef>
+#include <memory>
 #include <stdexcept>
-#include <unordered_map>
-#include <utility>
+#include <string_view>
 
 namespace lg::vk {
 namespace {
 
-struct MacroTable {
-    std::unordered_map<std::string, std::uint32_t> values{};
-};
-
-[[nodiscard]] std::string read_text(const std::filesystem::path& path)
+[[nodiscard]] std::string reflected_name(const char* name)
 {
-    std::ifstream file{path};
-    if (!file) {
-        throw std::runtime_error("Failed to read shader source: " +
-                                 path.string());
-    }
-
-    std::ostringstream stream{};
-    stream << file.rdbuf();
-    return stream.str();
+    return name == nullptr ? std::string{} : std::string{name};
 }
 
 [[nodiscard]] std::string
-load_with_includes(const std::filesystem::path& path,
-                   const std::filesystem::path& include_root,
-                   std::vector<std::filesystem::path>& stack)
+descriptor_key(const ShaderDescriptorBindingSpec& descriptor)
 {
-    const auto normalized = std::filesystem::weakly_canonical(path);
-    if (std::find(stack.begin(), stack.end(), normalized) != stack.end()) {
-        throw std::runtime_error("Shader include cycle detected at: " +
-                                 normalized.string());
-    }
+    return std::to_string(descriptor.set) + ":" +
+           std::to_string(descriptor.binding);
+}
 
-    stack.push_back(normalized);
-    const auto source = read_text(path);
-    std::ostringstream output{};
-    std::istringstream lines{source};
-    std::string line{};
-    const std::regex include_pattern{
-        R"regex(^\s*#include\s+"([^"]+)"\s*$)regex",
-    };
+[[nodiscard]] bool same_binding(const ShaderDescriptorBindingSpec& left,
+                                const ShaderDescriptorBindingSpec& right)
+{
+    return left.set == right.set && left.binding == right.binding;
+}
 
-    while (std::getline(lines, line)) {
-        std::smatch match{};
-        if (std::regex_match(line, match, include_pattern)) {
-            const auto include_path = include_root / match[1].str();
-            output << load_with_includes(include_path, include_root, stack);
-        } else {
-            output << line << '\n';
+void reflect_vertex_input(const SpvReflectInterfaceVariable& input,
+                          std::vector<ShaderVertexInputSpec>& inputs)
+{
+    if (input.member_count != 0) {
+        for (const auto& member :
+             std::span{input.members, input.member_count}) {
+            reflect_vertex_input(member, inputs);
         }
-    }
-
-    stack.pop_back();
-    return output.str();
-}
-
-[[nodiscard]] MacroTable parse_macros(std::string_view source)
-{
-    MacroTable table{};
-    const std::regex define_pattern{
-        R"(^\s*#define\s+([A-Za-z_][A-Za-z0-9_]*)\s+([0-9]+)\s*$)",
-    };
-    std::istringstream lines{std::string{source}};
-    std::string line{};
-    while (std::getline(lines, line)) {
-        std::smatch match{};
-        if (std::regex_match(line, match, define_pattern)) {
-            table.values.emplace(
-                match[1].str(),
-                static_cast<std::uint32_t>(std::stoul(match[2].str())));
+    } else if ((input.decoration_flags & SPV_REFLECT_DECORATION_BUILT_IN) ==
+               0) {
+        if (input.format == SPV_REFLECT_FORMAT_UNDEFINED ||
+            input.location == UINT32_MAX) {
+            throw std::runtime_error("Cannot reflect SPIR-V vertex input '" +
+                                     reflected_name(input.name) + "'.");
         }
-    }
-    return table;
-}
-
-[[nodiscard]] std::optional<std::uint32_t>
-resolve_layout_value(std::string token, const MacroTable& macros)
-{
-    token.erase(std::remove_if(token.begin(),
-                               token.end(),
-                               [](unsigned char value) {
-                                   return std::isspace(value) != 0;
-                               }),
-                token.end());
-    if (token.empty()) {
-        return std::nullopt;
-    }
-    if (std::all_of(token.begin(), token.end(), [](unsigned char value) {
-            return std::isdigit(value) != 0;
-        })) {
-        return static_cast<std::uint32_t>(std::stoul(token));
-    }
-
-    if (const auto found = macros.values.find(token);
-        found != macros.values.end()) {
-        return found->second;
-    }
-    return std::nullopt;
-}
-
-[[nodiscard]] VkDescriptorType
-descriptor_type_for_declaration(std::string_view qualifier,
-                                std::string_view declaration)
-{
-    if (qualifier == "buffer") {
-        return VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-    }
-    if (declaration.find("image") != std::string_view::npos) {
-        return VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
-    }
-    if (declaration.find("sampler") != std::string_view::npos) {
-        return VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-    }
-    return VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
-}
-
-[[nodiscard]] std::string uniform_name(std::string declaration)
-{
-    declaration.erase(std::remove(declaration.begin(), declaration.end(), '\n'),
-                      declaration.end());
-    const auto brace = declaration.find('{');
-    if (brace != std::string::npos) {
-        declaration = declaration.substr(0, brace);
-    }
-    const std::regex name_pattern{
-        R"(\s*(?:readonly\s+|writeonly\s+)?([A-Za-z_][A-Za-z0-9_]*)\s+([A-Za-z_][A-Za-z0-9_]*)?\s*)",
-    };
-    std::smatch match{};
-    if (std::regex_match(declaration, match, name_pattern)) {
-        if (match[2].matched) {
-            return match[2].str();
-        }
-        return match[1].str();
-    }
-    return declaration;
-}
-
-[[nodiscard]] std::string descriptor_key(std::uint32_t set,
-                                         std::uint32_t binding)
-{
-    return std::to_string(set) + ":" + std::to_string(binding);
-}
-
-[[nodiscard]] std::optional<std::uint32_t> layout_assignment(
-    std::string_view layout, std::string_view name, const MacroTable& macros)
-{
-    const std::regex assignment_pattern{
-        std::string{name} + R"(\s*=\s*([A-Za-z0-9_]+))",
-    };
-    const std::string text{layout};
-    std::smatch match{};
-    if (!std::regex_search(text, match, assignment_pattern)) {
-        return std::nullopt;
-    }
-    return resolve_layout_value(match[1].str(), macros);
-}
-
-[[nodiscard]] const ScannedDescriptorBinding*
-find_descriptor(std::span<const ScannedDescriptorBinding> descriptors,
-                const ShaderDescriptorBindingSpec& expected)
-{
-    const auto found = std::find_if(
-        descriptors.begin(), descriptors.end(), [&expected](const auto& item) {
-            return item.set == expected.set && item.binding == expected.binding;
+        inputs.push_back(ShaderVertexInputSpec{
+            .location = input.location,
+            .format = static_cast<VkFormat>(input.format),
+            .name = reflected_name(input.name),
         });
-    return found == descriptors.end() ? nullptr : &*found;
+    }
 }
 
-[[nodiscard]] const ScannedPushConstant*
-find_push_constant(std::span<const ScannedPushConstant> push_constants,
-                   const ShaderPushConstantSpec& expected)
+void validate_descriptors(const ShaderInterfaceSpec& spec,
+                          std::span<const ReflectedShaderInterface> interfaces,
+                          std::vector<std::string>& diagnostics)
 {
-    const auto found = std::find_if(
-        push_constants.begin(),
-        push_constants.end(),
-        [&expected](const auto& item) { return item.name == expected.name; });
-    return found == push_constants.end() ? nullptr : &*found;
-}
-
-[[nodiscard]] const ScannedVertexInput*
-find_vertex_input(std::span<const ScannedVertexInput> inputs,
-                  const ShaderVertexInputSpec& expected)
-{
-    const auto found = std::find_if(
-        inputs.begin(), inputs.end(), [&expected](const auto& item) {
-            return item.location == expected.location;
-        });
-    return found == inputs.end() ? nullptr : &*found;
-}
-
-[[nodiscard]] std::vector<ScannedDescriptorBinding>
-merge_descriptors(std::span<const ShaderSourceScan> scans)
-{
-    std::vector<ScannedDescriptorBinding> merged{};
-    for (const auto& scan : scans) {
-        for (const auto& descriptor : scan.descriptors) {
-            const auto found = std::find_if(
-                merged.begin(), merged.end(), [&descriptor](const auto& item) {
-                    return item.set == descriptor.set &&
-                           item.binding == descriptor.binding;
+    std::vector<ShaderDescriptorBindingSpec> descriptors{};
+    for (const auto& reflected : interfaces) {
+        for (const auto& descriptor : reflected.descriptors) {
+            const auto existing = std::ranges::find_if(
+                descriptors, [&descriptor](const auto& binding) {
+                    return same_binding(binding, descriptor);
                 });
-            if (found == merged.end()) {
-                merged.push_back(descriptor);
-            } else {
-                found->stages |= descriptor.stages;
-                if (found->descriptor_type != descriptor.descriptor_type) {
-                    found->descriptor_type = VK_DESCRIPTOR_TYPE_MAX_ENUM;
-                }
+            if (existing == descriptors.end()) {
+                descriptors.push_back(descriptor);
+                continue;
             }
-        }
-    }
-    return merged;
-}
-
-[[nodiscard]] std::vector<ScannedPushConstant>
-merge_push_constants(std::span<const ShaderSourceScan> scans)
-{
-    std::vector<ScannedPushConstant> merged{};
-    for (const auto& scan : scans) {
-        for (const auto& push_constant : scan.push_constants) {
-            const auto found =
-                std::find_if(merged.begin(),
-                             merged.end(),
-                             [&push_constant](const auto& item) {
-                                 return item.name == push_constant.name;
-                             });
-            if (found == merged.end()) {
-                merged.push_back(push_constant);
-            } else {
-                found->stages |= push_constant.stages;
+            if (existing->descriptor_type != descriptor.descriptor_type ||
+                existing->descriptor_count != descriptor.descriptor_count) {
+                diagnostics.push_back(
+                    spec.name +
+                    " has incompatible descriptor declarations "
+                    "at set " +
+                    descriptor_key(descriptor) + ".");
             }
+            existing->stages |= descriptor.stages;
         }
     }
-    return merged;
-}
-
-[[nodiscard]] std::vector<ScannedVertexInput>
-merge_vertex_inputs(std::span<const ShaderSourceScan> scans)
-{
-    std::vector<ScannedVertexInput> merged{};
-    for (const auto& scan : scans) {
-        merged.insert(
-            merged.end(), scan.vertex_inputs.begin(), scan.vertex_inputs.end());
-    }
-    return merged;
-}
-
-} // namespace
-
-std::string
-load_shader_source_with_includes(const std::filesystem::path& path,
-                                 const std::filesystem::path& include_root)
-{
-    std::vector<std::filesystem::path> stack{};
-    return load_with_includes(path, include_root, stack);
-}
-
-ShaderSourceScan scan_shader_source(const std::filesystem::path& path,
-                                    VkShaderStageFlags stage,
-                                    const std::filesystem::path& include_root)
-{
-    auto scan = scan_shader_source_text(
-        load_shader_source_with_includes(path, include_root), stage);
-    scan.source_path = path;
-    return scan;
-}
-
-ShaderSourceScan scan_shader_source_text(std::string_view source,
-                                         VkShaderStageFlags stage)
-{
-    const std::string text{source};
-    const auto macros = parse_macros(text);
-    ShaderSourceScan scan{
-        .source_path = {},
-        .stage = stage,
-    };
-
-    const std::regex descriptor_pattern{
-        R"(layout\s*\(([^)]*)\)\s*(?:(?:readonly|writeonly|coherent|restrict|volatile)\s+)*(uniform|buffer)\s+([^;{]+?)(?:;|\{))",
-    };
-    for (std::sregex_iterator it{text.begin(), text.end(), descriptor_pattern};
-         it != std::sregex_iterator{};
-         ++it) {
-        const auto layout = (*it)[1].str();
-        const auto qualifier = (*it)[2].str();
-        const auto set = layout_assignment(layout, "set", macros);
-        const auto binding = layout_assignment(layout, "binding", macros);
-        if (!set || !binding) {
-            continue;
-        }
-        const auto declaration = (*it)[3].str();
-        scan.descriptors.push_back(ScannedDescriptorBinding{
-            .set = *set,
-            .binding = *binding,
-            .descriptor_type =
-                descriptor_type_for_declaration(qualifier, declaration),
-            .stages = stage,
-            .name = uniform_name(declaration),
-        });
-    }
-
-    const std::regex push_constant_pattern{
-        R"(layout\s*\(\s*push_constant\s*\)\s*uniform\s+([A-Za-z_][A-Za-z0-9_]*))",
-    };
-    for (std::sregex_iterator it{
-             text.begin(), text.end(), push_constant_pattern};
-         it != std::sregex_iterator{};
-         ++it) {
-        scan.push_constants.push_back(ScannedPushConstant{
-            .stages = stage,
-            .name = (*it)[1].str(),
-        });
-    }
-
-    const std::regex vertex_input_pattern{
-        R"(layout\s*\(\s*location\s*=\s*([0-9]+)\s*\)\s*in\s+[A-Za-z0-9_]+\s+([A-Za-z_][A-Za-z0-9_]*))",
-    };
-    for (std::sregex_iterator it{
-             text.begin(), text.end(), vertex_input_pattern};
-         it != std::sregex_iterator{};
-         ++it) {
-        scan.vertex_inputs.push_back(ScannedVertexInput{
-            .location = static_cast<std::uint32_t>(std::stoul((*it)[1].str())),
-            .name = (*it)[2].str(),
-        });
-    }
-
-    return scan;
-}
-
-std::vector<std::string>
-validate_shader_interface(const ShaderInterfaceSpec& spec,
-                          std::span<const ShaderSourceScan> scans)
-{
-    std::vector<std::string> diagnostics{};
-    const auto descriptors = merge_descriptors(scans);
-    const auto push_constants = merge_push_constants(scans);
-    const auto vertex_inputs = merge_vertex_inputs(scans);
 
     for (const auto& expected : spec.descriptors) {
-        const auto* observed = find_descriptor(descriptors, expected);
-        if (observed == nullptr) {
-            diagnostics.push_back(
-                spec.name + " missing descriptor '" + expected.name +
-                "' at set " + descriptor_key(expected.set, expected.binding));
+        const auto observed =
+            std::ranges::find_if(descriptors, [&expected](const auto& binding) {
+                return same_binding(binding, expected);
+            });
+        const auto label = "descriptor '" + expected.name + "' at set " +
+                           descriptor_key(expected);
+        if (observed == descriptors.end()) {
+            diagnostics.push_back(spec.name + " missing " + label + ".");
             continue;
         }
         if (observed->descriptor_type != expected.descriptor_type) {
-            diagnostics.push_back(spec.name + " descriptor '" + expected.name +
-                                  "' has wrong descriptor type.");
+            diagnostics.push_back(spec.name + " " + label +
+                                  " has wrong descriptor type.");
+        }
+        if (observed->descriptor_count != expected.descriptor_count) {
+            diagnostics.push_back(
+                spec.name + " " + label +
+                " has wrong descriptor count (expected " +
+                std::to_string(expected.descriptor_count) + ", reflected " +
+                std::to_string(observed->descriptor_count) + ").");
         }
         if (observed->stages != expected.stages) {
-            diagnostics.push_back(spec.name + " descriptor '" + expected.name +
-                                  "' has wrong shader stage visibility.");
+            diagnostics.push_back(spec.name + " " + label +
+                                  " has wrong shader stage visibility.");
         }
     }
 
     for (const auto& observed : descriptors) {
-        const auto found =
-            std::find_if(spec.descriptors.begin(),
-                         spec.descriptors.end(),
-                         [&observed](const auto& expected) {
-                             return expected.set == observed.set &&
-                                    expected.binding == observed.binding;
-                         });
-        if (found == spec.descriptors.end()) {
-            diagnostics.push_back(
-                spec.name + " has unexpected descriptor '" + observed.name +
-                "' at set " + descriptor_key(observed.set, observed.binding));
+        if (!std::ranges::any_of(spec.descriptors,
+                                 [&observed](const auto& expected) {
+                                     return same_binding(observed, expected);
+                                 })) {
+            diagnostics.push_back(spec.name + " has unexpected descriptor '" +
+                                  observed.name + "' at set " +
+                                  descriptor_key(observed) + ".");
+        }
+    }
+}
+
+[[nodiscard]] std::uint64_t range_end(const ShaderPushConstantSpec& range)
+{
+    return static_cast<std::uint64_t>(range.offset) + range.size;
+}
+
+void validate_push_constants(
+    const ShaderInterfaceSpec& spec,
+    std::span<const ReflectedShaderInterface> interfaces,
+    std::vector<std::string>& diagnostics)
+{
+    VkShaderStageFlags expected_stages{0};
+    for (const auto& expected : spec.push_constants) {
+        expected_stages |= expected.stages;
+        VkShaderStageFlags observed_stages{0};
+        for (const auto& reflected : interfaces) {
+            for (const auto& observed : reflected.push_constants) {
+                const auto stages = expected.stages & observed.stages;
+                if (stages == 0) {
+                    continue;
+                }
+                observed_stages |= stages;
+                if (expected.offset > observed.offset ||
+                    range_end(expected) < range_end(observed)) {
+                    diagnostics.push_back(
+                        spec.name + " push constant '" + expected.name +
+                        "' has a range that does not cover the reflected bytes "
+                        "[" +
+                        std::to_string(observed.offset) + ", " +
+                        std::to_string(range_end(observed)) + ").");
+                }
+            }
+        }
+        if (observed_stages != expected.stages) {
+            diagnostics.push_back(spec.name + " missing push constant '" +
+                                  expected.name +
+                                  "' for the expected shader stages.");
         }
     }
 
-    for (const auto& expected : spec.push_constants) {
-        const auto* observed = find_push_constant(push_constants, expected);
-        if (observed == nullptr) {
-            diagnostics.push_back(spec.name + " missing push constant '" +
-                                  expected.name + "'.");
-            continue;
+    for (const auto& reflected : interfaces) {
+        for (const auto& observed : reflected.push_constants) {
+            if ((observed.stages & ~expected_stages) != 0) {
+                diagnostics.push_back(spec.name +
+                                      " has unexpected push constant '" +
+                                      observed.name + "' in a shader stage.");
+            }
         }
-        if (observed->stages != expected.stages) {
-            diagnostics.push_back(spec.name + " push constant '" +
-                                  expected.name +
-                                  "' has wrong shader stage visibility.");
-        }
+    }
+}
+
+void validate_vertex_inputs(
+    const ShaderInterfaceSpec& spec,
+    std::span<const ReflectedShaderInterface> interfaces,
+    std::vector<std::string>& diagnostics)
+{
+    std::vector<ShaderVertexInputSpec> inputs{};
+    for (const auto& reflected : interfaces) {
+        inputs.insert(inputs.end(),
+                      reflected.vertex_inputs.begin(),
+                      reflected.vertex_inputs.end());
     }
 
     for (const auto& expected : spec.vertex_inputs) {
-        if (find_vertex_input(vertex_inputs, expected) == nullptr) {
-            diagnostics.push_back(spec.name +
-                                  " missing vertex input location " +
-                                  std::to_string(expected.location) + " ('" +
-                                  expected.name + "').");
+        const auto observed = std::ranges::find(
+            inputs, expected.location, &ShaderVertexInputSpec::location);
+        const auto label = "vertex input location " +
+                           std::to_string(expected.location) + " ('" +
+                           expected.name + "')";
+        if (observed == inputs.end()) {
+            diagnostics.push_back(spec.name + " missing " + label + ".");
+        } else if (observed->format != expected.format) {
+            diagnostics.push_back(spec.name + " " + label +
+                                  " has wrong vertex input format.");
         }
     }
 
-    return diagnostics;
+    for (const auto& observed : inputs) {
+        if (std::ranges::find(spec.vertex_inputs,
+                              observed.location,
+                              &ShaderVertexInputSpec::location) ==
+            spec.vertex_inputs.end()) {
+            diagnostics.push_back(spec.name +
+                                  " has unexpected vertex input location " +
+                                  std::to_string(observed.location) + ".");
+        }
+    }
+}
+
+} // namespace
+
+ReflectedShaderInterface
+reflect_shader_interface(std::span<const std::uint32_t> words)
+{
+    constexpr std::size_t spirv_header_words = 5;
+    if (words.size() < spirv_header_words) {
+        throw std::runtime_error("SPIR-V module is missing a complete header.");
+    }
+
+    SpvReflectShaderModule module{};
+    const auto status =
+        spvReflectCreateShaderModule2(SPV_REFLECT_MODULE_FLAG_NO_COPY,
+                                      words.size_bytes(),
+                                      words.data(),
+                                      &module);
+    if (status != SPV_REFLECT_RESULT_SUCCESS) {
+        throw std::runtime_error(
+            "SPIRV-Reflect could not read the module (result " +
+            std::to_string(status) + ").");
+    }
+    const std::unique_ptr<SpvReflectShaderModule,
+                          decltype(&spvReflectDestroyShaderModule)>
+        cleanup{&module, spvReflectDestroyShaderModule};
+
+    if (module.entry_point_count != 1 || module.entry_point_name == nullptr ||
+        std::string_view{module.entry_point_name} != "main") {
+        throw std::runtime_error(
+            "Shader module must have one SPIR-V entry point named 'main'.");
+    }
+
+    ReflectedShaderInterface reflected{
+        .stage = static_cast<VkShaderStageFlags>(module.shader_stage),
+    };
+    reflected.descriptors.reserve(module.descriptor_binding_count);
+    for (const auto& binding : std::span{module.descriptor_bindings,
+                                         module.descriptor_binding_count}) {
+        reflected.descriptors.push_back(ShaderDescriptorBindingSpec{
+            .set = binding.set,
+            .binding = binding.binding,
+            .descriptor_type =
+                static_cast<VkDescriptorType>(binding.descriptor_type),
+            .stages = reflected.stage,
+            .name = reflected_name(binding.name),
+            .descriptor_count = binding.count,
+        });
+    }
+
+    reflected.push_constants.reserve(module.push_constant_block_count);
+    for (const auto& block : std::span{module.push_constant_blocks,
+                                       module.push_constant_block_count}) {
+        if (block.size <= block.offset) {
+            throw std::runtime_error(
+                "Invalid SPIR-V push constant byte range.");
+        }
+        // SPIRV-Reflect measures this block's size from byte zero.
+        reflected.push_constants.push_back(ShaderPushConstantSpec{
+            .stages = reflected.stage,
+            .size = block.size - block.offset,
+            .name = reflected_name(block.name),
+            .offset = block.offset,
+        });
+    }
+
+    if (reflected.stage == VK_SHADER_STAGE_VERTEX_BIT) {
+        for (const auto* input :
+             std::span{module.input_variables, module.input_variable_count}) {
+            reflect_vertex_input(*input, reflected.vertex_inputs);
+        }
+    }
+
+    return reflected;
 }
 
 std::vector<std::string>
-validate_shader_sources(const ShaderInterfaceSpec& spec,
-                        std::span<const std::filesystem::path> sources,
-                        const std::filesystem::path& include_root)
+validate_shader_interface(const ShaderInterfaceSpec& spec,
+                          std::span<const ReflectedShaderInterface> interfaces)
 {
-    std::vector<ShaderSourceScan> scans{};
-    scans.reserve(sources.size());
-    for (const auto& source : sources) {
-        const auto extension = source.extension().string();
-        VkShaderStageFlags stage = VK_SHADER_STAGE_FRAGMENT_BIT;
-        if (extension == ".vert") {
-            stage = VK_SHADER_STAGE_VERTEX_BIT;
-        } else if (extension == ".comp") {
-            stage = VK_SHADER_STAGE_COMPUTE_BIT;
-        }
-        scans.push_back(scan_shader_source(source, stage, include_root));
+    if (interfaces.empty()) {
+        return {spec.name + " has no shader modules to validate."};
     }
-    return validate_shader_interface(spec, scans);
+
+    std::vector<std::string> diagnostics{};
+    validate_descriptors(spec, interfaces, diagnostics);
+    validate_push_constants(spec, interfaces, diagnostics);
+    validate_vertex_inputs(spec, interfaces, diagnostics);
+    return diagnostics;
 }
 
-void require_shader_sources(const ShaderInterfaceSpec& spec,
-                            std::span<const std::filesystem::path> sources,
-                            const std::filesystem::path& include_root)
+void require_shader_interface(
+    const ShaderInterfaceSpec& spec,
+    std::span<const ReflectedShaderInterface> interfaces)
 {
-    const auto diagnostics =
-        validate_shader_sources(spec, sources, include_root);
+    const auto diagnostics = validate_shader_interface(spec, interfaces);
     if (!diagnostics.empty()) {
         throw std::runtime_error("Shader interface validation failed: " +
                                  diagnostics.front());
     }
+}
+
+std::vector<std::string>
+validate_shader_modules(const ShaderInterfaceSpec& spec,
+                        std::span<const std::filesystem::path> modules)
+{
+    std::vector<ReflectedShaderInterface> interfaces{};
+    interfaces.reserve(modules.size());
+    std::vector<std::string> diagnostics{};
+    for (const auto& path : modules) {
+        try {
+            interfaces.push_back(
+                reflect_shader_interface(read_spirv_words(path)));
+        } catch (const std::runtime_error& error) {
+            diagnostics.push_back(spec.name + " could not reflect '" +
+                                  path.string() + "': " + error.what());
+        }
+    }
+    return diagnostics.empty() ? validate_shader_interface(spec, interfaces)
+                               : diagnostics;
 }
 
 ShaderInterfaceSpec make_textured_mesh_shader_spec()

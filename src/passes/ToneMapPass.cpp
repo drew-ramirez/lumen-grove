@@ -24,11 +24,6 @@ std::filesystem::path shader_path(const char* relative_path)
     return std::filesystem::path{LG_SHADER_DIR} / relative_path;
 }
 
-std::filesystem::path shader_source_path(const char* relative_path)
-{
-    return std::filesystem::path{LG_SOURCE_DIR} / "shaders" / relative_path;
-}
-
 void check_vk(VkResult result, const char* message)
 {
     if (result != VK_SUCCESS) {
@@ -227,10 +222,6 @@ void ToneMapPass::create_pipeline(VkFormat color_format)
         .offset = 0,
         .size = sizeof(ToneMapPushConstants),
     };
-    const std::array shader_sources{
-        shader_source_path("post/fullscreen.vert"),
-        shader_source_path("post/tonemap.frag"),
-    };
     const auto shader_spec = vk::make_tone_map_shader_spec();
 
     // Set 0 samples HDR scene color plus the bloom chain output. The push
@@ -241,16 +232,13 @@ void ToneMapPass::create_pipeline(VkFormat color_format)
         vk::GraphicsPipelineCreateInfo{
             .color_format = color_format,
             .depth_format = VK_FORMAT_UNDEFINED,
-            .vertex_shader = vertex_shader_.handle(),
-            .fragment_shader = fragment_shader_.handle(),
+            .vertex_shader = &vertex_shader_,
+            .fragment_shader = &fragment_shader_,
             .vertex_bindings = {},
             .vertex_attributes = {},
             .descriptor_set_layouts = descriptor_layouts,
             .push_constant_ranges = std::span{&push_constants, 1},
             .shader_interface = &shader_spec,
-            .shader_sources = shader_sources,
-            .shader_include_root =
-                std::filesystem::path{LG_SOURCE_DIR} / "shaders",
             .debug_name = "Tone Map",
             .depth_test_enabled = false,
         }};

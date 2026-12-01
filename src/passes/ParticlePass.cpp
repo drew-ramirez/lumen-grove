@@ -44,11 +44,6 @@ std::filesystem::path shader_path(const char* relative_path)
     return std::filesystem::path{LG_SHADER_DIR} / relative_path;
 }
 
-std::filesystem::path shader_source_path(const char* relative_path)
-{
-    return std::filesystem::path{LG_SOURCE_DIR} / "shaders" / relative_path;
-}
-
 [[nodiscard]] bool same_settings(const compute::ParticleSimSettings& left,
                                  const compute::ParticleSimSettings& right)
 {
@@ -264,10 +259,6 @@ void ParticlePass::create_pipelines(VkFormat color_format)
         compute::ComputePipeline{compute::ComputePipelineCreateInfo{
             .device = device_,
             .shader_path = shader_path("compute/particle_update.comp.spv"),
-            .shader_source_path =
-                shader_source_path("compute/particle_update.comp"),
-            .shader_include_root =
-                std::filesystem::path{LG_SOURCE_DIR} / "shaders",
             .descriptor_bindings = bindings,
             .push_constant_ranges = std::span{&update_push_constants, 1},
             .shader_interface = &update_shader_spec,
@@ -280,10 +271,6 @@ void ParticlePass::create_pipelines(VkFormat color_format)
         .stageFlags = VK_SHADER_STAGE_VERTEX_BIT,
         .offset = 0,
         .size = sizeof(ParticleRenderPushConstants),
-    };
-    const std::array shader_sources{
-        shader_source_path("raster/particle_billboard.vert"),
-        shader_source_path("raster/particle_billboard.frag"),
     };
     const auto shader_spec = vk::make_particle_billboard_shader_spec();
     auto render_state =
@@ -304,16 +291,13 @@ void ParticlePass::create_pipelines(VkFormat color_format)
             .color_format = color_format,
             .depth_format = VK_FORMAT_UNDEFINED,
             .render_state = std::move(render_state),
-            .vertex_shader = vertex_shader_.handle(),
-            .fragment_shader = fragment_shader_.handle(),
+            .vertex_shader = &vertex_shader_,
+            .fragment_shader = &fragment_shader_,
             .vertex_bindings = {},
             .vertex_attributes = {},
             .descriptor_set_layouts = descriptor_layouts,
             .push_constant_ranges = std::span{&render_push_constants, 1},
             .shader_interface = &shader_spec,
-            .shader_sources = shader_sources,
-            .shader_include_root =
-                std::filesystem::path{LG_SOURCE_DIR} / "shaders",
             .debug_name = "GPU Particle Billboards",
             .depth_test_enabled = false,
         });

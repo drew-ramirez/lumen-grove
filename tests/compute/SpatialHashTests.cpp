@@ -91,20 +91,16 @@ TEST_CASE("Spatial hash debug stats estimate occupancy pressure",
 TEST_CASE("Spatial hash shaders match storage buffer interfaces",
           "[compute][spatial-hash][spatial-hash-build][shader-interface]")
 {
-    const auto shader_root = std::filesystem::path{LG_SOURCE_DIR} / "shaders";
-    const std::array reset_sources{shader_root /
-                                   "compute/spatial_hash_reset.comp"};
-    const std::array build_sources{shader_root /
-                                   "compute/spatial_hash_build.comp"};
+    const auto shader_root = std::filesystem::path{LG_SHADER_DIR};
+    const std::array reset_modules{shader_root /
+                                   "compute/spatial_hash_reset.comp.spv"};
+    const std::array build_modules{shader_root /
+                                   "compute/spatial_hash_build.comp.spv"};
 
-    const auto reset_diagnostics = lg::vk::validate_shader_sources(
-        lg::vk::make_spatial_hash_reset_shader_spec(),
-        reset_sources,
-        shader_root);
-    const auto build_diagnostics = lg::vk::validate_shader_sources(
-        lg::vk::make_spatial_hash_build_shader_spec(),
-        build_sources,
-        shader_root);
+    const auto reset_diagnostics = lg::vk::validate_shader_modules(
+        lg::vk::make_spatial_hash_reset_shader_spec(), reset_modules);
+    const auto build_diagnostics = lg::vk::validate_shader_modules(
+        lg::vk::make_spatial_hash_build_shader_spec(), build_modules);
 
     REQUIRE(reset_diagnostics.empty());
     REQUIRE(build_diagnostics.empty());

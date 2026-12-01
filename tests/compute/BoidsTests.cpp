@@ -105,10 +105,10 @@ TEST_CASE("Boid reference update clamps speed and bounds",
 TEST_CASE("Boids update shader matches spatial hash interfaces",
           "[compute][boids][boids-compute][shader-interface]")
 {
-    const auto shader_root = std::filesystem::path{LG_SOURCE_DIR} / "shaders";
-    const std::array sources{shader_root / "compute/boids_update.comp"};
-    const auto diagnostics = lg::vk::validate_shader_sources(
-        lg::vk::make_boids_update_shader_spec(), sources, shader_root);
+    const auto shader_root = std::filesystem::path{LG_SHADER_DIR};
+    const std::array modules{shader_root / "compute/boids_update.comp.spv"};
+    const auto diagnostics = lg::vk::validate_shader_modules(
+        lg::vk::make_boids_update_shader_spec(), modules);
 
     REQUIRE(diagnostics.empty());
 }
@@ -131,11 +131,11 @@ TEST_CASE("Boid render stats describe billboard workload",
 TEST_CASE("Boid billboard shader matches render interface",
           "[compute][boids][boids-render][shader-interface]")
 {
-    const auto shader_root = std::filesystem::path{LG_SOURCE_DIR} / "shaders";
-    const std::array sources{shader_root / "raster/boid_billboard.vert",
-                             shader_root / "raster/boid_billboard.frag"};
-    const auto diagnostics = lg::vk::validate_shader_sources(
-        lg::vk::make_boid_billboard_shader_spec(), sources, shader_root);
+    const auto shader_root = std::filesystem::path{LG_SHADER_DIR};
+    const std::array modules{shader_root / "raster/boid_billboard.vert.spv",
+                             shader_root / "raster/boid_billboard.frag.spv"};
+    const auto diagnostics = lg::vk::validate_shader_modules(
+        lg::vk::make_boid_billboard_shader_spec(), modules);
 
     REQUIRE(diagnostics.empty());
 }

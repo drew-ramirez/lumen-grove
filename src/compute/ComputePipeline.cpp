@@ -2,7 +2,7 @@
 
 #include "vk/DebugUtils.hpp"
 
-#include <array>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -21,19 +21,23 @@ void check_vk(VkResult result, const char* message)
 } // namespace
 
 ComputePipeline::ComputePipeline(const ComputePipelineCreateInfo& create_info)
-    : device_{create_info.device},
-      shader_{create_info.device, create_info.shader_path}
+    : device_{create_info.device}
 {
     if (device_ == VK_NULL_HANDLE) {
         throw std::runtime_error(
             "Cannot create compute pipeline without a device.");
     }
-    if (create_info.shader_interface != nullptr &&
-        !create_info.shader_source_path.empty()) {
-        const std::array sources{create_info.shader_source_path};
-        vk::require_shader_sources(*create_info.shader_interface,
-                                   sources,
-                                   create_info.shader_include_root);
+    shader_ = vk::ShaderModule{device_, create_info.shader_path};
+    if (create_info.shader_interface != nullptr) {
+        const auto reflection =
+            vk::reflect_shader_interface(shader_.spirv_words());
+        if (reflection.stage != VK_SHADER_STAGE_COMPUTE_BIT) {
+            throw std::runtime_error(
+                "Wrong shader stage for compute pipeline: " +
+                create_info.shader_path.string());
+        }
+        vk::require_shader_interface(*create_info.shader_interface,
+                                     std::span{&reflection, 1});
     }
 
     std::vector<VkDescriptorSetLayout> set_layouts{};

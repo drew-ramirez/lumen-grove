@@ -30,11 +30,6 @@ std::filesystem::path shader_path(const char* relative_path)
     return std::filesystem::path{LG_SHADER_DIR} / relative_path;
 }
 
-std::filesystem::path shader_source_path(const char* relative_path)
-{
-    return std::filesystem::path{LG_SOURCE_DIR} / "shaders" / relative_path;
-}
-
 [[nodiscard]] VkSampler create_shadow_sampler(VkDevice device)
 {
     const VkSamplerCreateInfo create_info{
@@ -181,9 +176,6 @@ ShadowPass::ShadowPass(const vk::Device& device,
         .offset = 0,
         .size = sizeof(ShadowPushConstants),
     };
-    const std::array shader_sources{
-        shader_source_path("raster/shadow_depth.vert"),
-    };
     const auto shader_spec = vk::make_shadow_shader_spec();
 
     pipeline_ = vk::GraphicsPipeline{
@@ -191,16 +183,12 @@ ShadowPass::ShadowPass(const vk::Device& device,
         vk::GraphicsPipelineCreateInfo{
             .color_format = VK_FORMAT_UNDEFINED,
             .depth_format = depth_format,
-            .vertex_shader = vertex_shader_.handle(),
-            .fragment_shader = VK_NULL_HANDLE,
+            .vertex_shader = &vertex_shader_,
             .vertex_bindings = std::span{&binding, 1},
             .vertex_attributes = std::span{&position_attribute, 1},
             .descriptor_set_layouts = {},
             .push_constant_ranges = std::span{&push_constants, 1},
             .shader_interface = &shader_spec,
-            .shader_sources = shader_sources,
-            .shader_include_root =
-                std::filesystem::path{LG_SOURCE_DIR} / "shaders",
             .debug_name = "Directional Shadow",
             .depth_test_enabled = true,
         }};

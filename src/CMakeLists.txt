@@ -270,7 +270,9 @@ target_link_libraries(lumen_grove_core
         vk-bootstrap::vk-bootstrap
         volk::volk_headers
         GPUOpen::VulkanMemoryAllocator
-        Vulkan::Vulkan)
+        Vulkan::Vulkan
+    PRIVATE
+        unofficial::spirv-reflect)
 
 lumen_grove_apply_core_compile_options(lumen_grove_core)
 
@@ -285,6 +287,7 @@ add_executable(lumen_grove_shader_validator
 target_link_libraries(lumen_grove_shader_validator PRIVATE lumen_grove::core)
 lumen_grove_apply_tool_compile_options(lumen_grove_shader_validator)
 lumen_grove_apply_runtime_output_directory(lumen_grove_shader_validator)
+add_dependencies(lumen_grove_shader_validator compile_shaders)
 
 lumen_grove_register_format_files(
     ${LUMEN_GROVE_CORE_SOURCES}

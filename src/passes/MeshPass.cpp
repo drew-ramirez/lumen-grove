@@ -26,11 +26,6 @@ std::filesystem::path shader_path(const char* relative_path)
     return std::filesystem::path{LG_SHADER_DIR} / relative_path;
 }
 
-std::filesystem::path shader_source_path(const char* relative_path)
-{
-    return std::filesystem::path{LG_SOURCE_DIR} / "shaders" / relative_path;
-}
-
 [[nodiscard]] std::span<const std::byte>
 material_bytes(const render::MaterialGpuData& material)
 {
@@ -530,10 +525,6 @@ void MeshPass::create_pipeline(VkFormat color_format, VkFormat depth_format)
         material_layout_.handle(),
         object_layout_.handle(),
     };
-    const std::array shader_sources{
-        shader_source_path("raster/textured.vert"),
-        shader_source_path("raster/textured.frag"),
-    };
     const auto shader_spec = vk::make_textured_mesh_shader_spec();
     const VkPushConstantRange model_push_constants{
         .stageFlags = VK_SHADER_STAGE_VERTEX_BIT,
@@ -562,16 +553,13 @@ void MeshPass::create_pipeline(VkFormat color_format, VkFormat depth_format)
             .color_format = color_format,
             .depth_format = depth_format,
             .render_state = std::move(render_state),
-            .vertex_shader = vertex_shader_.handle(),
-            .fragment_shader = fragment_shader_.handle(),
+            .vertex_shader = &vertex_shader_,
+            .fragment_shader = &fragment_shader_,
             .vertex_bindings = std::span{&binding, 1},
             .vertex_attributes = attributes,
             .descriptor_set_layouts = descriptor_layouts,
             .push_constant_ranges = std::span{&model_push_constants, 1},
             .shader_interface = &shader_spec,
-            .shader_sources = shader_sources,
-            .shader_include_root =
-                std::filesystem::path{LG_SOURCE_DIR} / "shaders",
             .debug_name = "Mesh",
             .depth_test_enabled = true,
         });

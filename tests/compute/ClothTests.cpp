@@ -131,22 +131,19 @@ TEST_CASE("Cloth reference constraint respects pinned endpoints",
 TEST_CASE("Cloth compute shaders match particle and constraint interfaces",
           "[compute][cloth][cloth-compute][shader-interface]")
 {
-    const auto shader_root = std::filesystem::path{LG_SOURCE_DIR} / "shaders";
-    const std::array integrate_sources{shader_root /
-                                       "compute/cloth_integrate.comp"};
-    const std::array constraint_sources{shader_root /
-                                        "compute/cloth_constraints.comp"};
+    const auto shader_root = std::filesystem::path{LG_SHADER_DIR};
+    const std::array integrate_modules{shader_root /
+                                       "compute/cloth_integrate.comp.spv"};
+    const std::array constraint_modules{shader_root /
+                                        "compute/cloth_constraints.comp.spv"};
 
-    REQUIRE(lg::vk::validate_shader_sources(
-                lg::vk::make_cloth_integrate_shader_spec(),
-                integrate_sources,
-                shader_root)
+    REQUIRE(lg::vk::validate_shader_modules(
+                lg::vk::make_cloth_integrate_shader_spec(), integrate_modules)
                 .empty());
-    REQUIRE(lg::vk::validate_shader_sources(
-                lg::vk::make_cloth_constraints_shader_spec(),
-                constraint_sources,
-                shader_root)
-                .empty());
+    REQUIRE(
+        lg::vk::validate_shader_modules(
+            lg::vk::make_cloth_constraints_shader_spec(), constraint_modules)
+            .empty());
 }
 
 TEST_CASE("Cloth render stats describe point and wire workloads",
@@ -166,11 +163,11 @@ TEST_CASE("Cloth render stats describe point and wire workloads",
 TEST_CASE("Cloth point shader matches render interface",
           "[compute][cloth][cloth-render][shader-interface]")
 {
-    const auto shader_root = std::filesystem::path{LG_SOURCE_DIR} / "shaders";
-    const std::array sources{shader_root / "raster/cloth_points.vert",
-                             shader_root / "raster/cloth_points.frag"};
-    const auto diagnostics = lg::vk::validate_shader_sources(
-        lg::vk::make_cloth_points_shader_spec(), sources, shader_root);
+    const auto shader_root = std::filesystem::path{LG_SHADER_DIR};
+    const std::array modules{shader_root / "raster/cloth_points.vert.spv",
+                             shader_root / "raster/cloth_points.frag.spv"};
+    const auto diagnostics = lg::vk::validate_shader_modules(
+        lg::vk::make_cloth_points_shader_spec(), modules);
 
     REQUIRE(diagnostics.empty());
 }

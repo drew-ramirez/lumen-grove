@@ -27,11 +27,6 @@ std::filesystem::path shader_path(const char* relative_path)
     return std::filesystem::path{LG_SHADER_DIR} / relative_path;
 }
 
-std::filesystem::path shader_source_path(const char* relative_path)
-{
-    return std::filesystem::path{LG_SOURCE_DIR} / "shaders" / relative_path;
-}
-
 void check_vk(VkResult result, const char* message)
 {
     if (result != VK_SUCCESS) {
@@ -220,8 +215,6 @@ void ComputeImagePass::create_pipeline()
     pipeline_ = compute::ComputePipeline{compute::ComputePipelineCreateInfo{
         .device = device_,
         .shader_path = shader_path("compute/first_image.comp.spv"),
-        .shader_source_path = shader_source_path("compute/first_image.comp"),
-        .shader_include_root = std::filesystem::path{LG_SOURCE_DIR} / "shaders",
         .descriptor_bindings = bindings,
         .push_constant_ranges = std::span{&push_constants, 1},
         .shader_interface = &shader_spec,
