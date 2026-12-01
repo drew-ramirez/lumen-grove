@@ -8,6 +8,7 @@
 #include "render/Materials.hpp"
 #include "render/RenderTargets.hpp"
 #include "render/SceneInspectorPanel.hpp"
+#include "render/SceneWorkspacePanel.hpp"
 #include "render/ShadowConfig.hpp"
 #include "spacetime/Spacetime.hpp"
 
@@ -76,9 +77,23 @@ class ImGuiLayer {
                            const CameraGpuData& camera,
                            VkExtent2D extent,
                            double elapsed_seconds,
-                           std::span<const scene::WorldTransform> poses);
+                           std::span<const scene::WorldTransform> poses,
+                           bool edit_lights);
+    [[nodiscard]] std::optional<WorkspaceAction>
+    build_workspace(WorkspaceMode mode,
+                    scene::SceneWorld& scene,
+                    std::string_view scene_label,
+                    std::string_view version,
+                    std::string_view error,
+                    std::string_view status,
+                    bool unsaved);
+    [[nodiscard]] bool consume_workspace_edit() noexcept;
+    void open_rendering() noexcept
+    {
+        show_rendering_ = true;
+    }
     void on_scene_replaced() noexcept;
-    void build_player_controls();
+    void build_player_controls(bool preview);
     void build_playground_panel(compute::ComputeImageSettings& compute_image,
                                 compute::ParticleSimSettings& particles,
                                 compute::SimulationControls& simulation);
@@ -126,6 +141,7 @@ class ImGuiLayer {
     VkDescriptorSet path_trace_denoised_descriptor_{VK_NULL_HANDLE};
     DebugProfilerPanel profiler_{};
     SceneInspectorPanel inspector_{};
+    SceneWorkspacePanel workspace_panel_{};
     std::unique_ptr<assets::AssetDebugSnapshot> asset_snapshot_{};
     bool show_tools_{false};
     bool show_hud_{false};

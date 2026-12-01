@@ -447,14 +447,40 @@ void ImGuiLayer::build_scene_panel(scene::SceneWorld& scene,
                                    const CameraGpuData& camera,
                                    VkExtent2D extent,
                                    double elapsed_seconds,
-                                   std::span<const scene::WorldTransform> poses)
+                                   std::span<const scene::WorldTransform> poses,
+                                   bool edit_lights)
 {
-    inspector_.draw(show_scene_, scene, camera, extent, elapsed_seconds, poses);
+    inspector_.draw(show_scene_,
+                    scene,
+                    camera,
+                    extent,
+                    elapsed_seconds,
+                    poses,
+                    edit_lights);
+}
+
+std::optional<WorkspaceAction>
+ImGuiLayer::build_workspace(WorkspaceMode mode,
+                            scene::SceneWorld& scene,
+                            std::string_view scene_label,
+                            std::string_view version,
+                            std::string_view error,
+                            std::string_view status,
+                            bool unsaved)
+{
+    return workspace_panel_.draw(
+        mode, scene, scene_label, version, error, status, unsaved);
+}
+
+bool ImGuiLayer::consume_workspace_edit() noexcept
+{
+    return workspace_panel_.consume_modified();
 }
 
 void ImGuiLayer::on_scene_replaced() noexcept
 {
     inspector_.reset_selection();
+    workspace_panel_.reset_selection();
     asset_snapshot_.reset();
 }
 
@@ -520,7 +546,7 @@ void ImGuiLayer::build_playground_panel(
     }
 }
 
-void ImGuiLayer::build_player_controls()
+void ImGuiLayer::build_player_controls(bool preview)
 {
     const auto origin = ImGui::GetMainViewport()->WorkPos;
     ImGui::SetNextWindowPos({origin.x + 16.0F, origin.y + 16.0F});
@@ -528,7 +554,8 @@ void ImGuiLayer::build_player_controls()
         ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_AlwaysAutoResize |
         ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoInputs;
     ImGui::Begin("Player Controls", nullptr, flags);
-    ImGui::TextUnformatted("WASD  Move    Esc  Close");
+    ImGui::TextUnformatted(preview ? "WASD  Move    Esc  Stop"
+                                   : "WASD  Move    Esc  Close");
     ImGui::End();
 }
 

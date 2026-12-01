@@ -4,11 +4,14 @@
 #include "scene/GameplayComponentJson.hpp"
 
 #include <array>
+#include <atomic>
+#include <chrono>
 #include <cmath>
 #include <fstream>
 #include <limits>
 #include <sstream>
 #include <stdexcept>
+#include <system_error>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -17,13 +20,38 @@
 #include <glm/gtc/quaternion.hpp>
 #include <nlohmann/json.hpp>
 
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
+
 namespace lg::scene {
 namespace {
 
 using Json = nlohmann::json;
+namespace fs = std::filesystem;
 
 constexpr std::string_view scene_schema = "lumen_grove.scene";
 constexpr int scene_version = 1;
+
+struct SceneAssetPaths {
+    fs::path source_directory{};
+    fs::path destination_directory{};
+
+    [[nodiscard]] std::string encode(const fs::path& path) const
+    {
+        if (source_directory.empty() || path.is_absolute()) {
+            return path_utf8(path);
+        }
+        const auto target = fs::absolute(source_directory / path);
+        std::error_code error;
+        const auto relative =
+            fs::relative(target, destination_directory, error);
+        return path_utf8(error || relative.empty() ? target : relative);
+    }
+};
 
 [[nodiscard]] const Json& optional_object(const Json& object, const char* key)
 {
@@ -314,19 +342,20 @@ void validate_material_textures(const SceneAssetCatalog& catalog)
     return catalog;
 }
 
-[[nodiscard]] Json encode_assets(const SceneAssetCatalog& catalog)
+[[nodiscard]] Json encode_assets(const SceneAssetCatalog& catalog,
+                                 const SceneAssetPaths& paths)
 {
     validate_material_textures(catalog);
     auto assets = Json::object();
     for (const auto& [id, mesh] : catalog.meshes) {
-        const auto path = path_utf8(mesh.path);
+        const auto path = paths.encode(mesh.path);
         assets["meshes"][id] =
             mesh.primitive
                 ? Json{{"path", path}, {"primitive", *mesh.primitive}}
                 : Json(path);
     }
     for (const auto& [id, path] : catalog.textures) {
-        assets["textures"][id] = path_utf8(path);
+        assets["textures"][id] = paths.encode(path);
     }
     for (const auto& [id, material] : catalog.materials) {
         assets["materials"][id] = encode_material(material);
@@ -351,7 +380,8 @@ void validate_material_textures(const SceneAssetCatalog& catalog)
     return metadata;
 }
 
-[[nodiscard]] Json encode_metadata(const SceneMetadata& metadata)
+[[nodiscard]] Json encode_metadata(const SceneMetadata& metadata,
+                                   const SceneAssetPaths& paths)
 {
     auto fields = Json::object();
     if (!metadata.name.empty()) {
@@ -364,7 +394,7 @@ void validate_material_textures(const SceneAssetCatalog& catalog)
         fields["generator"] = metadata.generator;
     }
     if (!metadata.environment.empty()) {
-        fields["environment"] = path_utf8(metadata.environment);
+        fields["environment"] = paths.encode(metadata.environment);
     }
     if (metadata.exposure) {
         fields["exposure"] = *metadata.exposure;
@@ -557,36 +587,9 @@ serialized_ids(std::span<const Renderable> entities)
     return ids;
 }
 
-} // namespace
-
-Scene load_scene_json(std::string_view json, const SceneMeshHandles& meshes)
-{
-    try {
-        return decode_scene(Json::parse(json), meshes);
-    } catch (const Json::exception& error) {
-        throw std::runtime_error("Invalid scene JSON: " +
-                                 std::string{error.what()});
-    }
-}
-
-Scene load_scene_file(const std::filesystem::path& path,
-                      const SceneMeshHandles& meshes)
-{
-    std::ifstream file{path, std::ios::binary};
-    if (!file) {
-        throw std::runtime_error("Failed to open scene file: " +
-                                 path_utf8(path));
-    }
-    std::ostringstream source{};
-    source << file.rdbuf();
-    if (file.bad()) {
-        throw std::runtime_error("Failed to read scene file: " +
-                                 path_utf8(path));
-    }
-    return load_scene_json(source.str(), meshes);
-}
-
-std::string save_scene_json(const Scene& scene, const SceneMeshHandles& meshes)
+[[nodiscard]] std::string encode_scene(const Scene& scene,
+                                       const SceneMeshHandles& meshes,
+                                       const SceneAssetPaths& paths)
 {
     const auto renderables = scene.renderables();
     const auto ids = serialized_ids(renderables);
@@ -632,6 +635,10 @@ std::string save_scene_json(const Scene& scene, const SceneMeshHandles& meshes)
             entity["parent"] = ids.at(renderable.parent->index());
         }
         encode_gameplay_components(entity, renderable.gameplay);
+        if (renderable.gameplay.audio && !paths.source_directory.empty()) {
+            entity["audio"]["clip"] =
+                paths.encode(renderable.gameplay.audio->clip);
+        }
         entities.push_back(std::move(entity));
     }
 
@@ -660,15 +667,122 @@ std::string save_scene_json(const Scene& scene, const SceneMeshHandles& meshes)
          {{"directional", std::move(directionals)},
           {"point", std::move(points)}}},
     };
-    auto assets = encode_assets(scene.assets());
+    auto assets = encode_assets(scene.assets(), paths);
     if (!assets.empty()) {
         document["assets"] = std::move(assets);
     }
-    auto metadata = encode_metadata(scene.metadata());
+    auto metadata = encode_metadata(scene.metadata(), paths);
     if (!metadata.empty()) {
         document["metadata"] = std::move(metadata);
     }
     return document.dump(2) + '\n';
+}
+
+void publish_scene_copy(const fs::path& staged, const fs::path& destination)
+{
+    std::error_code error;
+#ifdef _WIN32
+    if (!MoveFileW(staged.c_str(), destination.c_str())) {
+        error = {static_cast<int>(GetLastError()), std::system_category()};
+    }
+#else
+    fs::create_hard_link(staged, destination, error);
+#endif
+    if (error == std::errc::file_exists) {
+        throw fs::filesystem_error(
+            "A file already exists here. Choose a new name",
+            destination,
+            error);
+    }
+    if (error) {
+        throw fs::filesystem_error(
+            "Could not save scene copy", destination, error);
+    }
+}
+
+void write_scene_copy(const fs::path& destination, const std::string& json)
+{
+    static std::atomic_uint64_t sequence{0};
+    const auto staging_directory =
+        destination.parent_path() /
+        (".lg-save-" +
+         std::to_string(
+             std::chrono::steady_clock::now().time_since_epoch().count()) +
+         "-" +
+         std::to_string(sequence.fetch_add(1, std::memory_order_relaxed)));
+    const auto staged = staging_directory / "scene";
+    if (!fs::create_directory(staging_directory)) {
+        throw std::runtime_error("Could not prepare a temporary scene file.");
+    }
+
+    const auto cleanup = [&] {
+        std::error_code ignored;
+        fs::remove(staged, ignored);
+        fs::remove(staging_directory, ignored);
+    };
+    try {
+        std::ofstream file{staged, std::ios::binary};
+        file.write(json.data(), static_cast<std::streamsize>(json.size()));
+        file.close();
+        if (!file) {
+            throw std::runtime_error("Could not write scene copy to " +
+                                     path_utf8(destination));
+        }
+        publish_scene_copy(staged, destination);
+    } catch (...) {
+        cleanup();
+        throw;
+    }
+    cleanup();
+}
+
+} // namespace
+
+Scene load_scene_json(std::string_view json, const SceneMeshHandles& meshes)
+{
+    try {
+        return decode_scene(Json::parse(json), meshes);
+    } catch (const Json::exception& error) {
+        throw std::runtime_error("Invalid scene JSON: " +
+                                 std::string{error.what()});
+    }
+}
+
+Scene load_scene_file(const fs::path& path, const SceneMeshHandles& meshes)
+{
+    std::ifstream file{path, std::ios::binary};
+    if (!file) {
+        throw std::runtime_error("Failed to open scene file: " +
+                                 path_utf8(path));
+    }
+    std::ostringstream source{};
+    source << file.rdbuf();
+    if (file.bad()) {
+        throw std::runtime_error("Failed to read scene file: " +
+                                 path_utf8(path));
+    }
+    return load_scene_json(source.str(), meshes);
+}
+
+std::string save_scene_json(const Scene& scene, const SceneMeshHandles& meshes)
+{
+    return encode_scene(scene, meshes, {});
+}
+
+void save_scene_copy(const Scene& scene,
+                     const SceneMeshHandles& meshes,
+                     const fs::path& source_path,
+                     const fs::path& destination_path)
+{
+    if (source_path.filename().empty() || destination_path.filename().empty()) {
+        throw std::runtime_error("Choose a file name for the scene copy.");
+    }
+    const auto destination = fs::absolute(destination_path);
+    const SceneAssetPaths paths{
+        .source_directory = fs::absolute(source_path).parent_path(),
+        .destination_directory = destination.parent_path(),
+    };
+    write_scene_copy(destination, encode_scene(scene, meshes, paths));
 }
 
 } // namespace lg::scene

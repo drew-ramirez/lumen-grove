@@ -70,6 +70,12 @@ std::uint32_t SceneWorld::dense_index(EntityId id) const noexcept
     return slot.generation == id.generation() ? slot.dense_index : no_entity;
 }
 
+Renderable* SceneWorld::renderable(EntityId id) noexcept
+{
+    const auto index = dense_index(id);
+    return index == no_entity ? nullptr : &renderables_[index];
+}
+
 const Renderable* SceneWorld::renderable(EntityId id) const noexcept
 {
     const auto index = dense_index(id);

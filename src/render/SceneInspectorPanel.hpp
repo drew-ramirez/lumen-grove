@@ -25,7 +25,8 @@ class SceneInspectorPanel {
               const CameraGpuData& camera,
               VkExtent2D extent,
               double elapsed_seconds,
-              std::span<const scene::WorldTransform> poses);
+              std::span<const scene::WorldTransform> poses,
+              bool edit_lights);
     void reset_selection() noexcept;
 
   private:

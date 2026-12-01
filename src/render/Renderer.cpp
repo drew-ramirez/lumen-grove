@@ -1,9 +1,12 @@
 #include "render/Renderer.hpp"
 
 #include "app/MaterialViewer.hpp"
+#include "assets/AssetPaths.hpp"
 #include "core/Logger.hpp"
 #include "core/PathText.hpp"
+#include "platform/SceneFileDialog.hpp"
 #include "render/RenderGraph.hpp"
+#include "scene/SceneSerializer.hpp"
 #include "tools/GpuProfiler.hpp"
 #include "vk/Commands.hpp"
 #include "vk/DebugUtils.hpp"
@@ -98,6 +101,9 @@ Renderer::Renderer(Window& window, RendererConfig config)
                   pipeline_cache_.handle()}
 {
     try {
+        if (config.scene_workspace) {
+            workspace_.emplace();
+        }
         spacetime_settings_ =
             spacetime::make_spacetime_demo_settings(config.spacetime_mode);
         if (config.playground_ui) {
@@ -230,8 +236,10 @@ void Renderer::load_scene(const std::filesystem::path& path)
 
 void Renderer::activate_scene(assets::GltfSceneAssets candidate,
                               const std::filesystem::path& path,
-                              std::string_view source)
+                              std::string_view source,
+                              bool start_simulation)
 {
+    const double scene_time = workspace_ ? 0.0 : simulation_seconds_;
     physics::PhysicsWorld next_physics;
     audio::AudioWorld next_audio;
     std::vector<glm::mat4> next_audio_matrices;
@@ -243,12 +251,13 @@ void Renderer::activate_scene(assets::GltfSceneAssets candidate,
         if (next_scene == nullptr) {
             throw std::runtime_error("Cannot activate an invalid scene.");
         }
-        next_physics = physics::PhysicsWorld{*next_scene, simulation_seconds_};
-        next_audio = audio::AudioWorld{*next_scene, path};
+        if (start_simulation) {
+            next_physics = physics::PhysicsWorld{*next_scene, scene_time};
+            next_audio = audio::AudioWorld{*next_scene, path};
+        }
         if (next_audio.voice_count() != 0) {
             const auto poses = next_physics.transforms(1.0);
-            next_audio_matrices =
-                next_scene->world_matrices(simulation_seconds_, poses);
+            next_audio_matrices = next_scene->world_matrices(scene_time, poses);
         }
         auto descriptors = prepare_mesh_descriptors(candidate.materials);
         std::shared_ptr<passes::MeshPass::Descriptors> retired;
@@ -273,8 +282,12 @@ void Renderer::activate_scene(assets::GltfSceneAssets candidate,
         }
     } catch (...) {
         next_audio = audio::AudioWorld{};
-        (void)asset_manager_.unload_bundle(
-            candidate.bundle, deferred_deletions_, 0);
+        if (candidate.bundle.is_valid()) {
+            (void)asset_manager_.unload_bundle(
+                candidate.bundle, deferred_deletions_, 0);
+        } else {
+            asset_manager_.destroy(candidate.scene);
+        }
         if (audio_stopped) {
             audio_.start();
         }
@@ -286,6 +299,7 @@ void Renderer::activate_scene(assets::GltfSceneAssets candidate,
         imgui_layer_->on_scene_replaced();
     }
     scene_assets_ = std::move(candidate);
+    simulation_seconds_ = scene_time;
     physics_ = std::move(next_physics);
     audio_ = std::move(next_audio);
     particle_settings_.preview_enabled = false;
@@ -308,13 +322,189 @@ void Renderer::activate_scene(assets::GltfSceneAssets candidate,
                scene_assets_.stats.primitive_count,
                scene_assets_.stats.material_count,
                scene_assets_.stats.texture_count);
-    if (audio_.voice_count() != 0) {
-        const auto basis = camera_basis(camera_);
-        const auto listener =
-            player ? *player + glm::vec3{0.0F, 0.5F, 0.0F} : camera_.position;
-        audio_.update(next_audio_matrices, listener, basis.forward, basis.up);
-        audio_.start();
+    start_scene_audio(next_audio_matrices);
+}
+
+void Renderer::start_scene_audio(std::span<const glm::mat4> matrices)
+{
+    if (audio_.voice_count() == 0) {
+        return;
     }
+    const auto player = physics_.player_position();
+    const auto basis = camera_basis(camera_);
+    const auto listener =
+        player ? *player + glm::vec3{0.0F, 0.5F, 0.0F} : camera_.position;
+    audio_.update(matrices, listener, basis.forward, basis.up);
+    audio_.start();
+}
+
+void Renderer::open_workspace_scene(const std::filesystem::path& path,
+                                    render::WorkspaceMode mode)
+{
+    auto source = std::filesystem::absolute(path).lexically_normal();
+    auto label = path_utf8(source.filename());
+    activate_scene(asset_manager_.load_scene_assets(
+                       source, material_viewer_assets_.meshes),
+                   source,
+                   "authored",
+                   mode == render::WorkspaceMode::playing);
+    workspace_->source = std::move(source);
+    workspace_->label = std::move(label);
+    workspace_->mode = mode;
+    workspace_->status.clear();
+    workspace_->unsaved = false;
+    workspace_->edit_snapshot.reset();
+    spacetime_settings_ = {};
+}
+
+void Renderer::play_workspace_scene()
+{
+    auto snapshot = active_scene();
+    physics::PhysicsWorld next_physics{snapshot, 0.0};
+    audio::AudioWorld next_audio{snapshot, workspace_->source};
+    const auto matrices =
+        next_audio.voice_count() != 0
+            ? snapshot.world_matrices(0.0, next_physics.transforms(1.0))
+            : std::vector<glm::mat4>{};
+    workspace_->edit_snapshot.emplace(std::move(snapshot));
+    workspace_->edit_camera = camera_;
+    simulation_seconds_ = 0.0;
+    physics_ = std::move(next_physics);
+    audio_ = std::move(next_audio);
+    if (const auto player = physics_.player_position()) {
+        follow_player(*player);
+    }
+    previous_camera_ = camera_;
+    workspace_->mode = render::WorkspaceMode::playing;
+    start_scene_audio(matrices);
+    log().info("Playing scene '{}'.", path_utf8(workspace_->source));
+}
+
+void Renderer::stop_workspace_scene()
+{
+    audio_.stop();
+    audio_ = audio::AudioWorld{};
+    physics_ = physics::PhysicsWorld{};
+    simulation_seconds_ = 0.0;
+    if (workspace_->edit_snapshot) {
+        active_scene() = std::move(*workspace_->edit_snapshot);
+        workspace_->edit_snapshot.reset();
+        camera_ = workspace_->edit_camera;
+        previous_camera_ = camera_;
+        workspace_->mode = render::WorkspaceMode::editing;
+    } else {
+        workspace_->mode = render::WorkspaceMode::welcome;
+    }
+}
+
+void Renderer::open_workspace_demos()
+{
+    const auto path = material_viewer_preset_path();
+    assets::GltfSceneAssets candidate{
+        .scene = asset_manager_.add_scene(
+            "Material Viewer Scene",
+            create_material_viewer_scene(material_viewer_assets_.meshes),
+            path),
+    };
+    activate_scene(std::move(candidate), path, "Material Viewer", false);
+    camera_ = Camera{};
+    previous_camera_ = camera_;
+    camera_controller_ = CameraController{};
+    workspace_->mode = render::WorkspaceMode::demos;
+}
+
+bool Renderer::handle_workspace_escape() noexcept
+{
+    if (!workspace_ || workspace_->mode == render::WorkspaceMode::welcome) {
+        return false;
+    }
+    if (workspace_->mode == render::WorkspaceMode::playing) {
+        workspace_->pending = render::WorkspaceAction::stop;
+    }
+    return true;
+}
+
+bool Renderer::process_workspace_action()
+{
+    if (!workspace_ || !workspace_->pending) {
+        return false;
+    }
+    const auto action = *std::exchange(workspace_->pending, std::nullopt);
+    workspace_->error.clear();
+    using render::WorkspaceAction;
+    using render::WorkspaceMode;
+    try {
+        switch (action) {
+        case WorkspaceAction::play_sample:
+            open_workspace_scene(assets::playable_room_path(),
+                                 WorkspaceMode::playing);
+            break;
+        case WorkspaceAction::edit_sample:
+            open_workspace_scene(assets::playable_room_path(),
+                                 WorkspaceMode::editing);
+            break;
+        case WorkspaceAction::open_scene:
+            if (const auto path = pick_scene_file(window_.native_handle(),
+                                                  SceneFileDialogMode::open)) {
+                open_workspace_scene(*path, WorkspaceMode::editing);
+            }
+            break;
+        case WorkspaceAction::save_copy:
+            if (const auto path =
+                    pick_scene_file(window_.native_handle(),
+                                    SceneFileDialogMode::save_copy,
+                                    workspace_->source)) {
+                scene::save_scene_copy(active_scene(),
+                                       material_viewer_assets_.meshes,
+                                       workspace_->source,
+                                       *path);
+                workspace_->status = "Saved " + path_utf8(path->filename());
+                workspace_->unsaved = false;
+                log().info("Saved scene copy '{}'.", path_utf8(*path));
+            }
+            break;
+        case WorkspaceAction::play:
+            play_workspace_scene();
+            break;
+        case WorkspaceAction::stop:
+            stop_workspace_scene();
+            break;
+        case WorkspaceAction::welcome:
+            workspace_->mode = WorkspaceMode::welcome;
+            workspace_->status.clear();
+            workspace_->unsaved = false;
+            spacetime_settings_ = {};
+            break;
+        case WorkspaceAction::demos:
+            open_workspace_demos();
+            break;
+        case WorkspaceAction::open_rendering:
+            imgui_layer_->open_rendering();
+            break;
+        case WorkspaceAction::show_spacetime: {
+            const auto previous = spacetime_settings_;
+            spacetime_settings_ = spacetime::make_spacetime_demo_settings(
+                spacetime::SpacetimeDemoMode::blackhole);
+            try {
+                prepare_spacetime_pass();
+            } catch (...) {
+                spacetime_settings_ = previous;
+                throw;
+            }
+            spacetime_settings_ = spacetime_black_hole_preset_.settings;
+            camera_.position = spacetime_black_hole_preset_.camera_position;
+            previous_camera_ = camera_;
+            tone_map_settings_.exposure = spacetime_black_hole_preset_.exposure;
+            bloom_settings_.intensity =
+                spacetime_black_hole_preset_.bloom_intensity;
+            break;
+        }
+        }
+    } catch (const std::exception& error) {
+        workspace_->error = error.what();
+        log().warn("Scene workspace: {}", workspace_->error);
+    }
+    return true;
 }
 
 passes::MeshPass::Descriptors Renderer::prepare_mesh_descriptors(
@@ -334,9 +524,16 @@ void Renderer::fixed_update(double timestep, const InputTick& input)
         throw std::invalid_argument(
             "Fixed tick duration must be finite and positive.");
     }
+    previous_camera_ = camera_;
+    if (workspace_ && workspace_->mode == render::WorkspaceMode::welcome) {
+        return;
+    }
+    if (workspace_ && workspace_->mode == render::WorkspaceMode::editing) {
+        update_camera(timestep, input);
+        return;
+    }
     simulation_seconds_ += timestep;
     advance_nbody(timestep);
-    previous_camera_ = camera_;
     glm::vec2 movement{};
     if (physics_.player_position() && !imgui_layer_->wants_keyboard()) {
         movement = {
@@ -433,8 +630,23 @@ bool Renderer::draw_frame(double delta_seconds,
                                         scene_assets_.bundle.is_valid()
                                             ? nullptr
                                             : &mesh_pass_.material_data());
+    auto& scene = active_scene();
+    if (workspace_) {
+        workspace_->pending =
+            imgui_layer_->build_workspace(workspace_->mode,
+                                          scene,
+                                          workspace_->label,
+                                          LG_BUILD_VERSION,
+                                          workspace_->error,
+                                          workspace_->status,
+                                          workspace_->unsaved);
+        if (imgui_layer_->consume_workspace_edit()) {
+            workspace_->unsaved = true;
+            workspace_->status.clear();
+        }
+    }
     if (physics_.player_position()) {
-        imgui_layer_->build_player_controls();
+        imgui_layer_->build_player_controls(workspace_.has_value());
     }
     imgui_layer_->build_playground_panel(
         compute_image_settings_, particle_settings_, simulation_controls_);
@@ -442,7 +654,6 @@ bool Renderer::draw_frame(double delta_seconds,
         .width = swapchain_.extent().width,
         .height = swapchain_.extent().height,
     };
-    auto& scene = active_scene();
     prepare_spacetime_pass();
     if (!interpolation) {
         advance_nbody(delta_seconds);
@@ -479,14 +690,21 @@ bool Renderer::draw_frame(double delta_seconds,
     const auto camera_data =
         update_camera_buffer(frame, delta_seconds, interpolation);
     const auto poses = physics_.transforms(interpolation.value_or(1.0));
+    const double world_time =
+        workspace_ ? simulation_seconds_ : elapsed_seconds;
     imgui_layer_->build_scene_panel(
-        scene, camera_data, swapchain_.extent(), elapsed_seconds, poses);
+        scene,
+        camera_data,
+        swapchain_.extent(),
+        world_time,
+        poses,
+        !workspace_ || workspace_->mode != render::WorkspaceMode::editing);
     update_lighting_buffer(frame);
     const auto draws = scene.build_draw_packets(
         [this](render::MeshHandle handle) {
             return asset_manager_.mesh(handle);
         },
-        elapsed_seconds,
+        world_time,
         poses);
     const auto shadow_data = update_shadow_buffer(frame, draws);
     mesh_pass_.upload_material_data();

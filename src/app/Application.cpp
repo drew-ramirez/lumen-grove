@@ -114,8 +114,7 @@ ApplicationConfig parse_arguments(std::span<const char* const> args)
             "--gltf and --scene are mutually exclusive.");
     }
     if (playable_room) {
-        config.scene_path =
-            assets::data_path("scenes/playable_room/room.lgscene.json");
+        config.scene_path = assets::playable_room_path();
     }
     return config;
 }
@@ -218,17 +217,22 @@ int Application::run(vk::ValidationReport* report)
         .height = config_.height,
         .title = std::string{config_.title},
     }};
-    Renderer renderer{window,
-                      RendererConfig{
-                          .enable_validation = config_.validation_enabled,
-                          .validation_options = config_.validation_options,
-                          .validation_report = report,
-                          .shadow_resolution = config_.shadow_resolution,
-                          .gltf_scene_path = config_.gltf_scene_path,
-                          .scene_path = config_.scene_path,
-                          .spacetime_mode = config_.spacetime_mode,
-                          .playground_ui = config_.playground_ui,
-                      }};
+    Renderer renderer{
+        window,
+        RendererConfig{
+            .enable_validation = config_.validation_enabled,
+            .validation_options = config_.validation_options,
+            .validation_report = report,
+            .shadow_resolution = config_.shadow_resolution,
+            .gltf_scene_path = config_.gltf_scene_path,
+            .scene_path = config_.scene_path,
+            .spacetime_mode = config_.spacetime_mode,
+            .playground_ui = config_.playground_ui,
+            .scene_workspace =
+                !config_.playground_ui && !config_.scene_path &&
+                !config_.gltf_scene_path &&
+                !spacetime::is_spacetime_enabled(config_.spacetime_mode),
+        }};
     FrameTimer timer{};
     FixedStepClock simulation_clock{};
 
@@ -239,7 +243,8 @@ int Application::run(vk::ValidationReport* report)
         }
 
         window.poll_events();
-        if (window.input().key_pressed(Key::escape)) {
+        if (window.input().key_pressed(Key::escape) &&
+            !renderer.handle_workspace_escape()) {
             window.request_close();
         }
         if (window.should_close()) {
@@ -252,6 +257,10 @@ int Application::run(vk::ValidationReport* report)
             continue;
         }
 
+        if (renderer.process_workspace_action()) {
+            timer.reset_delta();
+            (void)window.input().latch_tick();
+        }
         const auto frame_time = timer.tick();
         const auto simulation =
             simulation_clock.advance(frame_time.delta_seconds);

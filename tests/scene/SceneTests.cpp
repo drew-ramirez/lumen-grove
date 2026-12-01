@@ -7,12 +7,17 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers.hpp>
 
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <optional>
 #include <stdexcept>
+#include <string>
 #include <string_view>
+#include <system_error>
 
 namespace {
 
@@ -324,6 +329,103 @@ TEST_CASE("Scene resolves a deep hierarchy with parents added last", "[scene]")
     REQUIRE(draws.size() == depth);
     REQUIRE(draws.front().model[3].x == static_cast<float>(depth));
     REQUIRE(draws.back().model[3].x == 1.0F);
+}
+
+TEST_CASE("Scene copies preserve file references and existing saves", "[scene]")
+{
+    namespace fs = std::filesystem;
+    const auto directory =
+        fs::temp_directory_path() /
+        ("lumen_grove_scene_copy_" +
+         std::to_string(
+             std::chrono::steady_clock::now().time_since_epoch().count()));
+    const auto source = directory / "sample" / "original.lgscene.json";
+    const auto copy = directory / "user" / "edited.lgscene.json";
+    struct Fixture {
+        const fs::path& directory;
+        const fs::path& source;
+        const fs::path& copy;
+        ~Fixture()
+        {
+            std::error_code ignored;
+            for (const auto& path : {copy,
+                                     source,
+                                     copy.parent_path(),
+                                     source.parent_path(),
+                                     directory}) {
+                fs::remove(path, ignored);
+            }
+        }
+    };
+    REQUIRE(fs::create_directory(directory));
+    const Fixture fixture{directory, source, copy};
+    REQUIRE(fs::create_directory(source.parent_path()));
+    REQUIRE(fs::create_directory(copy.parent_path()));
+    constexpr auto original = R"({
+      "schema": "lumen_grove.scene",
+      "version": 1,
+      "metadata": {"environment": "assets/sky.hdr"},
+      "assets": {
+        "meshes": {"wall": {"path": "assets/room.glb", "primitive": 2}},
+        "textures": {"tint": "assets/tint.png"},
+        "materials": {"paint": {"textures": {"baseColor": "tint"}}}
+      },
+      "entities": [{
+        "id": "wall",
+        "mesh": "wall",
+        "material": "paint",
+        "audio": {"clip": "assets/chime.wav"}
+      }],
+      "lights": {"point": [{"position": [0, 1, 0]}]}
+    })";
+    {
+        std::ofstream input{source, std::ios::binary};
+        input << original;
+        input.close();
+        REQUIRE(input);
+    }
+    auto scene = lg::scene::load_scene_file(source, {});
+    REQUIRE(scene.point_light_count() == 1);
+    scene.point_lights().front().position.y = 2.0F;
+
+    lg::scene::save_scene_copy(scene, {}, source, copy);
+    const auto loaded = lg::scene::load_scene_file(copy, {});
+    const auto original_asset = [&](const fs::path& relative) {
+        return fs::weakly_canonical(source.parent_path() / "assets" / relative);
+    };
+    const auto copied_asset = [&](const fs::path& relative) {
+        return fs::weakly_canonical(copy.parent_path() / relative);
+    };
+    REQUIRE(copied_asset(loaded.assets().meshes.at("wall").path) ==
+            original_asset("room.glb"));
+    REQUIRE(loaded.assets().meshes.at("wall").primitive == 2);
+    REQUIRE(copied_asset(loaded.assets().textures.at("tint")) ==
+            original_asset("tint.png"));
+    REQUIRE(loaded.assets().materials.at("paint").base_color_texture == "tint");
+    REQUIRE(copied_asset(loaded.metadata().environment) ==
+            original_asset("sky.hdr"));
+    REQUIRE(loaded.renderable_count() == 1);
+    REQUIRE(loaded.renderables().front().gameplay.audio);
+    REQUIRE(copied_asset(loaded.renderables().front().gameplay.audio->clip) ==
+            original_asset("chime.wav"));
+    REQUIRE(loaded.point_light_count() == 1);
+    REQUIRE(loaded.point_lights().front().position.y == 2.0F);
+
+    scene.point_lights().front().position.y = 3.0F;
+    REQUIRE_THROWS_AS(lg::scene::save_scene_copy(scene, {}, source, source),
+                      std::runtime_error);
+    REQUIRE_THROWS_AS(lg::scene::save_scene_copy(scene, {}, source, copy),
+                      std::runtime_error);
+    REQUIRE(lg::scene::load_scene_file(source, {})
+                .point_lights()
+                .front()
+                .position.y == 1.0F);
+    REQUIRE(lg::scene::load_scene_file(copy, {})
+                .point_lights()
+                .front()
+                .position.y == 2.0F);
+    REQUIRE(std::distance(fs::directory_iterator(copy.parent_path()),
+                          fs::directory_iterator{}) == 1);
 }
 
 TEST_CASE("Versioned scene JSON preserves IDs, escaped names and orientation",

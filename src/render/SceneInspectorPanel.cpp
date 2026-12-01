@@ -361,7 +361,9 @@ void choose_entity(std::span<const scene::Renderable> entities,
     ImGui::EndCombo();
 }
 
-void draw_lights(scene::SceneWorld& scene, std::size_t& selection)
+void draw_lights(scene::SceneWorld& scene,
+                 std::size_t& selection,
+                 bool editable)
 {
     const auto directional = scene.directional_lights();
     const auto point = scene.point_lights();
@@ -386,6 +388,7 @@ void draw_lights(scene::SceneWorld& scene, std::size_t& selection)
         ImGui::EndCombo();
     }
     ImGui::PushID(static_cast<int>(selection));
+    ImGui::BeginDisabled(!editable);
     if (selection < directional.size()) {
         auto& light = directional[selection];
         ImGui::SliderFloat3("Direction", &light.direction.x, -1.0F, 1.0F);
@@ -416,6 +419,7 @@ void draw_lights(scene::SceneWorld& scene, std::size_t& selection)
                          "%.2f",
                          ImGuiSliderFlags_AlwaysClamp);
     }
+    ImGui::EndDisabled();
     ImGui::PopID();
 }
 
@@ -426,13 +430,14 @@ void SceneInspectorPanel::draw(bool& open,
                                const CameraGpuData& camera,
                                VkExtent2D extent,
                                double elapsed_seconds,
-                               std::span<const scene::WorldTransform> poses)
+                               std::span<const scene::WorldTransform> poses,
+                               bool edit_lights)
 {
     if (!open) {
         return;
     }
     const auto entities = scene.renderables();
-    auto* selected = scene.renderable(selected_);
+    const auto* selected = scene.renderable(selected_);
     if (!selected && !entities.empty()) {
         const auto player =
             std::ranges::find_if(entities, [](const auto& entity) {
@@ -471,7 +476,7 @@ void SceneInspectorPanel::draw(bool& open,
                 ImGui::EndTabItem();
             }
             if (ImGui::BeginTabItem("Lights")) {
-                draw_lights(scene, selected_light_);
+                draw_lights(scene, selected_light_, edit_lights);
                 ImGui::EndTabItem();
             }
             ImGui::EndTabBar();

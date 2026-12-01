@@ -41,6 +41,7 @@
 #include <memory>
 #include <optional>
 #include <span>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -58,6 +59,7 @@ struct RendererConfig {
     spacetime::SpacetimeDemoMode spacetime_mode{
         spacetime::SpacetimeDemoMode::none};
     bool playground_ui{false};
+    bool scene_workspace{false};
 };
 
 class Renderer {
@@ -72,6 +74,8 @@ class Renderer {
 
     void load_gltf_scene(const std::filesystem::path& path);
     void load_scene(const std::filesystem::path& path);
+    [[nodiscard]] bool process_workspace_action();
+    [[nodiscard]] bool handle_workspace_escape() noexcept;
     void fixed_update(double timestep, const InputTick& input);
     [[nodiscard]] bool
     draw_frame(double delta_seconds,
@@ -85,6 +89,18 @@ class Renderer {
 
   private:
     static constexpr std::size_t frames_in_flight = 2;
+
+    struct SceneWorkspace {
+        render::WorkspaceMode mode{render::WorkspaceMode::welcome};
+        std::optional<render::WorkspaceAction> pending{};
+        std::filesystem::path source{};
+        std::string label{};
+        std::string error{};
+        std::string status{};
+        std::optional<scene::Scene> edit_snapshot{};
+        Camera edit_camera{};
+        bool unsaved{false};
+    };
 
     void create_frame_contexts();
     void create_swapchain_sync();
@@ -100,7 +116,14 @@ class Renderer {
         std::span<const render::MaterialHandle> scene_materials) const;
     void activate_scene(assets::GltfSceneAssets candidate,
                         const std::filesystem::path& path,
-                        std::string_view source);
+                        std::string_view source,
+                        bool start_simulation = true);
+    void open_workspace_scene(const std::filesystem::path& path,
+                              render::WorkspaceMode mode);
+    void play_workspace_scene();
+    void stop_workspace_scene();
+    void open_workspace_demos();
+    void start_scene_audio(std::span<const glm::mat4> matrices);
     void destroy_frame_contexts() noexcept;
     void destroy_swapchain_sync() noexcept;
     void recreate_swapchain();
@@ -142,6 +165,7 @@ class Renderer {
     assets::MaterialViewerAssets material_viewer_assets_{};
     assets::GltfSceneAssets scene_assets_{};
     render::SceneHandle scene_handle_{};
+    std::optional<SceneWorkspace> workspace_{};
     VkFormat depth_format_{VK_FORMAT_UNDEFINED};
     vk::Image depth_image_{};
     vk::Image hdr_color_image_{};

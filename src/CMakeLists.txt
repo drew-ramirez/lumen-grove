@@ -20,6 +20,8 @@ lumen_grove_add_module(lg_core core
     src/core/Logger.hpp
     src/core/Math.hpp
     src/core/PathText.hpp
+    src/platform/SceneFileDialog.cpp
+    src/platform/SceneFileDialog.hpp
     src/platform/Window.cpp
     src/platform/Window.hpp
     src/render/Handle.hpp)
@@ -29,6 +31,9 @@ target_compile_definitions(lg_core PUBLIC
     GLM_FORCE_DEPTH_ZERO_TO_ONE
     GLM_FORCE_RADIANS)
 target_link_libraries(lg_core PUBLIC glm::glm spdlog::spdlog PRIVATE glfw)
+if(WIN32)
+    target_link_libraries(lg_core PRIVATE comdlg32)
+endif()
 
 lumen_grove_add_module(lg_rhi rhi
     src/render/DescriptorModel.hpp
@@ -246,6 +251,8 @@ lumen_grove_add_module(lg_editor_ui editor_ui
     src/render/DebugProfilerPanel.hpp
     src/render/SceneInspectorPanel.cpp
     src/render/SceneInspectorPanel.hpp
+    src/render/SceneWorkspacePanel.cpp
+    src/render/SceneWorkspacePanel.hpp
     src/render/ImGuiLayer.cpp
     src/render/ImGuiLayer.hpp
     src/render/LightGizmos.cpp
@@ -280,11 +287,18 @@ lumen_grove_add_module(lumen_grove_core runtime
 add_library(lumen_grove::core ALIAS lumen_grove_core)
 target_link_libraries(lumen_grove_core
     PUBLIC lg::audio lg::editor_ui lg::physics lg::profiler lg::render)
+target_compile_definitions(lumen_grove_core PRIVATE LG_BUILD_VERSION="${PROJECT_VERSION}")
 
 set(LUMEN_GROVE_APP_SOURCE "${LUMEN_GROVE_SOURCE_DIR}/src/main.cpp")
 set(LUMEN_GROVE_SHADER_VALIDATOR_SOURCE "${LUMEN_GROVE_SOURCE_DIR}/src/tools/validate_shaders.cpp")
 
 add_executable(lumen_grove "${LUMEN_GROVE_APP_SOURCE}")
+if(WIN32)
+    enable_language(RC)
+    target_sources(lumen_grove PRIVATE
+        platform/LumenGrove.rc
+        platform/LumenGrove.ico)
+endif()
 target_link_libraries(lumen_grove PRIVATE lg::runtime)
 lumen_grove_apply_tool_compile_options(lumen_grove)
 lumen_grove_apply_runtime_output_directory(lumen_grove)

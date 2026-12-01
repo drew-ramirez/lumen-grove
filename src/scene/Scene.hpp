@@ -24,6 +24,7 @@ class SceneWorld {
     EntityId add(Renderable renderable);
     [[nodiscard]] bool remove(EntityId id) noexcept;
     [[nodiscard]] bool remove(std::string_view name);
+    [[nodiscard]] Renderable* renderable(EntityId id) noexcept;
     [[nodiscard]] const Renderable* renderable(EntityId id) const noexcept;
     [[nodiscard]] std::size_t renderable_count() const noexcept;
     [[nodiscard]] std::span<const Renderable> renderables() const noexcept;

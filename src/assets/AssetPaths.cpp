@@ -79,6 +79,11 @@ std::filesystem::path data_path(const std::filesystem::path& relative_path)
     return runtime_path(relative_path, "data", development_data);
 }
 
+std::filesystem::path playable_room_path()
+{
+    return data_path("scenes/playable_room/room.lgscene.json");
+}
+
 std::filesystem::path
 spacetime_data_path(const std::filesystem::path& relative_path)
 {
