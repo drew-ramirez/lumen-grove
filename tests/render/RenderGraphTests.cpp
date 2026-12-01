@@ -66,6 +66,36 @@ TEST_CASE("Render graph compiles depth write to sampled read barrier",
             VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL);
 }
 
+TEST_CASE("Render graph orders depth reuse when discarding old contents",
+          "[render][graph]")
+{
+    lg::render::RenderGraph graph{};
+    const auto depth =
+        graph.add_image("scene depth",
+                        fake_image(2),
+                        VK_IMAGE_ASPECT_DEPTH_BIT,
+                        VK_IMAGE_LAYOUT_UNDEFINED,
+                        lg::render::AccessKind::depth_attachment_write);
+    const auto mesh = graph.add_pass("mesh");
+    graph.use_image(
+        mesh, depth, lg::render::AccessKind::depth_attachment_write);
+
+    const auto compiled = graph.compile();
+    constexpr auto depth_stages = VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT |
+                                  VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT;
+
+    REQUIRE(compiled.barriers.size() == 1);
+    const auto& barrier = compiled.barriers.at(0);
+    REQUIRE(barrier.old_layout == VK_IMAGE_LAYOUT_UNDEFINED);
+    REQUIRE(barrier.new_layout == VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL);
+    REQUIRE(barrier.src_stage == depth_stages);
+    REQUIRE(barrier.src_access ==
+            VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT);
+    REQUIRE(barrier.dst_stage == depth_stages);
+    REQUIRE(barrier.dst_access ==
+            VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT);
+}
+
 TEST_CASE("Render graph compiles bloom ping-pong barriers", "[render][graph]")
 {
     lg::render::RenderGraph graph{};
@@ -103,7 +133,8 @@ TEST_CASE("Render graph compiles swapchain write to present barrier",
     const auto swapchain = graph.add_image("swapchain",
                                            fake_image(5),
                                            VK_IMAGE_ASPECT_COLOR_BIT,
-                                           VK_IMAGE_LAYOUT_UNDEFINED);
+                                           VK_IMAGE_LAYOUT_UNDEFINED,
+                                           lg::render::AccessKind::present);
     const auto tone = graph.add_pass("tone map");
     graph.use_image(
         tone, swapchain, lg::render::AccessKind::color_attachment_write);
@@ -113,9 +144,21 @@ TEST_CASE("Render graph compiles swapchain write to present barrier",
     const auto compiled = graph.compile();
 
     REQUIRE(compiled.barriers.size() == 2);
-    REQUIRE(compiled.barriers[1].old_layout ==
+    const auto& acquire_barrier = compiled.barriers.at(0);
+    const auto& present_barrier = compiled.barriers.at(1);
+    REQUIRE(acquire_barrier.src_stage ==
+            VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT);
+    REQUIRE(acquire_barrier.src_access == VK_ACCESS_2_NONE);
+    REQUIRE(acquire_barrier.dst_stage ==
+            VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT);
+    REQUIRE(acquire_barrier.dst_access ==
+            VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
+    REQUIRE(present_barrier.old_layout ==
             VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
-    REQUIRE(compiled.barriers[1].new_layout == VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
+    REQUIRE(present_barrier.new_layout == VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
+    REQUIRE(present_barrier.dst_stage ==
+            VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT);
+    REQUIRE(present_barrier.dst_access == VK_ACCESS_2_NONE);
 }
 
 TEST_CASE(

@@ -328,12 +328,15 @@ bool Renderer::draw_frame(double delta_seconds, double elapsed_seconds)
                           simulation_step,
                           elapsed_seconds);
 
+    // Chain both swapchain transitions to the semaphore operations.
+    const auto swapchain_stage =
+        render::access_stage(render::AccessKind::present);
     const VkSemaphoreSubmitInfo wait_semaphore{
         .sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO,
         .pNext = nullptr,
         .semaphore = frame.image_available,
         .value = 0,
-        .stageMask = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+        .stageMask = swapchain_stage,
         .deviceIndex = 0,
     };
     const VkCommandBufferSubmitInfo command_buffer_info{
@@ -347,7 +350,7 @@ bool Renderer::draw_frame(double delta_seconds, double elapsed_seconds)
         .pNext = nullptr,
         .semaphore = image_render_finished_.at(image_index),
         .value = 0,
-        .stageMask = VK_PIPELINE_STAGE_2_ALL_GRAPHICS_BIT,
+        .stageMask = swapchain_stage,
         .deviceIndex = 0,
     };
     const VkSubmitInfo2 submit_info{
@@ -751,10 +754,13 @@ void Renderer::record_command_buffer(
                                            hdr_color_image_.handle(),
                                            VK_IMAGE_ASPECT_COLOR_BIT,
                                            VK_IMAGE_LAYOUT_UNDEFINED);
-    const auto scene_depth = graph.add_image("scene_depth",
-                                             depth_image_.handle(),
-                                             VK_IMAGE_ASPECT_DEPTH_BIT,
-                                             VK_IMAGE_LAYOUT_UNDEFINED);
+    // The mesh pass discards depth contents after the previous frame's writes.
+    const auto scene_depth =
+        graph.add_image("scene_depth",
+                        depth_image_.handle(),
+                        VK_IMAGE_ASPECT_DEPTH_BIT,
+                        VK_IMAGE_LAYOUT_UNDEFINED,
+                        render::AccessKind::depth_attachment_write);
     const auto bloom_extract = graph.add_image("bloom_extract",
                                                bloom_pass_.extract_image(),
                                                VK_IMAGE_ASPECT_COLOR_BIT,
@@ -771,18 +777,18 @@ void Renderer::record_command_buffer(
         graph.add_buffer("gpu_particles",
                          particle_pass_.particle_buffer(),
                          particle_pass_.particle_buffer_size());
+    // Discard the acquired image contents after the presentation engine is done.
     const auto swapchain_image = graph.add_image("swapchain",
                                                  image,
                                                  VK_IMAGE_ASPECT_COLOR_BIT,
-                                                 VK_IMAGE_LAYOUT_UNDEFINED);
+                                                 VK_IMAGE_LAYOUT_UNDEFINED,
+                                                 render::AccessKind::present);
     const auto shadow_pass = graph.add_pass("Directional Shadow Pass");
     graph.use_image(
         shadow_pass, shadow_depth, render::AccessKind::depth_attachment_write);
-    const auto clear_pass = graph.add_pass("HDR/Depth Clear Pass");
+    const auto clear_pass = graph.add_pass("HDR Clear Pass");
     graph.use_image(
         clear_pass, hdr_color, render::AccessKind::color_attachment_write);
-    graph.use_image(
-        clear_pass, scene_depth, render::AccessKind::depth_attachment_write);
     const auto skybox_pass = graph.add_pass("Skybox Pass");
     graph.use_image(
         skybox_pass, hdr_color, render::AccessKind::color_attachment_write);
@@ -856,9 +862,9 @@ void Renderer::record_command_buffer(
 
         {
             const vk::ScopedCommandLabel clear_label{
-                command_buffer, "HDR/Depth Clear Pass", 0.2F, 0.8F, 0.3F};
+                command_buffer, "HDR Clear Pass", 0.2F, 0.8F, 0.3F};
             compiled_graph.emit_barriers_for_pass(command_buffer,
-                                                  "HDR/Depth Clear Pass");
+                                                  "HDR Clear Pass");
             const auto clear_color =
                 imgui_layer_->use_debug_clear_color()
                     ? imgui_layer_->debug_clear_color()

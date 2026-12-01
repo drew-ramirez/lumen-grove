@@ -202,13 +202,15 @@ std::string CompiledRenderGraph::debug_dump() const
 std::uint32_t RenderGraph::add_image(std::string_view name,
                                      VkImage image,
                                      VkImageAspectFlags aspect,
-                                     VkImageLayout initial_layout)
+                                     VkImageLayout initial_layout,
+                                     std::optional<AccessKind> initial_access)
 {
     resources_.push_back(RenderGraphResource{
         .name = std::string{name},
         .image = image,
         .aspect = aspect,
         .initial_layout = initial_layout,
+        .initial_access = initial_access,
     });
     return static_cast<std::uint32_t>(resources_.size() - 1U);
 }
@@ -264,9 +266,12 @@ CompiledRenderGraph RenderGraph::compile() const
     std::vector<ResourceState> states{};
     states.reserve(resources_.size());
     for (const auto& resource : resources_) {
-        states.push_back(ResourceState{
-            .layout = resource.initial_layout,
-        });
+        auto& state = states.emplace_back();
+        state.layout = resource.initial_layout;
+        if (const auto access = resource.initial_access) {
+            state.stage = access_stage(*access);
+            state.access = access_mask(*access);
+        }
     }
     std::vector<BufferState> buffer_states(buffers_.size());
 
@@ -360,6 +365,7 @@ VkPipelineStageFlags2 access_stage(AccessKind access) noexcept
 {
     switch (access) {
     case AccessKind::color_attachment_write:
+    case AccessKind::present:
         return VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT;
     case AccessKind::depth_attachment_write:
         return VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT |
@@ -375,8 +381,6 @@ VkPipelineStageFlags2 access_stage(AccessKind access) noexcept
         return VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
     case AccessKind::vertex_storage_buffer_read:
         return VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT;
-    case AccessKind::present:
-        return VK_PIPELINE_STAGE_2_NONE;
     }
     return VK_PIPELINE_STAGE_2_NONE;
 }

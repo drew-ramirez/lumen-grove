@@ -3,6 +3,7 @@
 #include <volk.h>
 
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -27,6 +28,7 @@ struct RenderGraphResource {
     VkImage image{VK_NULL_HANDLE};
     VkImageAspectFlags aspect{VK_IMAGE_ASPECT_COLOR_BIT};
     VkImageLayout initial_layout{VK_IMAGE_LAYOUT_UNDEFINED};
+    std::optional<AccessKind> initial_access{};
 };
 
 struct RenderGraphUse {
@@ -93,10 +95,12 @@ struct CompiledRenderGraph {
 
 class RenderGraph {
   public:
-    [[nodiscard]] std::uint32_t add_image(std::string_view name,
-                                          VkImage image,
-                                          VkImageAspectFlags aspect,
-                                          VkImageLayout initial_layout);
+    [[nodiscard]] std::uint32_t
+    add_image(std::string_view name,
+              VkImage image,
+              VkImageAspectFlags aspect,
+              VkImageLayout initial_layout,
+              std::optional<AccessKind> initial_access = std::nullopt);
     [[nodiscard]] std::uint32_t
     add_buffer(std::string_view name, VkBuffer buffer, VkDeviceSize size);
     [[nodiscard]] std::uint32_t add_pass(std::string_view name);
