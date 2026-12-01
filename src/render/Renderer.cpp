@@ -16,7 +16,6 @@
 #include <span>
 #include <stdexcept>
 #include <string>
-#include <vector>
 
 #include <glm/vec3.hpp>
 
@@ -61,18 +60,6 @@ camera_bytes(const CameraGpuData& camera_data)
 lighting_bytes(const render::LightingGpuData& lighting_data)
 {
     return std::as_bytes(std::span{&lighting_data, 1});
-}
-
-[[nodiscard]] std::vector<VkImageView>
-swapchain_image_views(const vk::Swapchain& swapchain)
-{
-    std::vector<VkImageView> image_views;
-    image_views.reserve(swapchain.image_count());
-    for (std::size_t index = 0; index < swapchain.image_count(); ++index) {
-        image_views.push_back(
-            swapchain.image_view(static_cast<std::uint32_t>(index)));
-    }
-    return image_views;
 }
 
 } // namespace
@@ -156,7 +143,6 @@ Renderer::Renderer(Window& window, RendererConfig config)
                                       skybox_pass_.environment_view(),
                                       skybox_pass_.environment_layout());
         create_swapchain_sync();
-        const auto image_views = swapchain_image_views(swapchain_);
         imgui_layer_ =
             std::make_unique<render::ImGuiLayer>(render::ImGuiLayerCreateInfo{
                 .window = window_.native_handle(),
@@ -166,8 +152,6 @@ Renderer::Renderer(Window& window, RendererConfig config)
                 .queue_family = device_.queue_families().graphics,
                 .queue = device_.graphics_queue(),
                 .color_format = swapchain_.format(),
-                .extent = swapchain_.extent(),
-                .image_views = image_views,
                 .min_image_count = frames_in_flight,
                 .image_count =
                     static_cast<std::uint32_t>(swapchain_.image_count()),
@@ -569,7 +553,7 @@ void Renderer::recreate_swapchain()
     }
 
     wait_idle();
-    imgui_layer_->release_swapchain_resources();
+    imgui_layer_->clear_debug_images();
     destroy_swapchain_sync();
     swapchain_.recreate(extent);
     create_depth_resources();
@@ -583,13 +567,12 @@ void Renderer::recreate_swapchain()
     skybox_pass_.recreate(render::hdr_scene_color_format);
     tone_map_pass_.recreate(swapchain_.format());
     update_post_process_descriptors();
-    const auto image_views = swapchain_image_views(swapchain_);
     imgui_layer_->on_swapchain_recreated(
-        static_cast<std::uint32_t>(frames_in_flight),
         swapchain_.format(),
-        swapchain_.extent(),
-        image_views);
-    update_post_process_descriptors();
+        static_cast<std::uint32_t>(swapchain_.image_count()));
+    imgui_layer_->set_shadow_debug_image(shadow_pass_.sampler(),
+                                         shadow_pass_.depth_view(),
+                                         shadow_pass_.descriptor_layout());
     imgui_layer_->set_bloom_debug_image(bloom_pass_.sampler(),
                                         bloom_pass_.bloom_view(),
                                         bloom_pass_.descriptor_layout());
@@ -844,6 +827,9 @@ void Renderer::record_command_buffer(
                     render::AccessKind::color_attachment_write);
     graph.use_image(
         imgui_pass, compute_output, render::AccessKind::sampled_read);
+    graph.use_image(
+        imgui_pass, bloom_extract, render::AccessKind::sampled_read);
+    graph.use_image(imgui_pass, shadow_depth, render::AccessKind::sampled_read);
     const auto present_pass = graph.add_pass("Present");
     graph.use_image(present_pass, swapchain_image, render::AccessKind::present);
     const auto compiled_graph = graph.compile();
@@ -978,7 +964,18 @@ void Renderer::record_command_buffer(
         {
             compiled_graph.emit_barriers_for_pass(command_buffer,
                                                   "Dear ImGui Overlay");
-            imgui_layer_->render(command_buffer, image_index);
+            // Order the overlay's attachment load after the previous writes.
+            vk::transition_color_image(
+                command_buffer,
+                image,
+                VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+                VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
+                VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+                VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT |
+                    VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
+            imgui_layer_->render(command_buffer, image_view, extent);
         }
 
         compiled_graph.emit_barriers_for_pass(command_buffer, "Present");

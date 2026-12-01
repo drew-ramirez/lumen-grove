@@ -44,12 +44,19 @@ void imgui_check_vk(VkResult result)
 }
 
 [[nodiscard]] ImGui_ImplVulkan_PipelineInfo
-imgui_pipeline_info(VkRenderPass render_pass)
+imgui_pipeline_info(const VkFormat& color_format)
 {
     ImGui_ImplVulkan_PipelineInfo pipeline_info{};
-    pipeline_info.RenderPass = render_pass;
-    pipeline_info.Subpass = 0;
     pipeline_info.MSAASamples = VK_SAMPLE_COUNT_1_BIT;
+    pipeline_info.PipelineRenderingCreateInfo = VkPipelineRenderingCreateInfo{
+        .sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO,
+        .pNext = nullptr,
+        .viewMask = 0,
+        .colorAttachmentCount = 1,
+        .pColorAttachmentFormats = &color_format,
+        .depthAttachmentFormat = VK_FORMAT_UNDEFINED,
+        .stencilAttachmentFormat = VK_FORMAT_UNDEFINED,
+    };
     return pipeline_info;
 }
 
@@ -107,6 +114,14 @@ PFN_vkVoidFunction load_imgui_vulkan_function(const char* function_name,
     return pool;
 }
 
+void remove_imgui_texture(VkDescriptorSet& descriptor) noexcept
+{
+    if (descriptor != VK_NULL_HANDLE) {
+        ImGui_ImplVulkan_RemoveTexture(descriptor);
+        descriptor = VK_NULL_HANDLE;
+    }
+}
+
 [[nodiscard]] ImU32 light_color(glm::vec3 color, float alpha)
 {
     const auto clamped = glm::clamp(color, glm::vec3{0.0F}, glm::vec3{1.0F});
@@ -117,7 +132,7 @@ PFN_vkVoidFunction load_imgui_vulkan_function(const char* function_name,
 } // namespace
 
 ImGuiLayer::ImGuiLayer(const ImGuiLayerCreateInfo& create_info)
-    : device_{create_info.device}
+    : create_info_{create_info}
 {
     if (create_info.window == nullptr ||
         create_info.instance == VK_NULL_HANDLE ||
@@ -127,20 +142,20 @@ ImGuiLayer::ImGuiLayer(const ImGuiLayerCreateInfo& create_info)
         throw std::runtime_error(
             "Cannot initialize Dear ImGui with null handles.");
     }
+    if (create_info.color_format == VK_FORMAT_UNDEFINED ||
+        create_info.min_image_count < 2U ||
+        create_info.image_count < create_info.min_image_count) {
+        throw std::runtime_error("Invalid Dear ImGui swapchain configuration.");
+    }
 
-    bool imgui_context_created = false;
     try {
-        descriptor_pool_ = create_imgui_descriptor_pool(device_);
-        vk::set_object_name(device_,
+        descriptor_pool_ = create_imgui_descriptor_pool(create_info.device);
+        vk::set_object_name(create_info.device,
                             VK_OBJECT_TYPE_DESCRIPTOR_POOL,
                             vk::object_handle(descriptor_pool_),
                             "Dear ImGui Descriptor Pool");
-        create_render_pass(create_info.color_format);
-        create_framebuffers(create_info.extent, create_info.image_views);
-
         IMGUI_CHECKVERSION();
-        ImGui::CreateContext();
-        imgui_context_created = true;
+        context_ = ImGui::CreateContext();
         auto& io = ImGui::GetIO();
         io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
         ImGui::StyleColorsDark();
@@ -153,28 +168,6 @@ ImGuiLayer::ImGuiLayer(const ImGuiLayerCreateInfo& create_info)
         }
         log().info("Dear ImGui GLFW backend initialized");
 
-        ImGui_ImplVulkan_InitInfo init_info{};
-#if IMGUI_VERSION_NUM >= 19200
-        init_info.ApiVersion = VK_API_VERSION_1_3;
-#endif
-        init_info.Instance = create_info.instance;
-        init_info.PhysicalDevice = create_info.physical_device;
-        init_info.Device = create_info.device;
-        init_info.QueueFamily = create_info.queue_family;
-        init_info.Queue = create_info.queue;
-        init_info.DescriptorPool = descriptor_pool_;
-        init_info.MinImageCount = create_info.min_image_count;
-        init_info.ImageCount = create_info.image_count;
-        init_info.CheckVkResultFn = imgui_check_vk;
-        init_info.UseDynamicRendering = false;
-#if IMGUI_VERSION_NUM >= 19200
-        init_info.PipelineInfoMain = imgui_pipeline_info(render_pass_);
-#else
-        init_info.RenderPass = render_pass_;
-        init_info.Subpass = 0;
-        init_info.MSAASamples = VK_SAMPLE_COUNT_1_BIT;
-#endif
-
         ImGuiVulkanLoaderData loader_data{
             .instance = create_info.instance,
             .device = create_info.device,
@@ -185,32 +178,33 @@ ImGuiLayer::ImGuiLayer(const ImGuiLayerCreateInfo& create_info)
                 "Failed to load Dear ImGui Vulkan functions through volk.");
         }
         log().info("Dear ImGui Vulkan functions loaded");
-        if (!ImGui_ImplVulkan_Init(&init_info)) {
-            throw std::runtime_error(
-                "Failed to initialize Dear ImGui Vulkan backend.");
-        }
-        log().info("Dear ImGui Vulkan backend initialized");
-
-        initialized_ = true;
+        initialize_vulkan();
     } catch (...) {
-        if (imgui_context_created) {
-            auto& io = ImGui::GetIO();
-            if (io.BackendRendererUserData != nullptr) {
-                ImGui_ImplVulkan_Shutdown();
-            }
-            if (io.BackendPlatformUserData != nullptr) {
-                ImGui_ImplGlfw_Shutdown();
-            }
-            ImGui::DestroyContext();
-        }
-        destroy_framebuffers();
-        destroy_render_pass();
-        if (descriptor_pool_ != VK_NULL_HANDLE) {
-            vkDestroyDescriptorPool(device_, descriptor_pool_, nullptr);
-            descriptor_pool_ = VK_NULL_HANDLE;
-        }
+        destroy();
         throw;
     }
+}
+
+void ImGuiLayer::initialize_vulkan()
+{
+    ImGui_ImplVulkan_InitInfo init_info{};
+    init_info.ApiVersion = VK_API_VERSION_1_3;
+    init_info.Instance = create_info_.instance;
+    init_info.PhysicalDevice = create_info_.physical_device;
+    init_info.Device = create_info_.device;
+    init_info.QueueFamily = create_info_.queue_family;
+    init_info.Queue = create_info_.queue;
+    init_info.DescriptorPool = descriptor_pool_;
+    init_info.MinImageCount = create_info_.min_image_count;
+    init_info.ImageCount = create_info_.image_count;
+    init_info.PipelineInfoMain = imgui_pipeline_info(create_info_.color_format);
+    init_info.CheckVkResultFn = imgui_check_vk;
+    init_info.UseDynamicRendering = true;
+    if (!ImGui_ImplVulkan_Init(&init_info)) {
+        throw std::runtime_error(
+            "Failed to initialize Dear ImGui Vulkan backend.");
+    }
+    log().info("Dear ImGui Vulkan backend initialized");
 }
 
 ImGuiLayer::~ImGuiLayer()
@@ -220,7 +214,7 @@ ImGuiLayer::~ImGuiLayer()
 
 void ImGuiLayer::begin_frame()
 {
-    if (!initialized_) {
+    if (context_ == nullptr) {
         return;
     }
     ImGui_ImplVulkan_NewFrame();
@@ -232,41 +226,37 @@ void ImGuiLayer::set_shadow_debug_image(VkSampler sampler,
                                         VkImageView image_view,
                                         VkImageLayout image_layout)
 {
-    if (!initialized_ || shadow_debug_descriptor_ != VK_NULL_HANDLE) {
-        return;
-    }
-    shadow_debug_descriptor_ =
-        ImGui_ImplVulkan_AddTexture(sampler, image_view, image_layout);
+    set_debug_image(
+        shadow_debug_descriptor_, sampler, image_view, image_layout);
 }
 
 void ImGuiLayer::set_bloom_debug_image(VkSampler sampler,
                                        VkImageView image_view,
                                        VkImageLayout image_layout)
 {
-    if (!initialized_) {
-        return;
-    }
-    if (bloom_debug_descriptor_ != VK_NULL_HANDLE) {
-        ImGui_ImplVulkan_RemoveTexture(bloom_debug_descriptor_);
-        bloom_debug_descriptor_ = VK_NULL_HANDLE;
-    }
-    bloom_debug_descriptor_ =
-        ImGui_ImplVulkan_AddTexture(sampler, image_view, image_layout);
+    set_debug_image(bloom_debug_descriptor_, sampler, image_view, image_layout);
 }
 
 void ImGuiLayer::set_compute_debug_image(VkSampler sampler,
                                          VkImageView image_view,
                                          VkImageLayout image_layout)
 {
-    if (!initialized_) {
+    set_debug_image(
+        compute_debug_descriptor_, sampler, image_view, image_layout);
+}
+
+void ImGuiLayer::set_debug_image(VkDescriptorSet& descriptor,
+                                 VkSampler sampler,
+                                 VkImageView image_view,
+                                 VkImageLayout image_layout)
+{
+    if (context_ == nullptr) {
         return;
     }
-    if (compute_debug_descriptor_ != VK_NULL_HANDLE) {
-        ImGui_ImplVulkan_RemoveTexture(compute_debug_descriptor_);
-        compute_debug_descriptor_ = VK_NULL_HANDLE;
-    }
-    compute_debug_descriptor_ =
+    const auto replacement =
         ImGui_ImplVulkan_AddTexture(sampler, image_view, image_layout);
+    remove_imgui_texture(descriptor);
+    descriptor = replacement;
 }
 
 void ImGuiLayer::build_debug_panel(
@@ -309,7 +299,7 @@ void ImGuiLayer::build_debug_panel(
     AdvancedRasterSettings& advanced_raster_settings,
     const assets::AssetDebugSnapshot& asset_snapshot)
 {
-    if (!initialized_ || !show_stats_) {
+    if (context_ == nullptr || !show_stats_) {
         return;
     }
 
@@ -901,7 +891,7 @@ void ImGuiLayer::build_light_gizmos(
     std::span<const DirectionalLight> directional_lights,
     std::span<const PointLight> point_lights)
 {
-    if (!initialized_) {
+    if (context_ == nullptr) {
         return;
     }
 
@@ -952,210 +942,104 @@ void ImGuiLayer::build_light_gizmos(
 }
 
 void ImGuiLayer::render(VkCommandBuffer command_buffer,
-                        std::uint32_t image_index)
+                        VkImageView image_view,
+                        VkExtent2D extent)
 {
-    if (!initialized_) {
+    if (context_ == nullptr) {
         return;
     }
     ImGui::Render();
     const vk::ScopedCommandLabel label{
         command_buffer, "Dear ImGui Overlay", 0.9F, 0.7F, 0.2F};
-    const VkRenderPassBeginInfo begin_info{
-        .sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO,
+    const VkRenderingAttachmentInfo color_attachment{
+        .sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
         .pNext = nullptr,
-        .renderPass = render_pass_,
-        .framebuffer = framebuffers_.at(image_index),
-        .renderArea =
-            VkRect2D{
-                .offset = VkOffset2D{.x = 0, .y = 0},
-                .extent = extent_,
-            },
-        .clearValueCount = 0,
-        .pClearValues = nullptr,
+        .imageView = image_view,
+        .imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+        .resolveMode = VK_RESOLVE_MODE_NONE,
+        .resolveImageView = VK_NULL_HANDLE,
+        .resolveImageLayout = VK_IMAGE_LAYOUT_UNDEFINED,
+        .loadOp = VK_ATTACHMENT_LOAD_OP_LOAD,
+        .storeOp = VK_ATTACHMENT_STORE_OP_STORE,
+        .clearValue = VkClearValue{},
     };
-    vkCmdBeginRenderPass(
-        command_buffer, &begin_info, VK_SUBPASS_CONTENTS_INLINE);
+    const VkRenderingInfo rendering_info{
+        .sType = VK_STRUCTURE_TYPE_RENDERING_INFO,
+        .pNext = nullptr,
+        .flags = 0,
+        .renderArea = VkRect2D{.offset = VkOffset2D{}, .extent = extent},
+        .layerCount = 1,
+        .viewMask = 0,
+        .colorAttachmentCount = 1,
+        .pColorAttachments = &color_attachment,
+        .pDepthAttachment = nullptr,
+        .pStencilAttachment = nullptr,
+    };
+    vkCmdBeginRendering(command_buffer, &rendering_info);
     ImGui_ImplVulkan_RenderDrawData(ImGui::GetDrawData(), command_buffer);
-    vkCmdEndRenderPass(command_buffer);
+    vkCmdEndRendering(command_buffer);
 }
 
-void ImGuiLayer::release_swapchain_resources() noexcept
+void ImGuiLayer::clear_debug_images() noexcept
 {
-    destroy_framebuffers();
+    remove_imgui_texture(shadow_debug_descriptor_);
+    remove_imgui_texture(bloom_debug_descriptor_);
+    remove_imgui_texture(compute_debug_descriptor_);
 }
 
-void ImGuiLayer::recreate_framebuffers(VkExtent2D extent,
-                                       std::span<const VkImageView> image_views)
+void ImGuiLayer::on_swapchain_recreated(VkFormat color_format,
+                                        std::uint32_t image_count)
 {
-    destroy_framebuffers();
-    create_framebuffers(extent, image_views);
-}
-
-void ImGuiLayer::on_swapchain_recreated(
-    std::uint32_t min_image_count,
-    VkFormat color_format,
-    VkExtent2D extent,
-    std::span<const VkImageView> image_views)
-{
-    if (initialized_) {
-        ImGui_ImplVulkan_SetMinImageCount(min_image_count);
+    if (context_ == nullptr) {
+        return;
+    }
+    if (color_format == VK_FORMAT_UNDEFINED ||
+        image_count < create_info_.min_image_count) {
+        throw std::runtime_error("Invalid Dear ImGui swapchain configuration.");
     }
 
-    if (color_format != color_format_) {
-        destroy_framebuffers();
-        destroy_render_pass();
-        create_render_pass(color_format);
-        if (initialized_) {
-            const auto pipeline_info = imgui_pipeline_info(render_pass_);
-            ImGui_ImplVulkan_CreateMainPipeline(&pipeline_info);
-        }
+    const bool format_changed = color_format != create_info_.color_format;
+    create_info_.color_format = color_format;
+    if (image_count != create_info_.image_count) {
+        // The backend sizes its render buffer ring at initialization.
+        clear_debug_images();
+        ImGui_ImplVulkan_Shutdown();
+        create_info_.image_count = image_count;
+        initialize_vulkan();
+    } else if (format_changed) {
+        const auto pipeline_info =
+            imgui_pipeline_info(create_info_.color_format);
+        ImGui_ImplVulkan_CreateMainPipeline(&pipeline_info);
     }
-
-    recreate_framebuffers(extent, image_views);
 }
 
 bool ImGuiLayer::wants_keyboard() const noexcept
 {
-    return initialized_ && ImGui::GetIO().WantCaptureKeyboard;
+    return context_ != nullptr && ImGui::GetIO().WantCaptureKeyboard;
 }
 
 bool ImGuiLayer::wants_mouse() const noexcept
 {
-    return initialized_ && ImGui::GetIO().WantCaptureMouse;
+    return context_ != nullptr && ImGui::GetIO().WantCaptureMouse;
 }
 
 void ImGuiLayer::destroy() noexcept
 {
-    if (initialized_) {
-        if (bloom_debug_descriptor_ != VK_NULL_HANDLE) {
-            ImGui_ImplVulkan_RemoveTexture(bloom_debug_descriptor_);
-            bloom_debug_descriptor_ = VK_NULL_HANDLE;
+    if (context_ != nullptr) {
+        const auto& io = ImGui::GetIO();
+        if (io.BackendRendererUserData != nullptr) {
+            clear_debug_images();
+            ImGui_ImplVulkan_Shutdown();
         }
-        if (shadow_debug_descriptor_ != VK_NULL_HANDLE) {
-            ImGui_ImplVulkan_RemoveTexture(shadow_debug_descriptor_);
-            shadow_debug_descriptor_ = VK_NULL_HANDLE;
+        if (io.BackendPlatformUserData != nullptr) {
+            ImGui_ImplGlfw_Shutdown();
         }
-        ImGui_ImplVulkan_Shutdown();
-        ImGui_ImplGlfw_Shutdown();
-        ImGui::DestroyContext();
-        initialized_ = false;
+        ImGui::DestroyContext(context_);
+        context_ = nullptr;
     }
-    destroy_framebuffers();
-    destroy_render_pass();
     if (descriptor_pool_ != VK_NULL_HANDLE) {
-        vkDestroyDescriptorPool(device_, descriptor_pool_, nullptr);
+        vkDestroyDescriptorPool(create_info_.device, descriptor_pool_, nullptr);
         descriptor_pool_ = VK_NULL_HANDLE;
-    }
-}
-
-void ImGuiLayer::destroy_framebuffers() noexcept
-{
-    for (const auto framebuffer : framebuffers_) {
-        vkDestroyFramebuffer(device_, framebuffer, nullptr);
-    }
-    framebuffers_.clear();
-}
-
-void ImGuiLayer::destroy_render_pass() noexcept
-{
-    if (render_pass_ != VK_NULL_HANDLE) {
-        vkDestroyRenderPass(device_, render_pass_, nullptr);
-        render_pass_ = VK_NULL_HANDLE;
-    }
-    color_format_ = VK_FORMAT_UNDEFINED;
-}
-
-void ImGuiLayer::create_render_pass(VkFormat color_format)
-{
-    const VkAttachmentDescription color_attachment{
-        .flags = 0,
-        .format = color_format,
-        .samples = VK_SAMPLE_COUNT_1_BIT,
-        .loadOp = VK_ATTACHMENT_LOAD_OP_LOAD,
-        .storeOp = VK_ATTACHMENT_STORE_OP_STORE,
-        .stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE,
-        .stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE,
-        .initialLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-        .finalLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-    };
-    const VkAttachmentReference color_reference{
-        .attachment = 0,
-        .layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-    };
-    const VkSubpassDescription subpass{
-        .flags = 0,
-        .pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS,
-        .inputAttachmentCount = 0,
-        .pInputAttachments = nullptr,
-        .colorAttachmentCount = 1,
-        .pColorAttachments = &color_reference,
-        .pResolveAttachments = nullptr,
-        .pDepthStencilAttachment = nullptr,
-        .preserveAttachmentCount = 0,
-        .pPreserveAttachments = nullptr,
-    };
-    const VkSubpassDependency dependency{
-        .srcSubpass = VK_SUBPASS_EXTERNAL,
-        .dstSubpass = 0,
-        .srcStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
-        .dstStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
-        .srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
-        .dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_READ_BIT |
-                         VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
-        .dependencyFlags = VK_DEPENDENCY_BY_REGION_BIT,
-    };
-    const VkRenderPassCreateInfo create_info{
-        .sType = VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO,
-        .pNext = nullptr,
-        .flags = 0,
-        .attachmentCount = 1,
-        .pAttachments = &color_attachment,
-        .subpassCount = 1,
-        .pSubpasses = &subpass,
-        .dependencyCount = 1,
-        .pDependencies = &dependency,
-    };
-
-    check_vk(vkCreateRenderPass(device_, &create_info, nullptr, &render_pass_),
-             "Failed to create Dear ImGui render pass.");
-    color_format_ = color_format;
-    vk::set_object_name(device_,
-                        VK_OBJECT_TYPE_RENDER_PASS,
-                        vk::object_handle(render_pass_),
-                        "Dear ImGui Render Pass");
-}
-
-void ImGuiLayer::create_framebuffers(VkExtent2D extent,
-                                     std::span<const VkImageView> image_views)
-{
-    if (render_pass_ == VK_NULL_HANDLE || image_views.empty()) {
-        throw std::runtime_error(
-            "Cannot create Dear ImGui framebuffers without a render pass and "
-            "swapchain image views.");
-    }
-
-    extent_ = extent;
-    framebuffers_.resize(image_views.size(), VK_NULL_HANDLE);
-    for (std::size_t index = 0; index < image_views.size(); ++index) {
-        const VkImageView attachments[] = {image_views[index]};
-        const VkFramebufferCreateInfo create_info{
-            .sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO,
-            .pNext = nullptr,
-            .flags = 0,
-            .renderPass = render_pass_,
-            .attachmentCount = 1,
-            .pAttachments = attachments,
-            .width = extent.width,
-            .height = extent.height,
-            .layers = 1,
-        };
-        check_vk(vkCreateFramebuffer(
-                     device_, &create_info, nullptr, &framebuffers_[index]),
-                 "Failed to create Dear ImGui framebuffer.");
-        vk::set_object_name(device_,
-                            VK_OBJECT_TYPE_FRAMEBUFFER,
-                            vk::object_handle(framebuffers_[index]),
-                            "Dear ImGui Framebuffer " + std::to_string(index));
     }
 }
 
