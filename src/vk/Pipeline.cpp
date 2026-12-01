@@ -13,7 +13,9 @@
 namespace lg::vk {
 
 GraphicsPipeline::GraphicsPipeline(
-    VkDevice device, const GraphicsPipelineCreateInfo& create_info)
+    VkDevice device,
+    const GraphicsPipelineCreateInfo& create_info,
+    VkPipelineCache pipeline_cache)
     : device_{device}
 {
     const auto* vertex_shader = create_info.vertex_shader;
@@ -231,8 +233,9 @@ GraphicsPipeline::GraphicsPipeline(
         .basePipelineIndex = -1,
     };
     if (vkCreateGraphicsPipelines(
-            device_, VK_NULL_HANDLE, 1, &pipeline_info, nullptr, &pipeline_) !=
+            device_, pipeline_cache, 1, &pipeline_info, nullptr, &pipeline_) !=
         VK_SUCCESS) {
+        destroy();
         throw std::runtime_error("Failed to create graphics pipeline.");
     }
 

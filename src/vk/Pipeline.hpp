@@ -31,7 +31,8 @@ class GraphicsPipeline {
   public:
     GraphicsPipeline() = default;
     GraphicsPipeline(VkDevice device,
-                     const GraphicsPipelineCreateInfo& create_info);
+                     const GraphicsPipelineCreateInfo& create_info,
+                     VkPipelineCache pipeline_cache = VK_NULL_HANDLE);
     ~GraphicsPipeline();
 
     GraphicsPipeline(const GraphicsPipeline&) = delete;

@@ -16,7 +16,9 @@ namespace lg::passes {
 class ToneMapPass {
   public:
     ToneMapPass() = default;
-    ToneMapPass(const vk::Device& device, VkFormat color_format);
+    ToneMapPass(const vk::Device& device,
+                VkFormat color_format,
+                VkPipelineCache pipeline_cache = VK_NULL_HANDLE);
     ~ToneMapPass();
 
     ToneMapPass(const ToneMapPass&) = delete;
@@ -24,7 +26,8 @@ class ToneMapPass {
     ToneMapPass(ToneMapPass&& other) noexcept;
     ToneMapPass& operator=(ToneMapPass&& other) noexcept;
 
-    void recreate(VkFormat color_format);
+    void recreate(VkFormat color_format,
+                  VkPipelineCache pipeline_cache = VK_NULL_HANDLE);
     void set_input_images(VkImageView scene_view,
                           VkImageLayout scene_layout,
                           VkImageView bloom_view,
@@ -37,7 +40,7 @@ class ToneMapPass {
 
   private:
     void create_layout();
-    void create_pipeline(VkFormat color_format);
+    void create_pipeline(VkFormat color_format, VkPipelineCache pipeline_cache);
     void create_sampler();
     void destroy_sampler() noexcept;
 

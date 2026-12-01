@@ -47,7 +47,8 @@ void check_vk(VkResult result, const char* message)
 
 ComputeImagePass::ComputeImagePass(const vk::Device& device,
                                    const vk::Allocator& allocator,
-                                   VkExtent2D extent)
+                                   VkExtent2D extent,
+                                   VkPipelineCache pipeline_cache)
     : device_{device.logical_device()},
       physical_device_{device.physical_device()}, allocator_{&allocator}
 {
@@ -58,7 +59,7 @@ ComputeImagePass::ComputeImagePass(const vk::Device& device,
 
     create_sampler();
     create_resources(extent);
-    create_pipeline();
+    create_pipeline(pipeline_cache);
     create_descriptor_set();
     update_descriptor_set();
 }
@@ -196,7 +197,7 @@ void ComputeImagePass::create_resources(VkExtent2D extent)
     };
 }
 
-void ComputeImagePass::create_pipeline()
+void ComputeImagePass::create_pipeline(VkPipelineCache pipeline_cache)
 {
     const VkDescriptorSetLayoutBinding image_binding{
         .binding = 0,
@@ -218,6 +219,7 @@ void ComputeImagePass::create_pipeline()
         .descriptor_bindings = bindings,
         .push_constant_ranges = std::span{&push_constants, 1},
         .shader_interface = &shader_spec,
+        .pipeline_cache = pipeline_cache,
         .debug_name = "First Compute Image",
     }};
 }

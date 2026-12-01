@@ -78,10 +78,13 @@ ComputePipeline::ComputePipeline(const ComputePipelineCreateInfo& create_info)
         .basePipelineHandle = VK_NULL_HANDLE,
         .basePipelineIndex = -1,
     };
-    check_vk(
-        vkCreateComputePipelines(
-            device_, VK_NULL_HANDLE, 1, &pipeline_info, nullptr, &pipeline_),
-        "Failed to create compute pipeline.");
+    check_vk(vkCreateComputePipelines(device_,
+                                      create_info.pipeline_cache,
+                                      1,
+                                      &pipeline_info,
+                                      nullptr,
+                                      &pipeline_),
+             "Failed to create compute pipeline.");
 
     const std::string debug_name{create_info.debug_name};
     vk::set_object_name(device_,

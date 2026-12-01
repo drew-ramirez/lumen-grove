@@ -18,6 +18,7 @@ struct ComputePipelineCreateInfo {
     std::span<const VkDescriptorSetLayoutBinding> descriptor_bindings{};
     std::span<const VkPushConstantRange> push_constant_ranges{};
     const vk::ShaderInterfaceSpec* shader_interface{nullptr};
+    VkPipelineCache pipeline_cache{VK_NULL_HANDLE};
     std::string_view debug_name{"Compute"};
 };
 

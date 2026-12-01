@@ -33,7 +33,9 @@ void check_vk(VkResult result, const char* message)
 
 } // namespace
 
-ToneMapPass::ToneMapPass(const vk::Device& device, VkFormat color_format)
+ToneMapPass::ToneMapPass(const vk::Device& device,
+                         VkFormat color_format,
+                         VkPipelineCache pipeline_cache)
     : device_{device.logical_device()},
       vertex_shader_{device_, shader_path("post/fullscreen.vert.spv")},
       fragment_shader_{device_, shader_path("post/tonemap.frag.spv")}
@@ -52,7 +54,7 @@ ToneMapPass::ToneMapPass(const vk::Device& device, VkFormat color_format)
     const std::array layouts{descriptor_layout_.handle()};
     descriptor_set_ = descriptor_pool_.allocate(layouts).front();
 
-    create_pipeline(color_format);
+    create_pipeline(color_format, pipeline_cache);
 }
 
 ToneMapPass::~ToneMapPass()
@@ -88,9 +90,10 @@ ToneMapPass& ToneMapPass::operator=(ToneMapPass&& other) noexcept
     return *this;
 }
 
-void ToneMapPass::recreate(VkFormat color_format)
+void ToneMapPass::recreate(VkFormat color_format,
+                           VkPipelineCache pipeline_cache)
 {
-    create_pipeline(color_format);
+    create_pipeline(color_format, pipeline_cache);
 }
 
 void ToneMapPass::set_input_images(VkImageView scene_view,
@@ -214,7 +217,8 @@ void ToneMapPass::create_layout()
         device_, bindings, "Tone Map Descriptor Set Layout"};
 }
 
-void ToneMapPass::create_pipeline(VkFormat color_format)
+void ToneMapPass::create_pipeline(VkFormat color_format,
+                                  VkPipelineCache pipeline_cache)
 {
     const std::array descriptor_layouts{descriptor_layout_.handle()};
     const VkPushConstantRange push_constants{
@@ -241,7 +245,8 @@ void ToneMapPass::create_pipeline(VkFormat color_format)
             .shader_interface = &shader_spec,
             .debug_name = "Tone Map",
             .depth_test_enabled = false,
-        }};
+        },
+        pipeline_cache};
 }
 
 void ToneMapPass::create_sampler()
