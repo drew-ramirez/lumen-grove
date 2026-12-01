@@ -1,12 +1,12 @@
 #include "passes/ComputeImagePass.hpp"
 
+#include "assets/AssetPaths.hpp"
 #include "render/DescriptorModel.hpp"
 #include "vk/DebugUtils.hpp"
 #include "vk/Device.hpp"
 
 #include <algorithm>
 #include <array>
-#include <filesystem>
 #include <stdexcept>
 #include <utility>
 
@@ -21,16 +21,6 @@ struct ComputeImagePushConstants {
 };
 
 static_assert(sizeof(ComputeImagePushConstants) == 16);
-
-std::filesystem::path shader_path(const char* relative_path)
-{
-    return std::filesystem::path{LG_SHADER_DIR} / relative_path;
-}
-
-std::filesystem::path shader_source_path(const char* relative_path)
-{
-    return std::filesystem::path{LG_SOURCE_DIR} / "shaders" / relative_path;
-}
 
 void check_vk(VkResult result, const char* message)
 {
@@ -52,7 +42,8 @@ void check_vk(VkResult result, const char* message)
 
 ComputeImagePass::ComputeImagePass(const vk::Device& device,
                                    const vk::Allocator& allocator,
-                                   VkExtent2D extent)
+                                   VkExtent2D extent,
+                                   VkPipelineCache pipeline_cache)
     : device_{device.logical_device()},
       physical_device_{device.physical_device()}, allocator_{&allocator}
 {
@@ -63,7 +54,7 @@ ComputeImagePass::ComputeImagePass(const vk::Device& device,
 
     create_sampler();
     create_resources(extent);
-    create_pipeline();
+    create_pipeline(pipeline_cache);
     create_descriptor_set();
     update_descriptor_set();
 }
@@ -201,7 +192,7 @@ void ComputeImagePass::create_resources(VkExtent2D extent)
     };
 }
 
-void ComputeImagePass::create_pipeline()
+void ComputeImagePass::create_pipeline(VkPipelineCache pipeline_cache)
 {
     const VkDescriptorSetLayoutBinding image_binding{
         .binding = 0,
@@ -219,12 +210,11 @@ void ComputeImagePass::create_pipeline()
     const auto shader_spec = vk::make_compute_image_shader_spec();
     pipeline_ = compute::ComputePipeline{compute::ComputePipelineCreateInfo{
         .device = device_,
-        .shader_path = shader_path("compute/first_image.comp.spv"),
-        .shader_source_path = shader_source_path("compute/first_image.comp"),
-        .shader_include_root = std::filesystem::path{LG_SOURCE_DIR} / "shaders",
+        .shader_path = assets::shader_path("compute/first_image.comp.spv"),
         .descriptor_bindings = bindings,
         .push_constant_ranges = std::span{&push_constants, 1},
         .shader_interface = &shader_spec,
+        .pipeline_cache = pipeline_cache,
         .debug_name = "First Compute Image",
     }};
 }

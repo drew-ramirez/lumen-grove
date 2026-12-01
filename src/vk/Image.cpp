@@ -1,6 +1,7 @@
 #include "vk/Image.hpp"
 
 #include "vk/DebugUtils.hpp"
+#include "vk/UploadContext.hpp"
 
 #include <stdexcept>
 #include <string>
@@ -118,7 +119,9 @@ Image::Image(Image&& other) noexcept
       allocation_{std::exchange(other.allocation_, VK_NULL_HANDLE)},
       extent_{std::exchange(other.extent_, VkExtent2D{})},
       format_{std::exchange(other.format_, VK_FORMAT_UNDEFINED)},
-      mip_levels_{std::exchange(other.mip_levels_, 1U)}
+      mip_levels_{std::exchange(other.mip_levels_, 1U)},
+      uploads_{std::exchange(other.uploads_, nullptr)},
+      upload_serial_{std::exchange(other.upload_serial_, 0)}
 {
 }
 
@@ -134,12 +137,25 @@ Image& Image::operator=(Image&& other) noexcept
         extent_ = std::exchange(other.extent_, VkExtent2D{});
         format_ = std::exchange(other.format_, VK_FORMAT_UNDEFINED);
         mip_levels_ = std::exchange(other.mip_levels_, 1U);
+        uploads_ = std::exchange(other.uploads_, nullptr);
+        upload_serial_ = std::exchange(other.upload_serial_, 0);
     }
     return *this;
 }
 
+void Image::mark_uploaded(UploadContext& uploads, std::uint64_t serial) noexcept
+{
+    uploads_ = &uploads;
+    upload_serial_ = serial;
+}
+
 void Image::destroy() noexcept
 {
+    if (uploads_ != nullptr) {
+        uploads_->wait_for(upload_serial_);
+        uploads_ = nullptr;
+        upload_serial_ = 0;
+    }
     if (view_ != VK_NULL_HANDLE) {
         vkDestroyImageView(device_, view_, nullptr);
         view_ = VK_NULL_HANDLE;
@@ -231,10 +247,11 @@ void transition_color_image(VkCommandBuffer command_buffer,
 void copy_buffer_to_image(VkCommandBuffer command_buffer,
                           VkBuffer source,
                           VkImage destination,
-                          VkExtent2D extent)
+                          VkExtent2D extent,
+                          VkDeviceSize source_offset)
 {
     const VkBufferImageCopy copy_region{
-        .bufferOffset = 0,
+        .bufferOffset = source_offset,
         .bufferRowLength = 0,
         .bufferImageHeight = 0,
         .imageSubresource =

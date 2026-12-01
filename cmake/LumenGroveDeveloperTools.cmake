@@ -17,17 +17,26 @@ find_program(CLANG_FORMAT_EXE NAMES clang-format clang-format.exe
              HINTS ${LUMEN_GROVE_LLVM_HINTS})
 
 if(CLANG_FORMAT_EXE AND LUMEN_GROVE_FORMAT_FILES)
+    set(LUMEN_GROVE_FORMAT_FILE_LIST
+        "${LUMEN_GROVE_BINARY_DIR}/clang-format-files.txt")
+    string(JOIN "\n" LUMEN_GROVE_FORMAT_FILE_LIST_CONTENT
+           ${LUMEN_GROVE_FORMAT_FILES})
+    file(GENERATE OUTPUT "${LUMEN_GROVE_FORMAT_FILE_LIST}"
+         CONTENT "${LUMEN_GROVE_FORMAT_FILE_LIST_CONTENT}\n")
+
     add_custom_target(format-check
         COMMAND ${CLANG_FORMAT_EXE} --dry-run --Werror --style=file
-                ${LUMEN_GROVE_FORMAT_FILES}
+                "--files=${LUMEN_GROVE_FORMAT_FILE_LIST}"
         WORKING_DIRECTORY ${LUMEN_GROVE_SOURCE_DIR}
-        COMMENT "Checking clang-format")
+        COMMENT "Checking clang-format"
+        VERBATIM)
 
     add_custom_target(format
         COMMAND ${CLANG_FORMAT_EXE} -i --style=file
-                ${LUMEN_GROVE_FORMAT_FILES}
+                "--files=${LUMEN_GROVE_FORMAT_FILE_LIST}"
         WORKING_DIRECTORY ${LUMEN_GROVE_SOURCE_DIR}
-        COMMENT "Running clang-format")
+        COMMENT "Running clang-format"
+        VERBATIM)
 elseif(CLANG_FORMAT_EXE)
     add_custom_target(format-check
         COMMAND ${CMAKE_COMMAND} -E echo

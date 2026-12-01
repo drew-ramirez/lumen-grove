@@ -1,19 +1,51 @@
 #include "assets/ObjLoader.hpp"
 
+#include "core/PathText.hpp"
 #include "render/TangentBuilder.hpp"
 
 #include <tiny_obj_loader.h>
 
 #include <cstddef>
 #include <cstdint>
+#include <fstream>
+#include <map>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 #include <glm/common.hpp>
 #include <glm/geometric.hpp>
 
 namespace lg::assets {
 namespace {
+
+class ObjMaterialReader final : public tinyobj::MaterialReader {
+  public:
+    explicit ObjMaterialReader(const std::filesystem::path& directory)
+        : directory_{directory}
+    {
+    }
+
+    bool operator()(const std::string& name,
+                    std::vector<tinyobj::material_t>* materials,
+                    std::map<std::string, int>* indices,
+                    std::string* warning,
+                    std::string* error) override
+    {
+        std::filesystem::path material_path;
+        try {
+            material_path = path_from_utf8(name);
+        } catch (const std::filesystem::filesystem_error&) {
+            material_path = std::filesystem::path{name};
+        }
+        std::ifstream material_file{directory_ / material_path};
+        return tinyobj::MaterialStreamReader{material_file}(
+            name, materials, indices, warning, error);
+    }
+
+  private:
+    std::filesystem::path directory_;
+};
 
 [[nodiscard]] glm::vec3 read_position(const tinyobj::attrib_t& attrib,
                                       int index,
@@ -81,23 +113,33 @@ namespace {
 
 render::MeshData load_obj_mesh_data(const std::filesystem::path& path)
 {
-    tinyobj::ObjReaderConfig config{};
-    config.triangulate = true;
-    config.mtl_search_path = path.parent_path().string();
-
-    tinyobj::ObjReader reader{};
-    const std::string filename = path.string();
-    if (!reader.ParseFromFile(filename, config)) {
-        throw std::runtime_error("Failed to load OBJ '" + filename +
-                                 "': " + reader.Error());
+    const auto filename = path_utf8(path);
+    std::ifstream file{path};
+    if (!file) {
+        throw std::runtime_error("Failed to open OBJ '" + filename + "'.");
     }
-    if (reader.GetShapes().empty()) {
+    tinyobj::attrib_t attrib{};
+    std::vector<tinyobj::shape_t> shapes;
+    std::vector<tinyobj::material_t> materials;
+    std::string warning;
+    std::string error;
+    ObjMaterialReader read_material{path.parent_path()};
+    if (!tinyobj::LoadObj(&attrib,
+                          &shapes,
+                          &materials,
+                          &warning,
+                          &error,
+                          &file,
+                          &read_material)) {
+        throw std::runtime_error("Failed to load OBJ '" + filename +
+                                 "': " + error);
+    }
+    if (shapes.empty()) {
         throw std::runtime_error("OBJ '" + filename + "' contains no shapes.");
     }
 
-    const auto& attrib = reader.GetAttrib();
     render::MeshData data{};
-    for (const auto& shape : reader.GetShapes()) {
+    for (const auto& shape : shapes) {
         std::size_t index_offset = 0;
         for (const auto vertices_in_face : shape.mesh.num_face_vertices) {
             if (vertices_in_face != 3) {

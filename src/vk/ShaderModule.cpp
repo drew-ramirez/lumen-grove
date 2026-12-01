@@ -12,7 +12,6 @@
 #include <vector>
 
 namespace lg::vk {
-namespace {
 
 std::vector<std::uint32_t> read_spirv_words(const std::filesystem::path& path)
 {
@@ -40,18 +39,15 @@ std::vector<std::uint32_t> read_spirv_words(const std::filesystem::path& path)
     return words;
 }
 
-} // namespace
-
 ShaderModule::ShaderModule(VkDevice device, const std::filesystem::path& path)
-    : device_{device}
+    : device_{device}, words_{read_spirv_words(path)}
 {
-    const auto words = read_spirv_words(path);
     const VkShaderModuleCreateInfo create_info{
         .sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,
         .pNext = nullptr,
         .flags = 0,
-        .codeSize = words.size() * sizeof(std::uint32_t),
-        .pCode = words.data(),
+        .codeSize = words_.size() * sizeof(std::uint32_t),
+        .pCode = words_.data(),
     };
 
     if (vkCreateShaderModule(device_, &create_info, nullptr, &module_) !=
@@ -73,7 +69,8 @@ ShaderModule::~ShaderModule()
 
 ShaderModule::ShaderModule(ShaderModule&& other) noexcept
     : device_{std::exchange(other.device_, VK_NULL_HANDLE)},
-      module_{std::exchange(other.module_, VK_NULL_HANDLE)}
+      module_{std::exchange(other.module_, VK_NULL_HANDLE)},
+      words_{std::move(other.words_)}
 {
 }
 
@@ -83,6 +80,7 @@ ShaderModule& ShaderModule::operator=(ShaderModule&& other) noexcept
         destroy();
         device_ = std::exchange(other.device_, VK_NULL_HANDLE);
         module_ = std::exchange(other.module_, VK_NULL_HANDLE);
+        words_ = std::move(other.words_);
     }
     return *this;
 }

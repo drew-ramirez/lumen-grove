@@ -14,12 +14,14 @@
 namespace lg::rt {
 
 struct PathTraceUniforms {
-    glm::mat4 view_inverse{1.0F};
-    glm::mat4 projection_inverse{1.0F};
     std::uint32_t frame_index{0U};
     std::uint32_t accumulated_samples{0U};
     std::uint32_t max_bounces{1U};
     std::uint32_t rng_seed{1U};
+    std::uint32_t debug_mode{0U};
+    std::uint32_t direct_light_sampling{1U};
+    std::uint32_t multiple_importance_sampling{1U};
+    std::uint32_t _pad{0U};
 };
 
 struct PathTraceTargetsUsage {
@@ -31,11 +33,26 @@ struct PathTraceTargetsUsage {
                              VK_IMAGE_USAGE_SAMPLED_BIT};
 };
 
+enum class PathTraceSamplingDebugMode {
+    none,
+    rng_noise,
+    pixel_hash,
+    hemisphere_z,
+};
 struct PathTraceSettings {
+    bool enabled{false};
+    bool denoise_enabled{true};
+    bool show_raw_output{true};
     RaygenDebugExtent extent{};
     std::uint32_t samples_per_frame{1U};
     std::uint32_t max_bounces{2U};
     std::uint32_t rng_seed{1U};
+    std::uint32_t frame_index{0U};
+    std::uint32_t accumulated_samples{0U};
+    std::uint32_t denoise_radius{1U};
+    PathTraceSamplingDebugMode debug_mode{PathTraceSamplingDebugMode::none};
+    bool direct_light_sampling{true};
+    bool multiple_importance_sampling{true};
 };
 
 struct PathTraceDispatchPlan {
@@ -75,13 +92,6 @@ struct PathTraceAccumulationState {
 struct PathTraceAccumulationReset {
     bool should_reset{false};
     std::vector<std::string> reasons{};
-};
-
-enum class PathTraceSamplingDebugMode {
-    none,
-    rng_noise,
-    pixel_hash,
-    hemisphere_z,
 };
 
 enum class PathTraceMaterialType {

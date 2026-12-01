@@ -1,0 +1,10 @@
+diff --git a/include/fastgltf/half_float.hpp b/include/fastgltf/half_float.hpp
+--- a/include/fastgltf/half_float.hpp
++++ b/include/fastgltf/half_float.hpp
+@@ -36,4 +36,5 @@
+ // GCC predefines __FLT16_MAX__ in C++ mode on x86 since GCC 12, but only accepts _Float16 in C++ since GCC 13.
+-#if defined(__FLT16_MAX__) && (defined(__clang__) || __GNUC__ >= 13)
++// The MSVC toolchain can use the portable conversion without compiler-rt.
++#if !defined(_MSC_VER) && defined(__FLT16_MAX__) && (defined(__clang__) || __GNUC__ >= 13)
+ #define FASTGLTF_HAS_FLOAT16 1
+ #else

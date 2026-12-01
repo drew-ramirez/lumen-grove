@@ -10,6 +10,7 @@
 #include "compute/SimulationControls.hpp"
 #include "compute/SpatialHash.hpp"
 #include "compute/Terrain.hpp"
+#include "raytracing/PathTracer.hpp"
 #include "render/Camera.hpp"
 #include "render/Lighting.hpp"
 #include "render/Materials.hpp"
@@ -17,15 +18,16 @@
 #include "render/RenderTargets.hpp"
 #include "render/RendererStats.hpp"
 #include "render/ShadowConfig.hpp"
+#include "spacetime/Spacetime.hpp"
 
 #include <volk.h>
 
 #include <array>
 #include <cstdint>
 #include <span>
-#include <vector>
 
 struct GLFWwindow;
+struct ImGuiContext;
 
 namespace lg::assets {
 struct AssetDebugSnapshot;
@@ -41,8 +43,6 @@ struct ImGuiLayerCreateInfo {
     std::uint32_t queue_family{0};
     VkQueue queue{VK_NULL_HANDLE};
     VkFormat color_format{VK_FORMAT_UNDEFINED};
-    VkExtent2D extent{};
-    std::span<const VkImageView> image_views{};
     std::uint32_t min_image_count{2};
     std::uint32_t image_count{2};
 };
@@ -59,6 +59,7 @@ class ImGuiLayer {
     ImGuiLayer& operator=(ImGuiLayer&&) = delete;
 
     void begin_frame();
+    // Keep the device idle while replacing or releasing preview descriptors.
     void set_shadow_debug_image(VkSampler sampler,
                                 VkImageView image_view,
                                 VkImageLayout image_layout);
@@ -68,6 +69,10 @@ class ImGuiLayer {
     void set_compute_debug_image(VkSampler sampler,
                                  VkImageView image_view,
                                  VkImageLayout image_layout);
+    void set_path_trace_debug_images(VkSampler sampler,
+                                     VkImageView raw_view,
+                                     VkImageView denoised_view,
+                                     VkImageLayout image_layout);
     void build_debug_panel(
         const RendererStats& stats,
         std::span<DirectionalLight> directional_lights,
@@ -77,6 +82,9 @@ class ImGuiLayer {
         BloomSettings& bloom_settings,
         compute::ComputeImageSettings& compute_settings,
         const compute::ComputeImageStats& compute_stats,
+        rt::PathTraceSettings& path_trace_settings,
+        const compute::ComputeImageStats& path_trace_stats,
+        spacetime::SpacetimeSettings& spacetime_settings,
         const compute::ComputeQueueStats& compute_queue_stats,
         compute::AsyncComputeSettings& async_compute_settings,
         const compute::AsyncComputeDecision& async_compute_decision,
@@ -112,14 +120,12 @@ class ImGuiLayer {
                        VkExtent2D extent,
                        std::span<const DirectionalLight> directional_lights,
                        std::span<const PointLight> point_lights);
-    void render(VkCommandBuffer command_buffer, std::uint32_t image_index);
-    void release_swapchain_resources() noexcept;
-    void recreate_framebuffers(VkExtent2D extent,
-                               std::span<const VkImageView> image_views);
-    void on_swapchain_recreated(std::uint32_t min_image_count,
-                                VkFormat color_format,
-                                VkExtent2D extent,
-                                std::span<const VkImageView> image_views);
+    void render(VkCommandBuffer command_buffer,
+                VkImageView image_view,
+                VkExtent2D extent);
+    void clear_debug_images() noexcept;
+    void on_swapchain_recreated(VkFormat color_format,
+                                std::uint32_t image_count);
 
     [[nodiscard]] bool wants_keyboard() const noexcept;
     [[nodiscard]] bool wants_mouse() const noexcept;
@@ -133,27 +139,26 @@ class ImGuiLayer {
     }
 
   private:
+    void initialize_vulkan();
+    void set_debug_image(VkDescriptorSet& descriptor,
+                         VkSampler sampler,
+                         VkImageView image_view,
+                         VkImageLayout image_layout);
     void destroy() noexcept;
-    void destroy_framebuffers() noexcept;
-    void destroy_render_pass() noexcept;
-    void create_render_pass(VkFormat color_format);
-    void create_framebuffers(VkExtent2D extent,
-                             std::span<const VkImageView> image_views);
 
-    VkDevice device_{VK_NULL_HANDLE};
-    VkRenderPass render_pass_{VK_NULL_HANDLE};
+    ImGuiLayerCreateInfo create_info_{};
+    ImGuiContext* context_{nullptr};
     VkDescriptorPool descriptor_pool_{VK_NULL_HANDLE};
     VkDescriptorSet shadow_debug_descriptor_{VK_NULL_HANDLE};
     VkDescriptorSet bloom_debug_descriptor_{VK_NULL_HANDLE};
     VkDescriptorSet compute_debug_descriptor_{VK_NULL_HANDLE};
-    std::vector<VkFramebuffer> framebuffers_{};
-    VkExtent2D extent_{};
-    VkFormat color_format_{VK_FORMAT_UNDEFINED};
-    bool initialized_{false};
+    VkDescriptorSet path_trace_raw_descriptor_{VK_NULL_HANDLE};
+    VkDescriptorSet path_trace_denoised_descriptor_{VK_NULL_HANDLE};
     bool show_stats_{true};
     bool show_shadow_debug_{false};
     bool show_bloom_debug_{false};
     bool show_compute_debug_{true};
+    bool show_path_trace_debug_{true};
     bool use_debug_clear_color_{false};
     std::array<float, 4> debug_clear_color_{0.03F, 0.08F, 0.12F, 1.0F};
 };

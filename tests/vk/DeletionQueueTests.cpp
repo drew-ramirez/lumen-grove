@@ -4,22 +4,27 @@
 
 #include <vector>
 
-TEST_CASE("DeletionQueue flushes in reverse order and can be flushed empty",
+TEST_CASE("Deferred deletion waits for the submission that used the resource",
           "[vk][deletion]")
 {
-    lg::vk::DeletionQueue queue{};
+    lg::vk::DeferredDeletionQueue queue{};
     std::vector<int> flushed{};
 
-    queue.push([&flushed] { flushed.push_back(1); });
-    queue.push([&flushed] { flushed.push_back(2); });
-    queue.push([&flushed] { flushed.push_back(3); });
+    queue.retire(3, [&flushed] { flushed.push_back(1); });
+    queue.retire(5, [&flushed] { flushed.push_back(2); });
+    queue.retire(3, [&flushed] { flushed.push_back(3); });
 
     REQUIRE(queue.size() == 3);
-    queue.flush();
+    queue.collect(2);
+    REQUIRE(flushed.empty());
+    queue.collect(3);
+    REQUIRE(flushed == std::vector<int>{3, 1});
+    REQUIRE(queue.size() == 1);
+    queue.collect(5);
 
-    REQUIRE(flushed == std::vector<int>{3, 2, 1});
+    REQUIRE(flushed == std::vector<int>{3, 1, 2});
     REQUIRE(queue.empty());
 
-    queue.flush();
-    REQUIRE(flushed == std::vector<int>{3, 2, 1});
+    queue.collect(5);
+    REQUIRE(flushed == std::vector<int>{3, 1, 2});
 }

@@ -97,10 +97,11 @@ TEST_CASE("Terrain height and normal samples are bounded",
 TEST_CASE("Terrain heightmap shader matches storage image interfaces",
           "[compute][terrain][heightmap-compute][shader-interface]")
 {
-    const auto shader_root = std::filesystem::path{LG_SOURCE_DIR} / "shaders";
-    const std::array sources{shader_root / "compute/terrain_heightmap.comp"};
-    const auto diagnostics = lg::vk::validate_shader_sources(
-        lg::vk::make_terrain_heightmap_shader_spec(), sources, shader_root);
+    const auto shader_root = std::filesystem::path{LG_SHADER_DIR};
+    const std::array modules{shader_root /
+                             "compute/terrain_heightmap.comp.spv"};
+    const auto diagnostics = lg::vk::validate_shader_modules(
+        lg::vk::make_terrain_heightmap_shader_spec(), modules);
 
     REQUIRE(diagnostics.empty());
 }
@@ -120,11 +121,11 @@ TEST_CASE("Terrain render stats describe grid workload",
 TEST_CASE("Terrain grid shader matches sampled height and normal maps",
           "[compute][terrain][terrain-render][shader-interface]")
 {
-    const auto shader_root = std::filesystem::path{LG_SOURCE_DIR} / "shaders";
-    const std::array sources{shader_root / "raster/terrain_grid.vert",
-                             shader_root / "raster/terrain_grid.frag"};
-    const auto diagnostics = lg::vk::validate_shader_sources(
-        lg::vk::make_terrain_grid_shader_spec(), sources, shader_root);
+    const auto shader_root = std::filesystem::path{LG_SHADER_DIR};
+    const std::array modules{shader_root / "raster/terrain_grid.vert.spv",
+                             shader_root / "raster/terrain_grid.frag.spv"};
+    const auto diagnostics = lg::vk::validate_shader_modules(
+        lg::vk::make_terrain_grid_shader_spec(), modules);
 
     REQUIRE(diagnostics.empty());
 }

@@ -1,12 +1,53 @@
 #include "assets/AssetManager.hpp"
 
+#include "assets/AssetPaths.hpp"
 #include "assets/GltfLoader.hpp"
+#include "assets/SceneAssetLoader.hpp"
 
 #include <catch2/catch_test_macros.hpp>
 
 #include <algorithm>
 #include <array>
+#include <chrono>
+#include <filesystem>
+#include <fstream>
+#include <stdexcept>
 #include <string>
+
+namespace {
+
+class SceneAssetFixture {
+  public:
+    SceneAssetFixture()
+        : directory_{std::filesystem::temp_directory_path() /
+                     ("lumen_grove_scene_assets_" +
+                      std::to_string(std::chrono::steady_clock::now()
+                                         .time_since_epoch()
+                                         .count()))}
+    {
+        std::filesystem::create_directory(directory_);
+    }
+
+    ~SceneAssetFixture()
+    {
+        std::error_code ignored{};
+        for (const auto* name :
+             {"fixture.lgscene.json", "mesh.gltf", "tint.ppm"}) {
+            std::filesystem::remove(directory_ / name, ignored);
+        }
+        std::filesystem::remove(directory_, ignored);
+    }
+
+    [[nodiscard]] std::filesystem::path file(const char* name) const
+    {
+        return directory_ / name;
+    }
+
+  private:
+    std::filesystem::path directory_;
+};
+
+} // namespace
 
 TEST_CASE("Asset handles reject stale generations", "[assets][handles]")
 {
@@ -147,4 +188,68 @@ TEST_CASE("glTF scene planner preserves primitive materials and transforms",
     REQUIRE(draws.front().local_bounds_sphere.w > 1.0F);
     REQUIRE(plan.scene.directional_light_count() == 1U);
     REQUIRE(plan.scene.point_light_count() == 2U);
+}
+
+TEST_CASE("Scene asset import resolves relative aliases and material overrides",
+          "[assets][scene]")
+{
+    const SceneAssetFixture fixture;
+    std::filesystem::copy_file(
+        lg::assets::asset_path("models/gltf/material_triangle.gltf"),
+        fixture.file("mesh.gltf"));
+    const auto scene_file = fixture.file("fixture.lgscene.json");
+    {
+        std::ofstream scene{scene_file};
+        scene << R"({
+            "schema": "lumen_grove.scene",
+            "version": 1,
+            "assets": {
+                "meshes": {
+                    "body": "mesh.gltf",
+                    "bodyAlias": {"path": "./mesh.gltf", "primitive": 0}
+                },
+                "textures": {"tintImage": "tint.ppm"},
+                "materials": {
+                    "tint": {
+                        "roughness": 0.25,
+                        "textures": {"baseColor": "tintImage"}
+                    }
+                }
+            },
+            "entities": [
+                {"id": "first", "mesh": "body", "material": "tint"},
+                {"id": "second", "mesh": "bodyAlias", "material": "tint"}
+            ]
+        })";
+        REQUIRE(scene.good());
+    }
+
+    SECTION("A declared texture must exist")
+    {
+        REQUIRE_THROWS_AS(
+            lg::assets::validate_scene_file_assets(scene_file, {}),
+            std::runtime_error);
+    }
+
+    SECTION("Aliases share imports, with glTF values inherited by the override")
+    {
+        std::filesystem::copy_file(
+            lg::assets::asset_path("textures/checker.ppm"),
+            fixture.file("tint.ppm"));
+        REQUIRE_NOTHROW(lg::assets::validate_scene_file_assets(scene_file, {}));
+        const auto imported =
+            lg::assets::read_scene_asset_import(scene_file, {});
+        REQUIRE(imported.imported.primitives.size() == 1U);
+        REQUIRE(imported.imported.materials.size() == 1U);
+        REQUIRE(imported.imported.textures.size() == 1U);
+        REQUIRE(imported.bindings.size() == 2U);
+        CHECK(imported.bindings[0].primitive == imported.bindings[1].primitive);
+        CHECK(imported.bindings[0].material == imported.bindings[1].material);
+        const auto& material = imported.imported.materials.front();
+        CHECK(material.base_color_factor ==
+              glm::vec4{1.0F, 0.72F, 0.42F, 1.0F});
+        CHECK(material.metallic_factor == 1.0F);
+        CHECK(material.roughness_factor == 0.25F);
+        CHECK(material.base_color_texture == 0U);
+    }
 }

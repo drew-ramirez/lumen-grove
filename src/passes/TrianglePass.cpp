@@ -1,34 +1,20 @@
 #include "passes/TrianglePass.hpp"
 
+#include "assets/AssetPaths.hpp"
 #include "vk/Device.hpp"
 
-#include <array>
-#include <filesystem>
 #include <utility>
 
 namespace lg::passes {
-namespace {
-
-std::filesystem::path shader_path(const char* relative_path)
-{
-    return std::filesystem::path{LG_SHADER_DIR} / relative_path;
-}
-
-std::filesystem::path shader_source_path(const char* relative_path)
-{
-    return std::filesystem::path{LG_SOURCE_DIR} / "shaders" / relative_path;
-}
-
-} // namespace
-
 TrianglePass::TrianglePass(const vk::Device& device,
                            vk::PipelineCache& pipeline_cache,
                            VkFormat color_format,
                            VkFormat depth_format)
-    : device_{&device}, vertex_shader_{device.logical_device(),
-                                       shader_path("raster/triangle.vert.spv")},
+    : device_{&device},
+      vertex_shader_{device.logical_device(),
+                     assets::shader_path("raster/triangle.vert.spv")},
       fragment_shader_{device.logical_device(),
-                       shader_path("raster/triangle.frag.spv")}
+                       assets::shader_path("raster/triangle.frag.spv")}
 {
     pipeline_cache_ = &pipeline_cache;
     recreate(color_format, depth_format);
@@ -36,10 +22,6 @@ TrianglePass::TrianglePass(const vk::Device& device,
 
 void TrianglePass::recreate(VkFormat color_format, VkFormat depth_format)
 {
-    const std::array shader_sources{
-        shader_source_path("raster/triangle.vert"),
-        shader_source_path("raster/triangle.frag"),
-    };
     const auto shader_spec = vk::make_triangle_shader_spec();
     auto render_state =
         render::make_render_state_desc(render::MaterialVariant::opaque,
@@ -55,16 +37,13 @@ void TrianglePass::recreate(VkFormat color_format, VkFormat depth_format)
             .color_format = color_format,
             .depth_format = depth_format,
             .render_state = std::move(render_state),
-            .vertex_shader = vertex_shader_.handle(),
-            .fragment_shader = fragment_shader_.handle(),
+            .vertex_shader = &vertex_shader_,
+            .fragment_shader = &fragment_shader_,
             .vertex_bindings = {},
             .vertex_attributes = {},
             .descriptor_set_layouts = {},
             .push_constant_ranges = {},
             .shader_interface = &shader_spec,
-            .shader_sources = shader_sources,
-            .shader_include_root =
-                std::filesystem::path{LG_SOURCE_DIR} / "shaders",
             .debug_name = "Triangle",
             .depth_test_enabled = false,
         });

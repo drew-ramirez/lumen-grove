@@ -24,12 +24,32 @@ struct FrameContext;
 
 namespace lg::render {
 struct DrawPacket;
-}
+class EnvironmentLighting;
+} // namespace lg::render
 
 namespace lg::passes {
 
 class MeshPass {
+  private:
+    struct MaterialDescriptorResource {
+        render::MaterialHandle material{};
+        vk::Buffer buffer{};
+        VkDescriptorSet descriptor_set{VK_NULL_HANDLE};
+    };
+
   public:
+    class Descriptors {
+      public:
+        Descriptors() = default;
+
+      private:
+        friend class MeshPass;
+
+        std::vector<MaterialDescriptorResource> materials_{};
+        std::vector<VkDescriptorSet> globals_{};
+        vk::DescriptorPool pool_{};
+    };
+
     MeshPass() = default;
     void initialize(const vk::Device& device,
                     const vk::Allocator& allocator,
@@ -45,13 +65,15 @@ class MeshPass {
     MeshPass& operator=(MeshPass&&) = delete;
 
     void recreate(VkFormat color_format, VkFormat depth_format);
-    void create_descriptors(std::span<vk::FrameContext> frames,
-                            VkSampler shadow_sampler,
-                            VkImageView shadow_image_view,
-                            VkImageLayout shadow_image_layout,
-                            VkSampler environment_sampler,
-                            VkImageView environment_image_view,
-                            VkImageLayout environment_image_layout);
+    [[nodiscard]] Descriptors
+    prepare_descriptors(std::span<const vk::FrameContext> frames,
+                        std::span<const render::MaterialHandle> scene_materials,
+                        VkSampler shadow_sampler,
+                        VkImageView shadow_image_view,
+                        VkImageLayout shadow_image_layout,
+                        const render::EnvironmentLighting& environment) const;
+    Descriptors replace_descriptors(std::span<vk::FrameContext> frames,
+                                    Descriptors descriptors) noexcept;
     void upload_material_data();
     void record(VkCommandBuffer command_buffer,
                 VkExtent2D extent,
@@ -65,18 +87,17 @@ class MeshPass {
     [[nodiscard]] std::uint32_t texture_mip_levels() const noexcept;
     [[nodiscard]] VkFormat normal_texture_format() const noexcept;
     [[nodiscard]] render::MaterialGpuData& material_data() noexcept;
-
-  private:
-    struct MaterialDescriptorResource {
-        render::MaterialHandle material{};
-        vk::Buffer buffer{};
-        VkDescriptorSet descriptor_set{VK_NULL_HANDLE};
-    };
-
-    void create_layouts();
-    void create_pipeline(VkFormat color_format, VkFormat depth_format);
+    [[nodiscard]] VkDescriptorSetLayout
+    material_descriptor_layout() const noexcept
+    {
+        return material_layout_.handle();
+    }
     [[nodiscard]] VkDescriptorSet
     descriptor_set_for(render::MaterialHandle material) const;
+
+  private:
+    void create_layouts();
+    void create_pipeline(VkFormat color_format, VkFormat depth_format);
 
     const vk::Device* device_{nullptr};
     const vk::Allocator* allocator_{nullptr};
@@ -85,14 +106,11 @@ class MeshPass {
     assets::MaterialViewerAssets asset_handles_{};
     vk::ShaderModule vertex_shader_{};
     vk::ShaderModule fragment_shader_{};
-    // Material descriptor sets reference AssetManager-owned textures and
-    // MeshPass-owned UBOs; rebuild this cache after adding scene materials.
-    std::vector<MaterialDescriptorResource> material_descriptors_{};
     vk::DescriptorSetLayout global_layout_{};
     vk::DescriptorSetLayout material_layout_{};
     vk::DescriptorSetLayout object_layout_{};
     vk::PipelineView pipeline_{};
-    vk::DescriptorPool descriptor_pool_{};
+    Descriptors descriptors_{};
 };
 
 } // namespace lg::passes

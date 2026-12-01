@@ -156,11 +156,11 @@ TEST_CASE("DDS sidecar path replaces glTF image extension",
     REQUIRE(lg::assets::is_dds_image_path(sidecar));
 }
 
-TEST_CASE("Image loader preserves file row order unless explicitly flipped",
+TEST_CASE("Image loader preserves row order for Unicode file paths",
           "[assets][image]")
 {
     const auto path = std::filesystem::temp_directory_path() /
-                      "lumen_grove_image_loader_origin_test.ppm";
+                      std::filesystem::path{u8"lumen_grove_origin_\u96ea.ppm"};
     {
         std::ofstream file{path, std::ios::binary};
         REQUIRE(file.is_open());

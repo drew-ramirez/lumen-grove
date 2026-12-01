@@ -1,9 +1,11 @@
 #include "passes/MeshPass.hpp"
 
+#include "assets/AssetPaths.hpp"
 #include "core/Logger.hpp"
 #include "render/Camera.hpp"
 #include "render/DescriptorModel.hpp"
 #include "render/DrawPacket.hpp"
+#include "render/EnvironmentLighting.hpp"
 #include "render/Lighting.hpp"
 #include "render/ShadowConfig.hpp"
 #include "vk/DebugUtils.hpp"
@@ -13,23 +15,12 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <filesystem>
 #include <stdexcept>
 #include <utility>
 #include <vector>
 
 namespace lg::passes {
 namespace {
-
-std::filesystem::path shader_path(const char* relative_path)
-{
-    return std::filesystem::path{LG_SHADER_DIR} / relative_path;
-}
-
-std::filesystem::path shader_source_path(const char* relative_path)
-{
-    return std::filesystem::path{LG_SOURCE_DIR} / "shaders" / relative_path;
-}
 
 [[nodiscard]] std::span<const std::byte>
 material_bytes(const render::MaterialGpuData& material)
@@ -52,10 +43,12 @@ void MeshPass::initialize(const vk::Device& device,
     pipeline_cache_ = &pipeline_cache;
     assets_ = &assets;
     asset_handles_ = asset_handles;
-    vertex_shader_ = vk::ShaderModule{device.logical_device(),
-                                      shader_path("raster/textured.vert.spv")};
-    fragment_shader_ = vk::ShaderModule{
-        device.logical_device(), shader_path("raster/textured.frag.spv")};
+    vertex_shader_ =
+        vk::ShaderModule{device.logical_device(),
+                         assets::shader_path("raster/textured.vert.spv")};
+    fragment_shader_ =
+        vk::ShaderModule{device.logical_device(),
+                         assets::shader_path("raster/textured.frag.spv")};
     create_layouts();
     create_pipeline(color_format, depth_format);
     log().info("Mesh pass initialized with {} texture mip level(s)",
@@ -106,7 +99,7 @@ render::MaterialGpuData& MeshPass::material_data() noexcept
 
 void MeshPass::upload_material_data()
 {
-    for (auto& descriptor : material_descriptors_) {
+    for (auto& descriptor : descriptors_.materials_) {
         const auto* material = assets_->material(descriptor.material);
         if (material != nullptr) {
             descriptor.buffer.write(material_bytes(*material));
@@ -114,17 +107,21 @@ void MeshPass::upload_material_data()
     }
 }
 
-void MeshPass::create_descriptors(std::span<vk::FrameContext> frames,
-                                  VkSampler shadow_sampler,
-                                  VkImageView shadow_image_view,
-                                  VkImageLayout shadow_image_layout,
-                                  VkSampler environment_sampler,
-                                  VkImageView environment_image_view,
-                                  VkImageLayout environment_image_layout)
+MeshPass::Descriptors MeshPass::prepare_descriptors(
+    std::span<const vk::FrameContext> frames,
+    std::span<const render::MaterialHandle> scene_materials,
+    VkSampler shadow_sampler,
+    VkImageView shadow_image_view,
+    VkImageLayout shadow_image_layout,
+    const render::EnvironmentLighting& environment) const
 {
-    auto material_handles = assets_->live_material_handles();
-    if (material_handles.empty() && asset_handles_.material.is_valid()) {
-        material_handles.push_back(asset_handles_.material);
+    std::vector<render::MaterialHandle> material_handles;
+    material_handles.reserve(1U + scene_materials.size());
+    material_handles.push_back(asset_handles_.material);
+    for (const auto material : scene_materials) {
+        if (material != asset_handles_.material) {
+            material_handles.push_back(material);
+        }
     }
     const auto material_count =
         static_cast<std::uint32_t>(material_handles.size());
@@ -140,7 +137,8 @@ void MeshPass::create_descriptors(std::span<vk::FrameContext> frames,
                 static_cast<std::uint32_t>(frames.size()) + material_count * 8U,
         },
     };
-    descriptor_pool_ = vk::DescriptorPool{
+    Descriptors prepared{};
+    prepared.pool_ = vk::DescriptorPool{
         device_->logical_device(),
         pool_sizes,
         static_cast<std::uint32_t>(frames.size()) + material_count,
@@ -148,16 +146,11 @@ void MeshPass::create_descriptors(std::span<vk::FrameContext> frames,
 
     std::vector<VkDescriptorSetLayout> material_layouts(
         material_handles.size(), material_layout_.handle());
-    const auto material_sets = descriptor_pool_.allocate(material_layouts);
-    material_descriptors_.clear();
-    material_descriptors_.reserve(material_handles.size());
+    const auto material_sets = prepared.pool_.allocate(material_layouts);
+    prepared.materials_.reserve(material_handles.size());
 
-    const auto* brdf_lut_texture =
-        assets_->texture(asset_handles_.brdf_lut_texture);
-    if (brdf_lut_texture == nullptr || allocator_ == nullptr) {
-        throw std::runtime_error(
-            "Mesh shared material textures are not loaded.");
-    }
+    const auto environment_layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    const auto environment_sampler = environment.sampler();
     const auto texture_or = [this](render::TextureHandle handle,
                                    render::TextureHandle fallback) {
         const auto* texture = assets_->texture(handle);
@@ -170,7 +163,7 @@ void MeshPass::create_descriptors(std::span<vk::FrameContext> frames,
             throw std::runtime_error("Mesh material handle is not loaded.");
         }
 
-        auto& descriptor = material_descriptors_.emplace_back();
+        auto& descriptor = prepared.materials_.emplace_back();
         descriptor.material = material_handle;
         descriptor.descriptor_set = material_sets[index];
         descriptor.buffer = vk::Buffer{
@@ -229,22 +222,22 @@ void MeshPass::create_descriptors(std::span<vk::FrameContext> frames,
             descriptor.descriptor_set,
             render::descriptor_bindings::irradiance_map,
             environment_sampler,
-            environment_image_view,
-            environment_image_layout);
+            environment.irradiance_view(),
+            environment_layout);
         vk::write_combined_image_sampler_descriptor(
             device_->logical_device(),
             descriptor.descriptor_set,
             render::descriptor_bindings::prefiltered_environment,
             environment_sampler,
-            environment_image_view,
-            environment_image_layout);
+            environment.prefiltered_view(),
+            environment_layout);
         vk::write_combined_image_sampler_descriptor(
             device_->logical_device(),
             descriptor.descriptor_set,
             render::descriptor_bindings::brdf_lut,
-            brdf_lut_texture->sampler(),
-            brdf_lut_texture->image_view(),
-            brdf_lut_texture->descriptor_layout());
+            environment_sampler,
+            environment.brdf_lut_view(),
+            environment_layout);
         vk::write_combined_image_sampler_descriptor(
             device_->logical_device(),
             descriptor.descriptor_set,
@@ -270,35 +263,46 @@ void MeshPass::create_descriptors(std::span<vk::FrameContext> frames,
 
     std::vector<VkDescriptorSetLayout> global_layouts(frames.size(),
                                                       global_layout_.handle());
-    const auto global_sets = descriptor_pool_.allocate(global_layouts);
+    prepared.globals_ = prepared.pool_.allocate(global_layouts);
     for (std::size_t index = 0; index < frames.size(); ++index) {
-        frames[index].global_descriptor_set = global_sets[index];
+        const auto descriptor_set = prepared.globals_[index];
         vk::write_uniform_buffer_descriptor(
             device_->logical_device(),
-            frames[index].global_descriptor_set,
+            descriptor_set,
             render::descriptor_bindings::camera,
             frames[index].camera_buffer.handle(),
             sizeof(CameraGpuData));
         vk::write_uniform_buffer_descriptor(
             device_->logical_device(),
-            frames[index].global_descriptor_set,
+            descriptor_set,
             render::descriptor_bindings::lighting,
             frames[index].lighting_buffer.handle(),
             sizeof(render::LightingGpuData));
         vk::write_uniform_buffer_descriptor(
             device_->logical_device(),
-            frames[index].global_descriptor_set,
+            descriptor_set,
             render::descriptor_bindings::shadow_data,
             frames[index].shadow_buffer.handle(),
             sizeof(render::ShadowGpuData));
         vk::write_combined_image_sampler_descriptor(
             device_->logical_device(),
-            frames[index].global_descriptor_set,
+            descriptor_set,
             render::descriptor_bindings::shadow_map,
             shadow_sampler,
             shadow_image_view,
             shadow_image_layout);
     }
+    return prepared;
+}
+
+MeshPass::Descriptors
+MeshPass::replace_descriptors(std::span<vk::FrameContext> frames,
+                              Descriptors descriptors) noexcept
+{
+    for (std::size_t index = 0; index < frames.size(); ++index) {
+        frames[index].global_descriptor_set = descriptors.globals_[index];
+    }
+    return std::exchange(descriptors_, std::move(descriptors));
 }
 
 void MeshPass::record(VkCommandBuffer command_buffer,
@@ -306,19 +310,12 @@ void MeshPass::record(VkCommandBuffer command_buffer,
                       const vk::FrameContext& frame,
                       std::span<const render::DrawPacket> draws) const
 {
-    if (material_descriptors_.empty() ||
+    if (descriptors_.materials_.empty() ||
         frame.global_descriptor_set == VK_NULL_HANDLE) {
         throw std::runtime_error("Mesh descriptors were not created.");
     }
 
-    const VkViewport viewport{
-        .x = 0.0F,
-        .y = 0.0F,
-        .width = static_cast<float>(extent.width),
-        .height = static_cast<float>(extent.height),
-        .minDepth = 0.0F,
-        .maxDepth = 1.0F,
-    };
+    const auto viewport = render::world_viewport(extent);
     const VkRect2D scissor{
         .offset = VkOffset2D{.x = 0, .y = 0},
         .extent = extent,
@@ -386,13 +383,13 @@ MeshPass::descriptor_set_for(render::MaterialHandle material) const
 {
     const auto requested =
         material.is_valid() ? material : asset_handles_.material;
-    for (const auto& descriptor : material_descriptors_) {
+    for (const auto& descriptor : descriptors_.materials_) {
         if (descriptor.material == requested) {
             return descriptor.descriptor_set;
         }
     }
-    if (!material_descriptors_.empty()) {
-        return material_descriptors_.front().descriptor_set;
+    if (!descriptors_.materials_.empty()) {
+        return descriptors_.materials_.front().descriptor_set;
     }
     return VK_NULL_HANDLE;
 }
@@ -530,10 +527,6 @@ void MeshPass::create_pipeline(VkFormat color_format, VkFormat depth_format)
         material_layout_.handle(),
         object_layout_.handle(),
     };
-    const std::array shader_sources{
-        shader_source_path("raster/textured.vert"),
-        shader_source_path("raster/textured.frag"),
-    };
     const auto shader_spec = vk::make_textured_mesh_shader_spec();
     const VkPushConstantRange model_push_constants{
         .stageFlags = VK_SHADER_STAGE_VERTEX_BIT,
@@ -562,16 +555,13 @@ void MeshPass::create_pipeline(VkFormat color_format, VkFormat depth_format)
             .color_format = color_format,
             .depth_format = depth_format,
             .render_state = std::move(render_state),
-            .vertex_shader = vertex_shader_.handle(),
-            .fragment_shader = fragment_shader_.handle(),
+            .vertex_shader = &vertex_shader_,
+            .fragment_shader = &fragment_shader_,
             .vertex_bindings = std::span{&binding, 1},
             .vertex_attributes = attributes,
             .descriptor_set_layouts = descriptor_layouts,
             .push_constant_ranges = std::span{&model_push_constants, 1},
             .shader_interface = &shader_spec,
-            .shader_sources = shader_sources,
-            .shader_include_root =
-                std::filesystem::path{LG_SOURCE_DIR} / "shaders",
             .debug_name = "Mesh",
             .depth_test_enabled = true,
         });

@@ -21,7 +21,8 @@ class BloomPass {
     BloomPass(const vk::Device& device,
               const vk::Allocator& allocator,
               VkExtent2D source_extent,
-              VkFormat color_format);
+              VkFormat color_format,
+              VkPipelineCache pipeline_cache = VK_NULL_HANDLE);
     ~BloomPass();
 
     BloomPass(const BloomPass&) = delete;
@@ -29,7 +30,9 @@ class BloomPass {
     BloomPass(BloomPass&& other) noexcept;
     BloomPass& operator=(BloomPass&& other) noexcept;
 
-    void recreate(VkExtent2D source_extent, VkFormat color_format);
+    void recreate(VkExtent2D source_extent,
+                  VkFormat color_format,
+                  VkPipelineCache pipeline_cache = VK_NULL_HANDLE);
     void set_scene_input(VkImageView scene_view, VkImageLayout scene_layout);
     void record(VkCommandBuffer command_buffer,
                 render::BloomSettings settings) const;
@@ -69,7 +72,8 @@ class BloomPass {
     void create_sampler();
     void destroy_sampler() noexcept;
     void create_layout();
-    void create_pipelines(VkFormat color_format);
+    void create_pipelines(VkFormat color_format,
+                          VkPipelineCache pipeline_cache);
     void create_resources(VkExtent2D source_extent, VkFormat color_format);
     void update_internal_descriptors();
     void record_blur(VkCommandBuffer command_buffer,

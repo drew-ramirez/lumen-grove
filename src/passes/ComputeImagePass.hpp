@@ -19,7 +19,8 @@ class ComputeImagePass {
     ComputeImagePass() = default;
     ComputeImagePass(const vk::Device& device,
                      const vk::Allocator& allocator,
-                     VkExtent2D extent);
+                     VkExtent2D extent,
+                     VkPipelineCache pipeline_cache = VK_NULL_HANDLE);
     ~ComputeImagePass();
 
     ComputeImagePass(const ComputeImagePass&) = delete;
@@ -57,7 +58,7 @@ class ComputeImagePass {
     void create_sampler();
     void destroy_sampler() noexcept;
     void create_resources(VkExtent2D extent);
-    void create_pipeline();
+    void create_pipeline(VkPipelineCache pipeline_cache);
     void create_descriptor_set();
     void update_descriptor_set();
 

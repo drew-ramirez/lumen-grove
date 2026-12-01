@@ -1,11 +1,11 @@
 #include "passes/BloomPass.hpp"
 
+#include "assets/AssetPaths.hpp"
 #include "render/DescriptorModel.hpp"
 #include "vk/DebugUtils.hpp"
 #include "vk/Device.hpp"
 
 #include <array>
-#include <filesystem>
 #include <stdexcept>
 #include <string_view>
 #include <utility>
@@ -20,16 +20,6 @@ struct BloomPushConstants {
     float w{0.0F};
 };
 
-std::filesystem::path shader_path(const char* relative_path)
-{
-    return std::filesystem::path{LG_SHADER_DIR} / relative_path;
-}
-
-std::filesystem::path shader_source_path(const char* relative_path)
-{
-    return std::filesystem::path{LG_SOURCE_DIR} / "shaders" / relative_path;
-}
-
 void check_vk(VkResult result, const char* message)
 {
     if (result != VK_SUCCESS) {
@@ -42,11 +32,13 @@ void check_vk(VkResult result, const char* message)
 BloomPass::BloomPass(const vk::Device& device,
                      const vk::Allocator& allocator,
                      VkExtent2D source_extent,
-                     VkFormat color_format)
+                     VkFormat color_format,
+                     VkPipelineCache pipeline_cache)
     : device_{device.logical_device()}, allocator_{&allocator},
-      vertex_shader_{device_, shader_path("post/fullscreen.vert.spv")},
-      extract_shader_{device_, shader_path("post/bright_extract.frag.spv")},
-      blur_shader_{device_, shader_path("post/blur.frag.spv")}
+      vertex_shader_{device_, assets::shader_path("post/fullscreen.vert.spv")},
+      extract_shader_{device_,
+                      assets::shader_path("post/bright_extract.frag.spv")},
+      blur_shader_{device_, assets::shader_path("post/blur.frag.spv")}
 {
     create_sampler();
     create_layout();
@@ -70,7 +62,7 @@ BloomPass::BloomPass(const vk::Device& device,
     blur_y_descriptor_set_ = sets[2];
 
     create_resources(source_extent, color_format);
-    create_pipelines(color_format);
+    create_pipelines(color_format, pipeline_cache);
 }
 
 BloomPass::~BloomPass()
@@ -128,10 +120,12 @@ BloomPass& BloomPass::operator=(BloomPass&& other) noexcept
     return *this;
 }
 
-void BloomPass::recreate(VkExtent2D source_extent, VkFormat color_format)
+void BloomPass::recreate(VkExtent2D source_extent,
+                         VkFormat color_format,
+                         VkPipelineCache pipeline_cache)
 {
     create_resources(source_extent, color_format);
-    create_pipelines(color_format);
+    create_pipelines(color_format, pipeline_cache);
 }
 
 void BloomPass::set_scene_input(VkImageView scene_view,
@@ -207,7 +201,8 @@ void BloomPass::create_layout()
         device_, bindings, "Bloom Source Descriptor Set Layout"};
 }
 
-void BloomPass::create_pipelines(VkFormat color_format)
+void BloomPass::create_pipelines(VkFormat color_format,
+                                 VkPipelineCache pipeline_cache)
 {
     const std::array descriptor_layouts{descriptor_layout_.handle()};
     const VkPushConstantRange push_constants{
@@ -215,39 +210,29 @@ void BloomPass::create_pipelines(VkFormat color_format)
         .offset = 0,
         .size = sizeof(BloomPushConstants),
     };
-    const std::array extract_sources{
-        shader_source_path("post/fullscreen.vert"),
-        shader_source_path("post/bright_extract.frag"),
-    };
-    const std::array blur_sources{
-        shader_source_path("post/fullscreen.vert"),
-        shader_source_path("post/blur.frag"),
-    };
     const auto extract_spec = vk::make_bloom_extract_shader_spec();
     const auto blur_spec = vk::make_bloom_blur_shader_spec();
     const vk::GraphicsPipelineCreateInfo base_info{
         .color_format = color_format,
         .depth_format = VK_FORMAT_UNDEFINED,
-        .vertex_shader = vertex_shader_.handle(),
-        .fragment_shader = extract_shader_.handle(),
+        .vertex_shader = &vertex_shader_,
+        .fragment_shader = &extract_shader_,
         .vertex_bindings = {},
         .vertex_attributes = {},
         .descriptor_set_layouts = descriptor_layouts,
         .push_constant_ranges = std::span{&push_constants, 1},
         .shader_interface = &extract_spec,
-        .shader_sources = extract_sources,
-        .shader_include_root = std::filesystem::path{LG_SOURCE_DIR} / "shaders",
         .debug_name = "Bloom Extract",
         .depth_test_enabled = false,
     };
-    extract_pipeline_ = vk::GraphicsPipeline{device_, base_info};
+    extract_pipeline_ =
+        vk::GraphicsPipeline{device_, base_info, pipeline_cache};
 
     auto blur_info = base_info;
-    blur_info.fragment_shader = blur_shader_.handle();
+    blur_info.fragment_shader = &blur_shader_;
     blur_info.shader_interface = &blur_spec;
-    blur_info.shader_sources = blur_sources;
     blur_info.debug_name = "Bloom Blur";
-    blur_pipeline_ = vk::GraphicsPipeline{device_, blur_info};
+    blur_pipeline_ = vk::GraphicsPipeline{device_, blur_info, pipeline_cache};
 }
 
 void BloomPass::create_resources(VkExtent2D source_extent,

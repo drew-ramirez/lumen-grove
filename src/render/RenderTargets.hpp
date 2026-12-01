@@ -14,7 +14,8 @@ inline constexpr VkFormat hdr_scene_color_format =
     VK_FORMAT_R16G16B16A16_SFLOAT;
 
 inline constexpr VkImageUsageFlags hdr_scene_color_usage =
-    VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+    VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT |
+    VK_IMAGE_USAGE_STORAGE_BIT;
 
 struct HdrRenderTargetDesc {
     VkExtent2D extent{};

@@ -1,7 +1,5 @@
 #pragma once
 
-#include "assets/ImageLoader.hpp"
-
 #include <array>
 #include <cstdint>
 #include <span>
@@ -42,6 +40,7 @@ struct LightingGpuData {
         directional_lights{};
     std::array<GpuPointLight, max_point_lights> point_lights{};
     glm::uvec4 counts{0, 0, 0, 0};
+    glm::vec4 ibl_parameters{1.0F, 0.35F, 0.0F, 0.0F};
 };
 
 static_assert(sizeof(GpuDirectionalLight) == 32);
@@ -51,6 +50,5 @@ static_assert(sizeof(LightingGpuData) % 16 == 0);
 [[nodiscard]] LightingGpuData
 build_lighting_gpu_data(std::span<const DirectionalLight> directional_lights,
                         std::span<const PointLight> point_lights);
-[[nodiscard]] assets::ImageData create_brdf_lut_image(std::uint32_t size = 16);
 
 } // namespace lg::render

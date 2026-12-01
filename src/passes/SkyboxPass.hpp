@@ -1,5 +1,6 @@
 #pragma once
 
+#include "render/EnvironmentLighting.hpp"
 #include "render/Texture.hpp"
 #include "vk/Descriptor.hpp"
 #include "vk/Pipeline.hpp"
@@ -22,46 +23,43 @@ class SkyboxPass {
     SkyboxPass() = default;
     SkyboxPass(const vk::Device& device,
                const vk::Allocator& allocator,
-               VkFormat color_format);
+               VkFormat color_format,
+               VkFormat depth_format,
+               VkPipelineCache native_cache = VK_NULL_HANDLE);
 
     SkyboxPass(const SkyboxPass&) = delete;
     SkyboxPass& operator=(const SkyboxPass&) = delete;
     SkyboxPass(SkyboxPass&&) = delete;
     SkyboxPass& operator=(SkyboxPass&&) = delete;
 
-    void recreate(VkFormat color_format);
+    void recreate(VkFormat color_format, VkFormat depth_format);
     void create_descriptors(std::span<vk::FrameContext> frames);
     void record(VkCommandBuffer command_buffer,
-                VkImageView target_view,
                 VkExtent2D extent,
                 const vk::FrameContext& frame,
                 bool enabled) const;
 
-    [[nodiscard]] VkSampler environment_sampler() const noexcept
+    [[nodiscard]] const render::EnvironmentLighting& lighting() const noexcept
     {
-        return environment_.sampler();
-    }
-    [[nodiscard]] VkImageView environment_view() const noexcept
-    {
-        return environment_.image_view();
-    }
-    [[nodiscard]] VkImageLayout environment_layout() const noexcept
-    {
-        return environment_.descriptor_layout();
-    }
-    [[nodiscard]] std::uint32_t environment_mip_levels() const noexcept
-    {
-        return environment_.mip_levels();
+        return lighting_;
     }
 
   private:
+    SkyboxPass(const vk::Device& device,
+               const vk::Allocator& allocator,
+               VkFormat color_format,
+               VkFormat depth_format,
+               VkPipelineCache native_cache,
+               const assets::CubemapImageData& source);
     void create_layouts();
-    void create_pipeline(VkFormat color_format);
+    void create_pipeline(VkFormat color_format, VkFormat depth_format);
 
     const vk::Device* device_{nullptr};
+    VkPipelineCache native_cache_{VK_NULL_HANDLE};
     vk::ShaderModule vertex_shader_{};
     vk::ShaderModule fragment_shader_{};
     render::CubemapTexture environment_{};
+    render::EnvironmentLighting lighting_{};
     vk::DescriptorSetLayout camera_layout_{};
     vk::DescriptorSetLayout environment_layout_{};
     vk::DescriptorPool descriptor_pool_{};

@@ -41,10 +41,10 @@ TEST_CASE("Buffer update stats expose small deterministic samples",
 TEST_CASE("Buffer update shader matches storage buffer interface",
           "[compute][buffer-update][shader-interface]")
 {
-    const auto shader_root = std::filesystem::path{LG_SOURCE_DIR} / "shaders";
-    const std::array sources{shader_root / "compute/buffer_update.comp"};
-    const auto diagnostics = lg::vk::validate_shader_sources(
-        lg::vk::make_buffer_update_shader_spec(), sources, shader_root);
+    const auto shader_root = std::filesystem::path{LG_SHADER_DIR};
+    const std::array modules{shader_root / "compute/buffer_update.comp.spv"};
+    const auto diagnostics = lg::vk::validate_shader_modules(
+        lg::vk::make_buffer_update_shader_spec(), modules);
 
     REQUIRE(diagnostics.empty());
 }

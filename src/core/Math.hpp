@@ -27,14 +27,17 @@ look_at_rh(const glm::vec3& eye, const glm::vec3& target, const glm::vec3& up)
     return glm::lookAtRH(eye, target, up);
 }
 
-[[nodiscard]] inline glm::mat4 vulkan_perspective_rh(float vertical_fov_radians,
-                                                     float aspect,
-                                                     float near_plane,
-                                                     float far_plane)
+[[nodiscard]] inline glm::mat4 vulkan_reversed_perspective_rh(
+    float vertical_fov_radians, float aspect, float near_plane, float far_plane)
 {
-    auto projection = glm::perspectiveRH_ZO(
-        vertical_fov_radians, aspect, near_plane, far_plane);
-    projection[1][1] *= -1.0F;
+    const float y_scale = 1.0F / glm::tan(vertical_fov_radians * 0.5F);
+    const float depth_scale = near_plane / (far_plane - near_plane);
+    glm::mat4 projection{0.0F};
+    projection[0][0] = y_scale / aspect;
+    projection[1][1] = y_scale;
+    projection[2][2] = depth_scale;
+    projection[2][3] = -1.0F;
+    projection[3][2] = far_plane * depth_scale;
     return projection;
 }
 

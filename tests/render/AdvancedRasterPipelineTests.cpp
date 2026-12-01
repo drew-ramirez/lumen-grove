@@ -3,14 +3,12 @@
 #include "passes/DepthPrepass.hpp"
 #include "passes/ForwardPlusPass.hpp"
 #include "passes/GBufferPass.hpp"
-#include "passes/ParticlePass.hpp"
 #include "passes/SsaoPass.hpp"
 #include "passes/SsrPass.hpp"
 #include "passes/TransparentPass.hpp"
 #include "passes/VelocityPass.hpp"
 #include "passes/VolumetricFogPass.hpp"
 #include "render/AdvancedRasterPipeline.hpp"
-#include "render/Particle.hpp"
 #include "render/Transparency.hpp"
 
 #include <catch2/catch_approx.hpp>
@@ -171,8 +169,7 @@ TEST_CASE("CPU particle model updates alive counts and blend stats",
         },
     };
 
-    const lg::passes::ParticlePass pass{};
-    const auto stats = pass.update(particles, 0.5F);
+    const auto stats = lg::render::update_particles(particles, 0.5F);
 
     REQUIRE(stats.alive_count == 1);
     REQUIRE(stats.expired_count == 1);

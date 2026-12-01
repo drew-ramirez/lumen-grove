@@ -20,7 +20,7 @@ TEST_CASE("Default camera basis uses right-handed -Z forward convention",
     REQUIRE(basis.up.y == Catch::Approx(1.0F).margin(0.0001F));
 }
 
-TEST_CASE("Camera projection uses Vulkan clip-space Y correction",
+TEST_CASE("Camera projection maps near to one and finite far to zero",
           "[math][camera]")
 {
     const lg::Camera camera{};
@@ -30,12 +30,16 @@ TEST_CASE("Camera projection uses Vulkan clip-space Y correction",
         projection * glm::vec4{0.0F, 0.0F, -camera.near_plane, 1.0F};
     const auto far_clip =
         projection * glm::vec4{0.0F, 0.0F, -camera.far_plane, 1.0F};
+    const auto middle_clip =
+        projection * glm::vec4{0.0F, 0.0F, -2.0F * camera.near_plane, 1.0F};
     const float near_depth = near_clip.z / near_clip.w;
     const float far_depth = far_clip.z / far_clip.w;
 
-    REQUIRE(projection[1][1] < 0.0F);
-    REQUIRE(near_depth == Catch::Approx(0.0F).margin(0.0001F));
-    REQUIRE(far_depth == Catch::Approx(1.0F).margin(0.0001F));
+    REQUIRE(projection[1][1] > 0.0F);
+    REQUIRE(near_depth == Catch::Approx(1.0F).margin(0.0001F));
+    REQUIRE(far_depth == Catch::Approx(0.0F).margin(0.0001F));
+    REQUIRE(middle_clip.z / middle_clip.w < near_depth);
+    REQUIRE(middle_clip.z / middle_clip.w > far_depth);
 }
 
 TEST_CASE("Yaw rotates camera forward toward positive X", "[math][camera]")

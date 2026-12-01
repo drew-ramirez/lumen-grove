@@ -1,44 +1,51 @@
 #include "vk/Pipeline.hpp"
 
 #include "vk/DebugUtils.hpp"
+#include "vk/ShaderModule.hpp"
 
 #include <array>
 #include <cstdint>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <utility>
 
 namespace lg::vk {
 
-GraphicsPipeline::GraphicsPipeline(VkDevice device,
-                                   VkFormat color_format,
-                                   VkShaderModule vertex_shader,
-                                   VkShaderModule fragment_shader)
-    : GraphicsPipeline{device,
-                       GraphicsPipelineCreateInfo{
-                           .color_format = color_format,
-                           .depth_format = VK_FORMAT_UNDEFINED,
-                           .vertex_shader = vertex_shader,
-                           .fragment_shader = fragment_shader,
-                           .vertex_bindings = {},
-                           .vertex_attributes = {},
-                           .descriptor_set_layouts = {},
-                           .push_constant_ranges = {},
-                           .debug_name = "Triangle",
-                           .depth_test_enabled = false,
-                       }}
-{
-}
-
 GraphicsPipeline::GraphicsPipeline(
-    VkDevice device, const GraphicsPipelineCreateInfo& create_info)
+    VkDevice device,
+    const GraphicsPipelineCreateInfo& create_info,
+    VkPipelineCache pipeline_cache)
     : device_{device}
 {
-    if (create_info.shader_interface != nullptr &&
-        !create_info.shader_sources.empty()) {
-        require_shader_sources(*create_info.shader_interface,
-                               create_info.shader_sources,
-                               create_info.shader_include_root);
+    const auto* vertex_shader = create_info.vertex_shader;
+    const auto* fragment_shader = create_info.fragment_shader;
+    if (vertex_shader == nullptr || vertex_shader->handle() == VK_NULL_HANDLE) {
+        throw std::runtime_error(
+            "Cannot create graphics pipeline without a vertex shader.");
+    }
+    if (fragment_shader != nullptr &&
+        fragment_shader->handle() == VK_NULL_HANDLE) {
+        throw std::runtime_error("Invalid graphics pipeline fragment shader.");
+    }
+    const auto shader_stage_count = fragment_shader == nullptr ? 1U : 2U;
+    if (create_info.shader_interface != nullptr) {
+        const std::array reflections{
+            reflect_shader_interface(vertex_shader->spirv_words()),
+            fragment_shader != nullptr
+                ? reflect_shader_interface(fragment_shader->spirv_words())
+                : ReflectedShaderInterface{},
+        };
+        if (reflections.front().stage != VK_SHADER_STAGE_VERTEX_BIT ||
+            (fragment_shader != nullptr &&
+             reflections.back().stage != VK_SHADER_STAGE_FRAGMENT_BIT)) {
+            throw std::runtime_error(
+                "Wrong shader stage for graphics pipeline: " +
+                std::string{create_info.debug_name});
+        }
+        require_shader_interface(
+            *create_info.shader_interface,
+            std::span{reflections}.first(shader_stage_count));
     }
     auto render_state = create_info.render_state;
     if (render_state.color_format == VK_FORMAT_UNDEFINED) {
@@ -74,7 +81,7 @@ GraphicsPipeline::GraphicsPipeline(
             .pNext = nullptr,
             .flags = 0,
             .stage = VK_SHADER_STAGE_VERTEX_BIT,
-            .module = create_info.vertex_shader,
+            .module = vertex_shader->handle(),
             .pName = "main",
             .pSpecializationInfo = nullptr,
         },
@@ -83,14 +90,12 @@ GraphicsPipeline::GraphicsPipeline(
             .pNext = nullptr,
             .flags = 0,
             .stage = VK_SHADER_STAGE_FRAGMENT_BIT,
-            .module = create_info.fragment_shader,
+            .module = fragment_shader == nullptr ? VK_NULL_HANDLE
+                                                 : fragment_shader->handle(),
             .pName = "main",
             .pSpecializationInfo = nullptr,
         },
     };
-    const auto shader_stage_count =
-        create_info.fragment_shader == VK_NULL_HANDLE ? 1U : 2U;
-
     const VkPipelineVertexInputStateCreateInfo vertex_input{
         .sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO,
         .pNext = nullptr,
@@ -228,8 +233,9 @@ GraphicsPipeline::GraphicsPipeline(
         .basePipelineIndex = -1,
     };
     if (vkCreateGraphicsPipelines(
-            device_, VK_NULL_HANDLE, 1, &pipeline_info, nullptr, &pipeline_) !=
+            device_, pipeline_cache, 1, &pipeline_info, nullptr, &pipeline_) !=
         VK_SUCCESS) {
+        destroy();
         throw std::runtime_error("Failed to create graphics pipeline.");
     }
 

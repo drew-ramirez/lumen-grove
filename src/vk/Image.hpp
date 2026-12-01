@@ -53,6 +53,7 @@ class Image {
     {
         return mip_levels_;
     }
+    void mark_uploaded(UploadContext& uploads, std::uint64_t serial) noexcept;
 
   private:
     void destroy() noexcept;
@@ -65,6 +66,8 @@ class Image {
     VkExtent2D extent_{};
     VkFormat format_{VK_FORMAT_UNDEFINED};
     std::uint32_t mip_levels_{1};
+    UploadContext* uploads_{nullptr};
+    std::uint64_t upload_serial_{0};
 };
 
 void transition_image_layout(VkCommandBuffer command_buffer,
@@ -97,6 +100,7 @@ void transition_color_image(VkCommandBuffer command_buffer,
 void copy_buffer_to_image(VkCommandBuffer command_buffer,
                           VkBuffer source,
                           VkImage destination,
-                          VkExtent2D extent);
+                          VkExtent2D extent,
+                          VkDeviceSize source_offset = 0);
 
 } // namespace lg::vk

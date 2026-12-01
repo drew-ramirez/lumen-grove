@@ -1,15 +1,18 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <functional>
+#include <utility>
 #include <vector>
 
 namespace lg::vk {
 
-class DeletionQueue {
+class DeferredDeletionQueue {
   public:
-    void push(std::function<void()> deletion);
-    void flush();
+    void retire(std::uint64_t submission_serial,
+                std::function<void()> deletion);
+    void collect(std::uint64_t completed_serial);
 
     [[nodiscard]] bool empty() const noexcept
     {
@@ -21,20 +24,30 @@ class DeletionQueue {
     }
 
   private:
-    std::vector<std::function<void()>> deletions_{};
+    struct Entry {
+        std::uint64_t submission_serial;
+        std::function<void()> deletion;
+    };
+    std::vector<Entry> deletions_{};
 };
 
-inline void DeletionQueue::push(std::function<void()> deletion)
+inline void DeferredDeletionQueue::retire(std::uint64_t submission_serial,
+                                          std::function<void()> deletion)
 {
-    deletions_.push_back(std::move(deletion));
+    deletions_.push_back({submission_serial, std::move(deletion)});
 }
 
-inline void DeletionQueue::flush()
+inline void DeferredDeletionQueue::collect(std::uint64_t completed_serial)
 {
-    for (auto it = deletions_.rbegin(); it != deletions_.rend(); ++it) {
-        (*it)();
+    for (auto index = deletions_.size(); index != 0; --index) {
+        const auto entry =
+            deletions_.begin() + static_cast<std::ptrdiff_t>(index - 1);
+        if (entry->submission_serial <= completed_serial) {
+            auto deletion = std::move(entry->deletion);
+            deletions_.erase(entry);
+            deletion();
+        }
     }
-    deletions_.clear();
 }
 
 } // namespace lg::vk

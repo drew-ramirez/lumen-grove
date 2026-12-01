@@ -86,6 +86,7 @@ Window::Window(const WindowConfig& config)
     glfwSetKeyCallback(window_, key_callback);
     glfwSetMouseButtonCallback(window_, mouse_button_callback);
     glfwSetCursorPosCallback(window_, cursor_position_callback);
+    glfwSetScrollCallback(window_, scroll_callback);
     glfwSetFramebufferSizeCallback(window_, framebuffer_size_callback);
 
     int width = 0;
@@ -187,6 +188,14 @@ void Window::cursor_position_callback(GLFWwindow* window, double x, double y)
     auto* self = static_cast<Window*>(glfwGetWindowUserPointer(window));
     if (self != nullptr) {
         self->input_.set_cursor_position(x, y);
+    }
+}
+
+void Window::scroll_callback(GLFWwindow* window, double x, double y)
+{
+    auto* self = static_cast<Window*>(glfwGetWindowUserPointer(window));
+    if (self != nullptr) {
+        self->input_.add_scroll_delta(x, y);
     }
 }
 

@@ -52,7 +52,7 @@ class Swapchain {
     }
 
   private:
-    void build(WindowExtent extent, VkSwapchainKHR old_swapchain);
+    void build(WindowExtent extent);
     void destroy_swapchain_resources();
     void name_resources();
 

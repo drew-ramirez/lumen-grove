@@ -1,5 +1,6 @@
 #pragma once
 
+#include "assets/ImageLoader.hpp"
 #include "render/Materials.hpp"
 #include "render/Mesh.hpp"
 
@@ -35,15 +36,30 @@ enum class TextureWrap {
     mirrored_repeat,
 };
 
+enum class TextureFilter {
+    nearest,
+    linear,
+};
+
+enum class TextureMipFilter {
+    none,
+    nearest,
+    linear,
+};
+
 struct ImportedSampler {
     TextureWrap wrap_s{TextureWrap::repeat};
     TextureWrap wrap_t{TextureWrap::repeat};
+    TextureFilter min_filter{TextureFilter::linear};
+    TextureFilter mag_filter{TextureFilter::linear};
+    TextureMipFilter mip_filter{TextureMipFilter::linear};
 };
 
 struct ImportedTexture {
     std::filesystem::path source_path{};
     TextureSemantic semantic{TextureSemantic::base_color_srgb};
     ImportedSampler sampler{};
+    std::optional<std::uint32_t> embedded_image{};
 };
 
 struct ImportedMaterial {
@@ -83,6 +99,7 @@ struct ImportedScene {
     std::vector<ImportedNode> nodes{};
     std::vector<std::uint32_t> root_nodes{};
     std::vector<std::string> warnings{};
+    std::vector<ImageData> embedded_images{};
 };
 
 [[nodiscard]] ImportedScene load_gltf_scene(const std::filesystem::path& path);

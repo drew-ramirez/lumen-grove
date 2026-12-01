@@ -23,10 +23,10 @@ TEST_CASE("Compute image stats round dispatch groups", "[compute][image]")
 TEST_CASE("First compute image shader matches storage image interface",
           "[compute][image][shader-interface]")
 {
-    const auto shader_root = std::filesystem::path{LG_SOURCE_DIR} / "shaders";
-    const std::array sources{shader_root / "compute/first_image.comp"};
-    const auto diagnostics = lg::vk::validate_shader_sources(
-        lg::vk::make_compute_image_shader_spec(), sources, shader_root);
+    const auto shader_root = std::filesystem::path{LG_SHADER_DIR};
+    const std::array modules{shader_root / "compute/first_image.comp.spv"};
+    const auto diagnostics = lg::vk::validate_shader_modules(
+        lg::vk::make_compute_image_shader_spec(), modules);
 
     REQUIRE(diagnostics.empty());
 }

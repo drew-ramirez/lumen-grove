@@ -16,6 +16,7 @@ struct ParticleSimSettings {
     float initial_speed{2.0F};
     glm::vec3 gravity{0.0F, -0.35F, 0.0F};
     std::uint32_t seed{1U};
+    bool preview_enabled{false};
 };
 
 struct ParticleUpdateStats {

@@ -75,10 +75,10 @@ TEST_CASE("Particle reference update tracks active and expired particles",
 TEST_CASE("Particle update shader matches storage buffer interface",
           "[compute][particle-sim][particle-update][shader-interface]")
 {
-    const auto shader_root = std::filesystem::path{LG_SOURCE_DIR} / "shaders";
-    const std::array sources{shader_root / "compute/particle_update.comp"};
-    const auto diagnostics = lg::vk::validate_shader_sources(
-        lg::vk::make_particle_update_shader_spec(), sources, shader_root);
+    const auto shader_root = std::filesystem::path{LG_SHADER_DIR};
+    const std::array modules{shader_root / "compute/particle_update.comp.spv"};
+    const auto diagnostics = lg::vk::validate_shader_modules(
+        lg::vk::make_particle_update_shader_spec(), modules);
 
     REQUIRE(diagnostics.empty());
 }
@@ -100,11 +100,12 @@ TEST_CASE("Particle render stats track billboard draw and update groups",
 TEST_CASE("Particle billboard shader matches storage buffer interface",
           "[compute][particle-sim][particle-render][shader-interface]")
 {
-    const auto shader_root = std::filesystem::path{LG_SOURCE_DIR} / "shaders";
-    const std::array sources{shader_root / "raster/particle_billboard.vert",
-                             shader_root / "raster/particle_billboard.frag"};
-    const auto diagnostics = lg::vk::validate_shader_sources(
-        lg::vk::make_particle_billboard_shader_spec(), sources, shader_root);
+    const auto shader_root = std::filesystem::path{LG_SHADER_DIR};
+    const std::array modules{shader_root / "raster/particle_billboard.vert.spv",
+                             shader_root /
+                                 "raster/particle_billboard.frag.spv"};
+    const auto diagnostics = lg::vk::validate_shader_modules(
+        lg::vk::make_particle_billboard_shader_spec(), modules);
 
     REQUIRE(diagnostics.empty());
 }
@@ -141,10 +142,11 @@ TEST_CASE("Particle collision reference clamps bounds and resolves overlap",
 TEST_CASE("Particle collision shader matches spatial hash interfaces",
           "[compute][particle-sim][particle-collision][shader-interface]")
 {
-    const auto shader_root = std::filesystem::path{LG_SOURCE_DIR} / "shaders";
-    const std::array sources{shader_root / "compute/particle_collision.comp"};
-    const auto diagnostics = lg::vk::validate_shader_sources(
-        lg::vk::make_particle_collision_shader_spec(), sources, shader_root);
+    const auto shader_root = std::filesystem::path{LG_SHADER_DIR};
+    const std::array modules{shader_root /
+                             "compute/particle_collision.comp.spv"};
+    const auto diagnostics = lg::vk::validate_shader_modules(
+        lg::vk::make_particle_collision_shader_spec(), modules);
 
     REQUIRE(diagnostics.empty());
 }

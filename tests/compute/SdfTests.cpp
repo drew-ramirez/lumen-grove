@@ -89,10 +89,10 @@ TEST_CASE("SDF preview stats size fullscreen dispatch",
 TEST_CASE("SDF preview shader matches storage image interface",
           "[compute][sdf][sdf-preview][shader-interface]")
 {
-    const auto shader_root = std::filesystem::path{LG_SOURCE_DIR} / "shaders";
-    const std::array sources{shader_root / "compute/sdf_preview.comp"};
-    const auto diagnostics = lg::vk::validate_shader_sources(
-        lg::vk::make_sdf_preview_shader_spec(), sources, shader_root);
+    const auto shader_root = std::filesystem::path{LG_SHADER_DIR};
+    const std::array modules{shader_root / "compute/sdf_preview.comp.spv"};
+    const auto diagnostics = lg::vk::validate_shader_modules(
+        lg::vk::make_sdf_preview_shader_spec(), modules);
 
     REQUIRE(diagnostics.empty());
 }

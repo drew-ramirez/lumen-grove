@@ -71,9 +71,11 @@ void append_array(std::vector<std::byte>& bytes,
     return bytes;
 }
 
-[[nodiscard]] std::string external_scene_json(std::string_view mesh,
-                                              std::string_view nodes,
-                                              std::string_view materials)
+[[nodiscard]] std::string
+external_scene_json(std::string_view mesh,
+                    std::string_view nodes,
+                    std::string_view materials,
+                    std::string_view extra_fields = {})
 {
     return std::string{R"({
   "asset": {"version": "2.0"},
@@ -84,7 +86,7 @@ void append_array(std::vector<std::byte>& bytes,
   "meshes": [)" +
            std::string{mesh} + R"(],
   "materials": )" +
-           std::string{materials} + R"(,
+           std::string{materials} + ",\n" + std::string{extra_fields} + R"(
   "buffers": [{"uri": "scene.bin", "byteLength": 102}],
   "bufferViews": [
     {"buffer": 0, "byteOffset": 0, "byteLength": 36},
@@ -165,22 +167,38 @@ TEST_CASE("glTF loader imports external-buffer mesh and material defaults",
     REQUIRE(scene.primitives.front().mesh.indices.size() == 3);
 }
 
-TEST_CASE("glTF loader imports binary GLB data", "[assets][gltf]")
+TEST_CASE("glTF loader imports and shares a GLB buffer-view image",
+          "[assets][gltf]")
 {
     const auto dir = make_temp_dir();
-    const auto bytes = triangle_bytes();
-    const std::string json = R"({
+    auto bytes = triangle_bytes();
+    bytes.resize(104, std::byte{0});
+    constexpr std::array<std::uint8_t, 70> png{
+        0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d,
+        0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+        0x08, 0x06, 0x00, 0x00, 0x00, 0x1f, 0x15, 0xc4, 0x89, 0x00, 0x00, 0x00,
+        0x0d, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9c, 0x63, 0x50, 0x0c, 0xd8, 0xf7,
+        0x1f, 0x00, 0x03, 0xf4, 0x02, 0x2f, 0xe2, 0xfd, 0x59, 0x62, 0x00, 0x00,
+        0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
+    };
+    append_array(bytes, png);
+    std::string json = R"({
   "asset": {"version": "2.0"},
   "scene": 0,
   "scenes": [{"nodes": [0]}],
   "nodes": [{"mesh": 0}],
-  "meshes": [{"primitives": [{"attributes": {"POSITION": 0, "NORMAL": 1, "TEXCOORD_0": 2}, "indices": 3}]}],
-  "buffers": [{"byteLength": 102}],
+  "meshes": [{"primitives": [{"attributes": {"POSITION": 0, "NORMAL": 1, "TEXCOORD_0": 2}, "indices": 3, "material": 0}]}],
+  "materials": [{"pbrMetallicRoughness": {"baseColorTexture": {"index": 0}}, "normalTexture": {"index": 1}}],
+  "samplers": [{"magFilter": 9728, "minFilter": 9985, "wrapS": 33071, "wrapT": 33648}],
+  "textures": [{"source": 0, "sampler": 0}, {"source": 0}],
+  "images": [{"bufferView": 4, "mimeType": "image/png"}],
+  "buffers": [{"byteLength": 174}],
   "bufferViews": [
     {"buffer": 0, "byteOffset": 0, "byteLength": 36},
     {"buffer": 0, "byteOffset": 36, "byteLength": 36},
     {"buffer": 0, "byteOffset": 72, "byteLength": 24},
-    {"buffer": 0, "byteOffset": 96, "byteLength": 6}
+    {"buffer": 0, "byteOffset": 96, "byteLength": 6},
+    {"buffer": 0, "byteOffset": 104, "byteLength": 70}
   ],
   "accessors": [
     {"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3"},
@@ -189,14 +207,134 @@ TEST_CASE("glTF loader imports binary GLB data", "[assets][gltf]")
     {"bufferView": 3, "componentType": 5123, "count": 3, "type": "SCALAR"}
   ]
 })";
-    const auto glb = make_glb(json, bytes);
-    write_bytes(dir / "scene.glb", glb);
+    const auto path = dir / "scene.glb";
+    SECTION("Image references share decoded pixels and keep sampler state")
+    {
+        write_bytes(path, make_glb(json, bytes));
 
-    const auto scene = lg::assets::load_gltf_scene(dir / "scene.glb");
+        const auto scene = lg::assets::load_gltf_scene(path);
+        using namespace lg::assets;
+        REQUIRE(scene.primitives.size() == 1);
+        REQUIRE(scene.primitives.front().mesh.vertices.size() == 3);
+        REQUIRE(scene.primitives.front().material_index == 0);
+        REQUIRE(scene.warnings.empty());
+        REQUIRE(scene.embedded_images.size() == 1);
+        REQUIRE(scene.textures.size() == 2);
+        const auto& color = scene.textures.at(0);
+        const auto& normal = scene.textures.at(1);
+        REQUIRE(color.source_path.empty());
+        REQUIRE(color.embedded_image == 0U);
+        REQUIRE(normal.embedded_image == color.embedded_image);
+        REQUIRE(color.semantic == TextureSemantic::base_color_srgb);
+        REQUIRE(normal.semantic == TextureSemantic::normal_linear);
+        REQUIRE(color.sampler.min_filter == TextureFilter::linear);
+        REQUIRE(color.sampler.mag_filter == TextureFilter::nearest);
+        REQUIRE(color.sampler.mip_filter == TextureMipFilter::nearest);
+        REQUIRE(color.sampler.wrap_s == TextureWrap::clamp_to_edge);
+        REQUIRE(color.sampler.wrap_t == TextureWrap::mirrored_repeat);
+        REQUIRE(normal.sampler.mip_filter == TextureMipFilter::linear);
+        REQUIRE(normal.sampler.wrap_s == TextureWrap::repeat);
+        const auto& image = scene.embedded_images.front();
+        REQUIRE(image.width == 1);
+        REQUIRE(image.height == 1);
+        REQUIRE(image.pixels == std::vector{std::byte{33},
+                                            std::byte{80},
+                                            std::byte{190},
+                                            std::byte{255}});
+    }
+    SECTION("Image view beyond the buffer is rejected")
+    {
+        constexpr std::string_view valid_length = "\"byteLength\": 70";
+        json.replace(
+            json.find(valid_length), valid_length.size(), "\"byteLength\": 80");
+        write_bytes(path, make_glb(json, bytes));
+        REQUIRE_THROWS_AS(lg::assets::load_gltf_scene(path),
+                          std::runtime_error);
+    }
+}
 
-    REQUIRE(scene.primitives.size() == 1);
-    REQUIRE(scene.primitives.front().mesh.vertices.size() == 3);
-    REQUIRE(scene.primitives.front().material_index == 0);
+TEST_CASE("glTF loader decodes a data URI image without enabling mip filtering",
+          "[assets][gltf]")
+{
+    const auto dir = make_temp_dir();
+    write_bytes(dir / "scene.bin", triangle_bytes());
+    write_text(
+        dir / "scene.gltf",
+        external_scene_json(
+            R"({"primitives": [{"attributes": {"POSITION": 0, "NORMAL": 1}, "indices": 3, "material": 0}]})",
+            R"([{"mesh": 0}])",
+            R"([{"pbrMetallicRoughness": {"baseColorTexture": {"index": 0}}}])",
+            R"("samplers": [{"minFilter": 9728}],
+  "textures": [{"source": 0, "sampler": 0}],
+  "images": [{"uri": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNQDNj3HwAD9AIv4v1ZYgAAAABJRU5ErkJggg=="}],)"));
+
+    using namespace lg::assets;
+    const auto scene = load_gltf_scene(dir / "scene.gltf");
+    REQUIRE(scene.embedded_images.size() == 1);
+    REQUIRE(scene.embedded_images.front().pixels ==
+            std::vector{
+                std::byte{33}, std::byte{80}, std::byte{190}, std::byte{255}});
+    REQUIRE(scene.textures.front().embedded_image == 0U);
+    REQUIRE(scene.textures.front().sampler.min_filter ==
+            TextureFilter::nearest);
+    REQUIRE(scene.textures.front().sampler.mip_filter ==
+            TextureMipFilter::none);
+}
+
+TEST_CASE("glTF loader generates flat faces and uses the implicit material",
+          "[assets][gltf]")
+{
+    const auto dir = make_temp_dir();
+    std::vector<std::byte> bytes;
+    append_array(bytes,
+                 std::array{0.0F,
+                            0.0F,
+                            0.0F,
+                            1.0F,
+                            0.0F,
+                            0.0F,
+                            0.0F,
+                            1.0F,
+                            0.0F,
+                            0.0F,
+                            0.0F,
+                            1.0F});
+    append_array(bytes, std::array<std::uint16_t, 6>{0, 1, 2, 0, 3, 1});
+    write_bytes(dir / "scene.bin", bytes);
+    write_text(dir / "scene.gltf", R"({
+  "asset": {"version": "2.0"},
+  "scene": 0,
+  "scenes": [{"nodes": [0]}],
+  "nodes": [{"mesh": 0}],
+  "meshes": [{"primitives": [{"attributes": {"POSITION": 0}, "indices": 1}]}],
+  "materials": [{"pbrMetallicRoughness": {"baseColorFactor": [1.0, 0.0, 0.0, 1.0]}}],
+  "buffers": [{"uri": "scene.bin", "byteLength": 60}],
+  "bufferViews": [
+    {"buffer": 0, "byteOffset": 0, "byteLength": 48},
+    {"buffer": 0, "byteOffset": 48, "byteLength": 12}
+  ],
+  "accessors": [
+    {"bufferView": 0, "componentType": 5126, "count": 4, "type": "VEC3"},
+    {"bufferView": 1, "componentType": 5123, "count": 6, "type": "SCALAR"}
+  ]
+})");
+
+    const auto scene = lg::assets::load_gltf_scene(dir / "scene.gltf");
+    const auto& primitive = scene.primitives.front();
+    REQUIRE(scene.materials.size() == 2);
+    REQUIRE(primitive.material_index == 1);
+    REQUIRE(scene.materials.at(primitive.material_index).base_color_factor ==
+            glm::vec4{1.0F});
+    REQUIRE(primitive.mesh.vertices.size() == 6);
+    REQUIRE(primitive.mesh.indices.size() == 6);
+    unsigned int y_normal_count = 0;
+    unsigned int z_normal_count = 0;
+    for (const auto& vertex : primitive.mesh.vertices) {
+        y_normal_count += vertex.normal == glm::vec3{0.0F, 1.0F, 0.0F};
+        z_normal_count += vertex.normal == glm::vec3{0.0F, 0.0F, 1.0F};
+    }
+    REQUIRE(y_normal_count == 3);
+    REQUIRE(z_normal_count == 3);
 }
 
 TEST_CASE("glTF loader resolves Boom Box external texture source paths",

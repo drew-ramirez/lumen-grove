@@ -18,10 +18,22 @@ struct MaterialViewerPreset {
     float exposure{1.0F};
 };
 
+struct SpacetimeShowcaseMaterials {
+    render::MaterialHandle gold{};
+    render::MaterialHandle cyan{};
+    render::MaterialHandle magenta{};
+    render::MaterialHandle white{};
+    render::MaterialHandle black{};
+};
+
 [[nodiscard]] std::span<const MaterialViewerPreset>
 material_viewer_presets() noexcept;
 [[nodiscard]] std::filesystem::path material_viewer_preset_path();
 [[nodiscard]] scene::Scene
 create_material_viewer_scene(const scene::SceneMeshHandles& meshes);
+[[nodiscard]] scene::Scene
+create_spacetime_showcase_scene(const scene::SceneMeshHandles& meshes,
+                                SpacetimeShowcaseMaterials materials,
+                                glm::vec3 black_hole_position);
 
 } // namespace lg

@@ -5,6 +5,7 @@
 #include <volk.h>
 
 #include <cstddef>
+#include <cstdint>
 #include <span>
 #include <string_view>
 
@@ -45,6 +46,8 @@ class Buffer {
     }
 
     void write(std::span<const std::byte> data, VkDeviceSize offset = 0);
+    void read(std::span<std::byte> data, VkDeviceSize offset = 0) const;
+    void mark_uploaded(UploadContext& uploads, std::uint64_t serial) noexcept;
 
   private:
     void destroy() noexcept;
@@ -55,6 +58,8 @@ class Buffer {
     VmaAllocation allocation_{VK_NULL_HANDLE};
     VkDeviceSize size_{0};
     void* mapped_{nullptr};
+    UploadContext* uploads_{nullptr};
+    std::uint64_t upload_serial_{0};
 };
 
 [[nodiscard]] Buffer
@@ -67,6 +72,7 @@ create_gpu_buffer_from_data(const Allocator& allocator,
 void copy_buffer(VkCommandBuffer command_buffer,
                  VkBuffer source,
                  VkBuffer destination,
-                 VkDeviceSize size);
+                 VkDeviceSize size,
+                 VkDeviceSize source_offset = 0);
 
 } // namespace lg::vk

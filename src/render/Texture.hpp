@@ -7,6 +7,7 @@
 #include <volk.h>
 
 #include <cstdint>
+#include <memory>
 #include <string_view>
 
 namespace lg::vk {
@@ -27,10 +28,26 @@ enum class TextureWrapMode {
     mirrored_repeat,
 };
 
+enum class TextureFilter {
+    nearest,
+    linear,
+};
+
+enum class TextureMipFilter {
+    disabled,
+    nearest,
+    linear,
+};
+
 struct TextureSamplerDesc {
     TextureWrapMode wrap_u{TextureWrapMode::repeat};
     TextureWrapMode wrap_v{TextureWrapMode::repeat};
     TextureWrapMode wrap_w{TextureWrapMode::repeat};
+    TextureFilter min_filter{TextureFilter::linear};
+    TextureFilter mag_filter{TextureFilter::linear};
+    TextureMipFilter mip_filter{TextureMipFilter::linear};
+
+    bool operator==(const TextureSamplerDesc&) const = default;
 };
 
 [[nodiscard]] VkFormat
@@ -53,24 +70,24 @@ class Texture {
             std::string_view debug_name,
             TextureColorSpace color_space = TextureColorSpace::srgb,
             TextureSamplerDesc sampler = {});
-    ~Texture();
+    ~Texture() = default;
 
     Texture(const Texture&) = delete;
     Texture& operator=(const Texture&) = delete;
-    Texture(Texture&& other) noexcept;
-    Texture& operator=(Texture&& other) noexcept;
+    Texture(Texture&& other) noexcept = default;
+    Texture& operator=(Texture&& other) noexcept = default;
+
+    [[nodiscard]] Texture with_sampler(TextureSamplerDesc sampler) const;
 
     [[nodiscard]] VkImageView image_view() const noexcept
     {
-        return image_.view();
+        return image_ ? image_->view() : VK_NULL_HANDLE;
     }
-    [[nodiscard]] VkSampler sampler() const noexcept
-    {
-        return sampler_;
-    }
+    [[nodiscard]] VkSampler sampler() const noexcept;
+
     [[nodiscard]] std::uint32_t mip_levels() const noexcept
     {
-        return image_.mip_levels();
+        return image_ ? image_->mip_levels() : 1U;
     }
     [[nodiscard]] VkImageLayout descriptor_layout() const noexcept
     {
@@ -78,16 +95,18 @@ class Texture {
     }
     [[nodiscard]] VkFormat format() const noexcept
     {
-        return format_;
+        return image_ ? image_->format() : VK_FORMAT_UNDEFINED;
     }
 
   private:
-    void destroy_sampler() noexcept;
+    struct Sampler;
+    [[nodiscard]] static std::shared_ptr<const Sampler>
+    acquire_sampler(VkDevice device,
+                    TextureSamplerDesc sampler,
+                    std::string_view debug_name);
 
-    VkDevice device_{VK_NULL_HANDLE};
-    vk::Image image_{};
-    VkSampler sampler_{VK_NULL_HANDLE};
-    VkFormat format_{VK_FORMAT_UNDEFINED};
+    std::shared_ptr<vk::Image> image_{};
+    std::shared_ptr<const Sampler> sampler_{};
 };
 
 class CubemapTexture {

@@ -1,3 +1,4 @@
+#include "render/Camera.hpp"
 #include "render/Culling.hpp"
 
 #include <catch2/catch_approx.hpp>
@@ -33,6 +34,27 @@ TEST_CASE("World sphere bounds include transform scale", "[render][culling]")
     REQUIRE(bounds.center.y == Catch::Approx(2.0F).margin(0.0001F));
     REQUIRE(bounds.center.z == Catch::Approx(3.0F).margin(0.0001F));
     REQUIRE(bounds.radius == Catch::Approx(8.0F).margin(0.0001F));
+}
+
+TEST_CASE("Reversed depth keeps camera near and far frustum bounds",
+          "[render][culling]")
+{
+    const lg::Camera camera{
+        .position = {0.0F, 0.0F, 0.0F},
+        .near_plane = 0.5F,
+        .far_plane = 10000.0F,
+    };
+    const auto frustum = lg::render::frustum_from_view_projection(
+        lg::camera_gpu_data(camera, 1.0F).view_projection);
+
+    REQUIRE(lg::render::intersects(
+        frustum, {.center = {0.0F, 0.0F, -2.0F}, .radius = 0.0F}));
+    REQUIRE(lg::render::intersects(
+        frustum, {.center = {0.0F, 0.0F, -9000.0F}, .radius = 0.0F}));
+    REQUIRE_FALSE(lg::render::intersects(
+        frustum, {.center = {0.0F, 0.0F, -0.25F}, .radius = 0.0F}));
+    REQUIRE_FALSE(lg::render::intersects(
+        frustum, {.center = {0.0F, 0.0F, -11000.0F}, .radius = 0.0F}));
 }
 
 TEST_CASE("CPU culling filters draw packets outside the frustum",

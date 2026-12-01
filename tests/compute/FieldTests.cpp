@@ -136,10 +136,10 @@ TEST_CASE(
     "Field update shader matches ping-pong buffer and display image interfaces",
     "[compute][field][field-compute][shader-interface]")
 {
-    const auto shader_root = std::filesystem::path{LG_SOURCE_DIR} / "shaders";
-    const std::array sources{shader_root / "compute/field_update.comp"};
-    const auto diagnostics = lg::vk::validate_shader_sources(
-        lg::vk::make_field_update_shader_spec(), sources, shader_root);
+    const auto shader_root = std::filesystem::path{LG_SHADER_DIR};
+    const std::array modules{shader_root / "compute/field_update.comp.spv"};
+    const auto diagnostics = lg::vk::validate_shader_modules(
+        lg::vk::make_field_update_shader_spec(), modules);
 
     REQUIRE(diagnostics.empty());
 }
@@ -192,10 +192,10 @@ TEST_CASE("Field brush reference injects source into a writable field",
 TEST_CASE("Field brush shader matches writable field buffer interface",
           "[compute][field][field-brush][shader-interface]")
 {
-    const auto shader_root = std::filesystem::path{LG_SOURCE_DIR} / "shaders";
-    const std::array sources{shader_root / "compute/field_brush.comp"};
-    const auto diagnostics = lg::vk::validate_shader_sources(
-        lg::vk::make_field_brush_shader_spec(), sources, shader_root);
+    const auto shader_root = std::filesystem::path{LG_SHADER_DIR};
+    const std::array modules{shader_root / "compute/field_brush.comp.spv"};
+    const auto diagnostics = lg::vk::validate_shader_modules(
+        lg::vk::make_field_brush_shader_spec(), modules);
 
     REQUIRE(diagnostics.empty());
 }

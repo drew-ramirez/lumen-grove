@@ -15,11 +15,10 @@ namespace lg::compute {
 struct ComputePipelineCreateInfo {
     VkDevice device{VK_NULL_HANDLE};
     std::filesystem::path shader_path{};
-    std::filesystem::path shader_source_path{};
-    std::filesystem::path shader_include_root{};
     std::span<const VkDescriptorSetLayoutBinding> descriptor_bindings{};
     std::span<const VkPushConstantRange> push_constant_ranges{};
     const vk::ShaderInterfaceSpec* shader_interface{nullptr};
+    VkPipelineCache pipeline_cache{VK_NULL_HANDLE};
     std::string_view debug_name{"Compute"};
 };
 

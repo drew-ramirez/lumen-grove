@@ -46,49 +46,63 @@ Device::Device(const VulkanContext& context)
         .maintenance4 = VK_FALSE,
     };
 
-    auto physical_result =
-        vkb::PhysicalDeviceSelector{context.vkb_instance(), context.surface()}
-            .set_minimum_version(1, 3)
-            .set_required_features_13(required_13)
-            .add_required_extension(VK_KHR_SWAPCHAIN_EXTENSION_NAME)
-            .prefer_gpu_device_type(vkb::PreferredDeviceType::discrete)
-            .allow_any_gpu_device_type(true)
-            .select();
+    const bool windowed = context.surface() != VK_NULL_HANDLE;
+    vkb::PhysicalDeviceSelector selector{context.vkb_instance(),
+                                         context.surface()};
+    selector.set_minimum_version(1, 3)
+        .set_required_features_13(required_13)
+        .require_present(windowed)
+        .prefer_gpu_device_type(vkb::PreferredDeviceType::discrete)
+        .allow_any_gpu_device_type(true);
+    if (windowed) {
+        selector.add_required_extension(VK_KHR_SWAPCHAIN_EXTENSION_NAME);
+    }
+    auto physical_result = selector.select();
     if (!physical_result) {
         throw std::runtime_error("Failed to select a Vulkan physical device: " +
                                  physical_result.error().message());
     }
 
-    auto device_result = vkb::DeviceBuilder{physical_result.value()}.build();
+    auto& physical_device = physical_result.value();
+    memory_budget_extension_ = physical_device.enable_extension_if_present(
+        VK_EXT_MEMORY_BUDGET_EXTENSION_NAME);
+    auto device_result = vkb::DeviceBuilder{physical_device}.build();
     if (!device_result) {
         throw std::runtime_error("Failed to create Vulkan logical device: " +
                                  device_result.error().message());
     }
 
     const auto vkb_device = device_result.value();
-    physical_device_ = vkb_device.physical_device.physical_device;
-    device_ = vkb_device.device;
-    volkLoadDevice(device_);
-
     const auto graphics_index =
         vkb_device.get_queue_index(vkb::QueueType::graphics);
-    const auto present_index =
-        vkb_device.get_queue_index(vkb::QueueType::present);
     const auto graphics_queue = vkb_device.get_queue(vkb::QueueType::graphics);
-    const auto present_queue = vkb_device.get_queue(vkb::QueueType::present);
-
-    if (!graphics_index || !present_index || !graphics_queue ||
-        !present_queue) {
-        throw std::runtime_error(
-            "Failed to retrieve Vulkan graphics/present queues.");
+    if (!graphics_index || !graphics_queue) {
+        vkb::destroy_device(vkb_device);
+        throw std::runtime_error("Failed to retrieve Vulkan graphics queue.");
     }
 
     queue_families_ = QueueFamilyIndices{
         .graphics = graphics_index.value(),
-        .present = present_index.value(),
+        .present = VK_QUEUE_FAMILY_IGNORED,
     };
     graphics_queue_ = graphics_queue.value();
-    present_queue_ = present_queue.value();
+    if (windowed) {
+        const auto present_index =
+            vkb_device.get_queue_index(vkb::QueueType::present);
+        const auto present_queue =
+            vkb_device.get_queue(vkb::QueueType::present);
+        if (!present_index || !present_queue) {
+            vkb::destroy_device(vkb_device);
+            throw std::runtime_error(
+                "Failed to retrieve Vulkan present queue.");
+        }
+        queue_families_.present = present_index.value();
+        present_queue_ = present_queue.value();
+    }
+
+    physical_device_ = vkb_device.physical_device.physical_device;
+    device_ = vkb_device.device;
+    volkLoadDevice(device_);
 
     VkPhysicalDeviceProperties properties{};
     vkGetPhysicalDeviceProperties(physical_device_, &properties);
@@ -97,9 +111,14 @@ Device::Device(const VulkanContext& context)
     log().info("GPU API version: {}",
                api_version_string(properties.apiVersion));
     log().info("GPU driver version: {}", properties.driverVersion);
-    log().info("Queue families: graphics={}, present={}",
-               queue_families_.graphics,
-               queue_families_.present);
+    if (windowed) {
+        log().info("Queue families: graphics={}, present={}",
+                   queue_families_.graphics,
+                   queue_families_.present);
+    } else {
+        log().info("Offscreen graphics queue family {}",
+                   queue_families_.graphics);
+    }
 }
 
 Device::~Device()

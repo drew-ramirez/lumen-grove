@@ -1,5 +1,7 @@
 #include "passes/ClearPass.hpp"
 
+#include "render/RenderState.hpp"
+
 #include <array>
 #include <cmath>
 
@@ -29,7 +31,8 @@ void ClearPass::begin(VkCommandBuffer command_buffer,
         .clearValue = clear_value,
     };
     const VkClearValue depth_clear_value{
-        .depthStencil = {.depth = 1.0F, .stencil = 0},
+        .depthStencil = {.depth = render::reversed_depth_clear_value,
+                         .stencil = 0},
     };
     const VkRenderingAttachmentInfo depth_attachment{
         .sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,

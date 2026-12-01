@@ -2,23 +2,31 @@
 
 #include "app/MaterialViewer.hpp"
 #include "core/Logger.hpp"
+#include "core/PathText.hpp"
 #include "render/RenderGraph.hpp"
 #include "tools/GpuProfiler.hpp"
 #include "vk/Commands.hpp"
 #include "vk/DebugUtils.hpp"
 #include "vk/Image.hpp"
 #include "vk/Sync.hpp"
+#include "vk/UploadContext.hpp"
 
+#include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
 #include <span>
 #include <stdexcept>
 #include <string>
-#include <vector>
+#include <utility>
 
+#include <glm/common.hpp>
+#include <glm/matrix.hpp>
+#include <glm/trigonometric.hpp>
 #include <glm/vec3.hpp>
+#include <glm/vec4.hpp>
 
 namespace lg {
 namespace {
@@ -32,23 +40,16 @@ void check_vk(VkResult result, const char* message)
 
 VkFormat select_depth_format(VkPhysicalDevice physical_device)
 {
-    constexpr std::array candidates{
-        VK_FORMAT_D32_SFLOAT,
-        VK_FORMAT_D32_SFLOAT_S8_UINT,
-        VK_FORMAT_D24_UNORM_S8_UINT,
-    };
-
-    for (const auto format : candidates) {
-        VkFormatProperties properties{};
-        vkGetPhysicalDeviceFormatProperties(
-            physical_device, format, &properties);
-        if ((properties.optimalTilingFeatures &
-             VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT) != 0U) {
-            return format;
-        }
+    constexpr auto format = VK_FORMAT_D32_SFLOAT;
+    constexpr auto features = VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT |
+                              VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT;
+    VkFormatProperties properties{};
+    vkGetPhysicalDeviceFormatProperties(physical_device, format, &properties);
+    if ((properties.optimalTilingFeatures & features) != features) {
+        throw std::runtime_error(
+            "D32_SFLOAT depth attachment and sampling support is required.");
     }
-
-    throw std::runtime_error("Failed to find a supported depth format.");
+    return format;
 }
 
 [[nodiscard]] std::span<const std::byte>
@@ -63,61 +64,54 @@ lighting_bytes(const render::LightingGpuData& lighting_data)
     return std::as_bytes(std::span{&lighting_data, 1});
 }
 
-[[nodiscard]] std::vector<VkImageView>
-swapchain_image_views(const vk::Swapchain& swapchain)
-{
-    std::vector<VkImageView> image_views;
-    image_views.reserve(swapchain.image_count());
-    for (std::size_t index = 0; index < swapchain.image_count(); ++index) {
-        image_views.push_back(
-            swapchain.image_view(static_cast<std::uint32_t>(index)));
-    }
-    return image_views;
-}
-
 } // namespace
 
 Renderer::Renderer(Window& window, RendererConfig config)
-    : window_{window}, context_{window, config.enable_validation},
-      device_{context_}, allocator_{context_, device_},
+    : window_{window}, context_{window,
+                                config.enable_validation,
+                                config.validation_options,
+                                config.validation_report},
+      device_{context_}, gpu_profiler_{device_, frames_in_flight},
+      allocator_{context_, device_},
       swapchain_{device_, context_, window.framebuffer_extent()},
       asset_manager_{device_, allocator_},
+      pipeline_cache_{device_, vk::default_pipeline_cache_path()},
       depth_format_{select_depth_format(device_.physical_device())},
       triangle_pass_{
           device_, pipeline_cache_, swapchain_.format(), depth_format_},
-      shadow_pass_{
-          device_, allocator_, depth_format_, config.shadow_resolution},
-      skybox_pass_{device_, allocator_, render::hdr_scene_color_format},
-      tone_map_pass_{device_, swapchain_.format()},
+      shadow_pass_{device_,
+                   allocator_,
+                   depth_format_,
+                   config.shadow_resolution,
+                   pipeline_cache_.handle()},
+      skybox_pass_{device_,
+                   allocator_,
+                   render::hdr_scene_color_format,
+                   depth_format_,
+                   pipeline_cache_.handle()},
+      tone_map_pass_{device_, swapchain_.format(), pipeline_cache_.handle()},
       bloom_pass_{device_,
                   allocator_,
                   swapchain_.extent(),
-                  render::hdr_scene_color_format},
-      compute_image_pass_{device_, allocator_, swapchain_.extent()},
-      particle_pass_{device_, allocator_, pipeline_cache_, swapchain_.format()}
+                  render::hdr_scene_color_format,
+                  pipeline_cache_.handle()},
+      compute_image_pass_{
+          device_, allocator_, swapchain_.extent(), pipeline_cache_.handle()},
+      particle_pass_{device_,
+                     allocator_,
+                     pipeline_cache_,
+                     render::hdr_scene_color_format,
+                     depth_format_}
 {
     try {
+        spacetime_settings_ =
+            spacetime::make_spacetime_demo_settings(config.spacetime_mode);
         compute_queue_policy_ = compute::choose_compute_queue_policy(
             compute::query_queue_family_support(device_.physical_device(),
                                                 context_.surface()));
         compute_queue_stats_ =
             compute::make_compute_queue_stats(compute_queue_policy_);
         material_viewer_assets_ = asset_manager_.load_material_viewer_assets();
-        if (config.gltf_scene_path) {
-            gltf_scene_assets_ =
-                asset_manager_.load_gltf_scene_assets(*config.gltf_scene_path);
-            scene_handle_ = gltf_scene_assets_.scene;
-            frame_camera_to_scene(gltf_scene_assets_.stats.bounds_sphere);
-            for (const auto& warning : gltf_scene_assets_.warnings) {
-                log().warn("glTF scene: {}", warning);
-            }
-            log().info("Loaded glTF scene '{}' with {} primitive(s), {} "
-                       "material(s), and {} texture reference(s).",
-                       config.gltf_scene_path->string(),
-                       gltf_scene_assets_.stats.primitive_count,
-                       gltf_scene_assets_.stats.material_count,
-                       gltf_scene_assets_.stats.texture_count);
-        }
         mesh_pass_.initialize(device_,
                               allocator_,
                               pipeline_cache_,
@@ -125,6 +119,8 @@ Renderer::Renderer(Window& window, RendererConfig config)
                               material_viewer_assets_,
                               render::hdr_scene_color_format,
                               depth_format_);
+        shadow_pass_.initialize_masked(mesh_pass_.material_descriptor_layout(),
+                                       pipeline_cache_.handle());
         (void)asset_manager_.register_pipeline("Triangle Pipeline");
         (void)asset_manager_.register_pipeline("Directional Shadow Pipeline");
         (void)asset_manager_.register_pipeline("Skybox Pipeline");
@@ -132,12 +128,6 @@ Renderer::Renderer(Window& window, RendererConfig config)
         (void)asset_manager_.register_pipeline("Bloom Extract Pipeline");
         (void)asset_manager_.register_pipeline("Bloom Blur Pipeline");
         (void)asset_manager_.register_pipeline("Tone Map Pipeline");
-        if (!scene_handle_.is_valid()) {
-            scene_handle_ = asset_manager_.add_scene(
-                "Material Viewer Scene",
-                create_material_viewer_scene(material_viewer_assets_.meshes),
-                material_viewer_preset_path());
-        }
         const auto presets = material_viewer_presets();
         if (!presets.empty()) {
             mesh_pass_.material_data() = presets.front().material;
@@ -148,15 +138,19 @@ Renderer::Renderer(Window& window, RendererConfig config)
         update_post_process_descriptors();
         create_frame_contexts();
         skybox_pass_.create_descriptors(frames_);
-        mesh_pass_.create_descriptors(frames_,
-                                      shadow_pass_.sampler(),
-                                      shadow_pass_.depth_view(),
-                                      shadow_pass_.descriptor_layout(),
-                                      skybox_pass_.environment_sampler(),
-                                      skybox_pass_.environment_view(),
-                                      skybox_pass_.environment_layout());
+        if (config.scene_path) {
+            load_scene(*config.scene_path);
+        } else if (config.gltf_scene_path) {
+            load_gltf_scene(*config.gltf_scene_path);
+        } else {
+            scene_handle_ = asset_manager_.add_scene(
+                "Material Viewer Scene",
+                create_material_viewer_scene(material_viewer_assets_.meshes),
+                material_viewer_preset_path());
+            (void)mesh_pass_.replace_descriptors(frames_,
+                                                 prepare_mesh_descriptors({}));
+        }
         create_swapchain_sync();
-        const auto image_views = swapchain_image_views(swapchain_);
         imgui_layer_ =
             std::make_unique<render::ImGuiLayer>(render::ImGuiLayerCreateInfo{
                 .window = window_.native_handle(),
@@ -166,8 +160,6 @@ Renderer::Renderer(Window& window, RendererConfig config)
                 .queue_family = device_.queue_families().graphics,
                 .queue = device_.graphics_queue(),
                 .color_format = swapchain_.format(),
-                .extent = swapchain_.extent(),
-                .image_views = image_views,
                 .min_image_count = frames_in_flight,
                 .image_count =
                     static_cast<std::uint32_t>(swapchain_.image_count()),
@@ -182,6 +174,18 @@ Renderer::Renderer(Window& window, RendererConfig config)
             compute_image_pass_.sampler(),
             compute_image_pass_.image_view(),
             compute_image_pass_.descriptor_layout());
+        prepare_spacetime_pass();
+        if (config.spacetime_mode == spacetime::SpacetimeDemoMode::blackhole) {
+            spacetime_settings_ = spacetime_black_hole_preset_.settings;
+            if (!scene_assets_.bundle.is_valid()) {
+                camera_.position = spacetime_black_hole_preset_.camera_position;
+                previous_camera_ = camera_;
+                tone_map_settings_.exposure =
+                    spacetime_black_hole_preset_.exposure;
+            }
+            bloom_settings_.intensity =
+                spacetime_black_hole_preset_.bloom_intensity;
+        }
         update_post_process_descriptors();
         log().info("Renderer initialized");
     } catch (...) {
@@ -191,6 +195,7 @@ Renderer::Renderer(Window& window, RendererConfig config)
         destroy_frame_contexts();
         depth_image_ = vk::Image{};
         hdr_color_image_ = vk::Image{};
+        spacetime_scene_color_image_ = vk::Image{};
         throw;
     }
 }
@@ -198,11 +203,138 @@ Renderer::Renderer(Window& window, RendererConfig config)
 Renderer::~Renderer()
 {
     wait_idle();
+    deferred_deletions_.collect(last_submission_);
     destroy_frame_contexts();
     destroy_swapchain_sync();
 }
 
-bool Renderer::draw_frame(double delta_seconds, double elapsed_seconds)
+void Renderer::load_gltf_scene(const std::filesystem::path& path)
+{
+    activate_scene(asset_manager_.load_gltf_scene_assets(path), path, "glTF");
+}
+
+void Renderer::load_scene(const std::filesystem::path& path)
+{
+    activate_scene(
+        asset_manager_.load_scene_assets(path, material_viewer_assets_.meshes),
+        path,
+        "authored");
+}
+
+void Renderer::activate_scene(assets::GltfSceneAssets candidate,
+                              const std::filesystem::path& path,
+                              std::string_view source)
+{
+    physics::PhysicsWorld next_physics;
+    audio::AudioWorld next_audio;
+    std::vector<glm::mat4> next_audio_matrices;
+    std::string display_path;
+    bool audio_stopped = false;
+    try {
+        display_path = path_utf8(path);
+        const auto* next_scene = asset_manager_.scene(candidate.scene);
+        if (next_scene == nullptr) {
+            throw std::runtime_error("Cannot activate an invalid scene.");
+        }
+        next_physics = physics::PhysicsWorld{*next_scene, simulation_seconds_};
+        next_audio = audio::AudioWorld{*next_scene, path};
+        if (next_audio.voice_count() != 0) {
+            const auto poses = next_physics.transforms(1.0);
+            next_audio_matrices =
+                next_scene->world_matrices(simulation_seconds_, poses);
+        }
+        auto descriptors = prepare_mesh_descriptors(candidate.materials);
+        std::shared_ptr<passes::MeshPass::Descriptors> retired;
+        if (last_submission_ > completed_submission_) {
+            retired = std::make_shared<passes::MeshPass::Descriptors>();
+            deferred_deletions_.retire(
+                last_submission_, [retired]() mutable { retired.reset(); });
+        }
+        audio_.stop();
+        audio_stopped = true;
+        if (scene_assets_.bundle.is_valid()) {
+            (void)asset_manager_.unload_bundle(scene_assets_.bundle,
+                                               deferred_deletions_,
+                                               retired ? last_submission_ : 0U);
+        } else {
+            asset_manager_.destroy(scene_handle_);
+        }
+        auto previous =
+            mesh_pass_.replace_descriptors(frames_, std::move(descriptors));
+        if (retired) {
+            *retired = std::move(previous);
+        }
+    } catch (...) {
+        next_audio = audio::AudioWorld{};
+        (void)asset_manager_.unload_bundle(
+            candidate.bundle, deferred_deletions_, 0);
+        if (audio_stopped) {
+            audio_.start();
+        }
+        throw;
+    }
+
+    scene_handle_ = candidate.scene;
+    scene_assets_ = std::move(candidate);
+    physics_ = std::move(next_physics);
+    audio_ = std::move(next_audio);
+    particle_settings_.preview_enabled = false;
+    frame_camera_to_scene(scene_assets_.stats.bounds_sphere);
+    if (const auto exposure = active_scene().metadata().exposure) {
+        tone_map_settings_.exposure = *exposure;
+    }
+    for (const auto& warning : scene_assets_.warnings) {
+        log().warn("{} scene: {}", source, warning);
+    }
+    log().info("Loaded {} scene '{}' with {} primitive(s), {} material(s), "
+               "and {} texture reference(s).",
+               source,
+               display_path,
+               scene_assets_.stats.primitive_count,
+               scene_assets_.stats.material_count,
+               scene_assets_.stats.texture_count);
+    if (audio_.voice_count() != 0) {
+        const auto basis = camera_basis(camera_);
+        audio_.update(
+            next_audio_matrices, camera_.position, basis.forward, basis.up);
+        audio_.start();
+    }
+}
+
+passes::MeshPass::Descriptors Renderer::prepare_mesh_descriptors(
+    std::span<const render::MaterialHandle> scene_materials) const
+{
+    return mesh_pass_.prepare_descriptors(frames_,
+                                          scene_materials,
+                                          shadow_pass_.sampler(),
+                                          shadow_pass_.depth_view(),
+                                          shadow_pass_.descriptor_layout(),
+                                          skybox_pass_.lighting());
+}
+
+void Renderer::fixed_update(double timestep, const InputTick& input)
+{
+    if (!std::isfinite(timestep) || timestep <= 0.0) {
+        throw std::invalid_argument(
+            "Fixed tick duration must be finite and positive.");
+    }
+    simulation_seconds_ += timestep;
+    advance_nbody(timestep);
+    previous_camera_ = camera_;
+    update_camera(timestep, input);
+    const auto& scene = active_scene();
+    physics_.step(scene, simulation_seconds_, timestep);
+    if (audio_.voice_count() != 0) {
+        const auto poses = physics_.transforms(1.0);
+        const auto matrices = scene.world_matrices(simulation_seconds_, poses);
+        const auto basis = camera_basis(camera_);
+        audio_.update(matrices, camera_.position, basis.forward, basis.up);
+    }
+}
+
+bool Renderer::draw_frame(double delta_seconds,
+                          double elapsed_seconds,
+                          std::optional<double> interpolation)
 {
     if (window_.consume_framebuffer_resized()) {
         recreate_swapchain();
@@ -218,7 +350,15 @@ bool Renderer::draw_frame(double delta_seconds, double elapsed_seconds)
                              VK_TRUE,
                              std::numeric_limits<std::uint64_t>::max()),
              "Failed while waiting for a frame fence.");
-    frame.deferred_deletions.flush();
+    if (frame.submission_serial != 0) {
+        if (auto profile = gpu_profiler_.read_completed_frame(current_frame_)) {
+            gpu_profile_ = std::move(*profile);
+        }
+    }
+    completed_submission_ =
+        std::max(completed_submission_, frame.submission_serial);
+    deferred_deletions_.collect(completed_submission_);
+    allocator_.uploads().collect();
 
     std::uint32_t image_index = 0;
     const VkResult acquire_result =
@@ -250,7 +390,11 @@ bool Renderer::draw_frame(double delta_seconds, double elapsed_seconds)
         compute_queue_policy_, async_compute_settings_);
     buffer_update_stats_ = compute::make_buffer_update_stats(
         buffer_update_settings_, static_cast<float>(elapsed_seconds));
-    const auto particle_stats = particle_pass_.stats();
+    const auto particle_stats =
+        particle_settings_.preview_enabled &&
+                !spacetime::is_spacetime_enabled(spacetime_settings_.mode)
+            ? particle_pass_.stats()
+            : compute::ParticleRenderStats{};
     spatial_hash_settings_.max_items = particle_settings_.particle_count;
     spatial_hash_stats_ = compute::make_spatial_hash_debug_stats(
         spatial_hash_settings_, particle_settings_.particle_count);
@@ -265,6 +409,10 @@ bool Renderer::draw_frame(double delta_seconds, double elapsed_seconds)
         compute::make_field_brush_stats(field_settings_, field_brush_settings_);
     simulation_counters_ = compute::make_simulation_debug_counters(
         particle_stats.particle_count, 0U, 0U, particle_stats.update_groups);
+    path_trace_settings_.extent = rt::RaygenDebugExtent{
+        .width = swapchain_.extent().width,
+        .height = swapchain_.extent().height,
+    };
     imgui_layer_->build_debug_panel(stats_,
                                     scene.directional_lights(),
                                     scene.point_lights(),
@@ -273,6 +421,11 @@ bool Renderer::draw_frame(double delta_seconds, double elapsed_seconds)
                                     bloom_settings_,
                                     compute_image_settings_,
                                     compute_image_pass_.stats(),
+                                    path_trace_settings_,
+                                    path_trace_pass_
+                                        ? path_trace_pass_->stats()
+                                        : compute::ComputeImageStats{},
+                                    spacetime_settings_,
                                     compute_queue_stats_,
                                     async_compute_settings_,
                                     async_compute_decision_,
@@ -303,37 +456,72 @@ bool Renderer::draw_frame(double delta_seconds, double elapsed_seconds)
                                     shadow_settings_,
                                     advanced_raster_settings_,
                                     asset_snapshot);
+    prepare_spacetime_pass();
+    if (!interpolation) {
+        advance_nbody(delta_seconds);
+    }
+    const bool spacetime_enabled =
+        spacetime::is_spacetime_enabled(spacetime_settings_.mode);
+    if (path_trace_settings_.enabled && !path_trace_pass_) {
+        path_trace_pass_.emplace(
+            device_, allocator_, swapchain_.extent(), pipeline_cache_.handle());
+        imgui_layer_->set_path_trace_debug_images(
+            path_trace_pass_->sampler(),
+            path_trace_pass_->raw_view(),
+            path_trace_pass_->denoised_view(),
+            path_trace_pass_->descriptor_layout());
+    }
+    if (path_trace_settings_.enabled) {
+        ++path_trace_settings_.frame_index;
+        path_trace_settings_.accumulated_samples +=
+            path_trace_settings_.samples_per_frame;
+    } else {
+        path_trace_settings_.accumulated_samples = 0U;
+    }
     auto simulation_step = compute::make_simulation_step(simulation_controls_);
-    particle_settings_.seed = simulation_step.seed;
-    particle_pass_.prepare(particle_settings_, simulation_step);
-    const auto camera_data = update_camera_buffer(frame, delta_seconds);
+    if (particle_settings_.preview_enabled && !spacetime_enabled) {
+        particle_settings_.seed = simulation_step.seed;
+        particle_pass_.prepare(particle_settings_,
+                               simulation_step,
+                               deferred_deletions_,
+                               last_submission_);
+    }
+    const auto camera_data =
+        update_camera_buffer(frame, delta_seconds, interpolation);
     update_lighting_buffer(frame);
-    const auto shadow_data = update_shadow_buffer(frame);
-    auto& material_data = mesh_pass_.material_data();
-    material_data.ibl_parameters = {
-        environment_settings_.ibl_enabled ? 1.0F : 0.0F,
-        environment_settings_.ibl_intensity,
-        static_cast<float>(skybox_pass_.environment_mip_levels()),
-        0.0F,
-    };
+    const auto poses = physics_.transforms(interpolation.value_or(1.0));
+    const auto draws = scene.build_draw_packets(
+        [this](render::MeshHandle handle) {
+            return asset_manager_.mesh(handle);
+        },
+        elapsed_seconds,
+        poses);
+    const auto shadow_data = update_shadow_buffer(frame, draws);
     mesh_pass_.upload_material_data();
-    imgui_layer_->build_light_gizmos(camera_data,
-                                     swapchain_.extent(),
-                                     scene.directional_lights(),
-                                     scene.point_lights());
-    record_command_buffer(frame.command_buffer,
-                          image_index,
-                          frame,
-                          shadow_data,
-                          simulation_step,
-                          elapsed_seconds);
+    if (!spacetime_enabled) {
+        imgui_layer_->build_light_gizmos(camera_data,
+                                         swapchain_.extent(),
+                                         scene.directional_lights(),
+                                         scene.point_lights());
+    }
+    auto image_states = record_command_buffer(frame.command_buffer,
+                                              image_index,
+                                              frame,
+                                              draws,
+                                              shadow_data,
+                                              camera_data,
+                                              simulation_step,
+                                              elapsed_seconds);
 
+    // Chain both swapchain transitions to the semaphore operations.
+    const auto swapchain_stage =
+        render::access_stage(render::AccessKind::present);
     const VkSemaphoreSubmitInfo wait_semaphore{
         .sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO,
         .pNext = nullptr,
         .semaphore = frame.image_available,
         .value = 0,
-        .stageMask = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+        .stageMask = swapchain_stage,
         .deviceIndex = 0,
     };
     const VkCommandBufferSubmitInfo command_buffer_info{
@@ -347,7 +535,7 @@ bool Renderer::draw_frame(double delta_seconds, double elapsed_seconds)
         .pNext = nullptr,
         .semaphore = image_render_finished_.at(image_index),
         .value = 0,
-        .stageMask = VK_PIPELINE_STAGE_2_ALL_GRAPHICS_BIT,
+        .stageMask = swapchain_stage,
         .deviceIndex = 0,
     };
     const VkSubmitInfo2 submit_info{
@@ -364,6 +552,8 @@ bool Renderer::draw_frame(double delta_seconds, double elapsed_seconds)
     check_vk(vkQueueSubmit2(
                  device_.graphics_queue(), 1, &submit_info, frame.in_flight),
              "Failed to submit graphics work.");
+    frame.submission_serial = ++last_submission_;
+    image_states_ = std::move(image_states);
 
     const VkSwapchainKHR swapchain_handle = swapchain_.handle();
     const VkPresentInfoKHR present_info{
@@ -499,6 +689,65 @@ void Renderer::create_hdr_resources()
     };
 }
 
+void Renderer::create_spacetime_target()
+{
+    const auto desc = render::make_hdr_render_target_desc(swapchain_.extent());
+    spacetime_scene_color_image_ = vk::Image{
+        allocator_,
+        vk::ImageCreateInfo{
+            .extent = desc.extent,
+            .format = desc.format,
+            .usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT |
+                     VK_IMAGE_USAGE_SAMPLED_BIT,
+            .aspect = VK_IMAGE_ASPECT_COLOR_BIT,
+            .memory_usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE,
+            .debug_name = "Spacetime Scene Source Color",
+        },
+    };
+    spacetime_pass_->set_output(hdr_color_image_.view());
+    spacetime_pass_->set_scene_source(spacetime_scene_color_image_.view());
+}
+
+void Renderer::prepare_spacetime_pass()
+{
+    const auto mode = spacetime_settings_.mode;
+    if (!spacetime::is_spacetime_enabled(mode)) {
+        return;
+    }
+    if (!spacetime_pass_) {
+        spacetime_black_hole_preset_ =
+            spacetime::load_spacetime_black_hole_preset(
+                spacetime::spacetime_black_hole_preset_path());
+        spacetime_pass_.emplace(
+            device_, allocator_, frames_in_flight, pipeline_cache_.handle());
+        create_spacetime_target();
+    }
+    if (mode == spacetime::SpacetimeDemoMode::nbody &&
+        nbody_state_.bodies.empty()) {
+        nbody_state_ = spacetime::make_nbody_preset("figure-eight");
+    }
+    if (mode == spacetime::SpacetimeDemoMode::neutron_star &&
+        neutron_profile_.samples.empty()) {
+        neutron_profile_ =
+            spacetime::solve_tov_profile(spacetime::TovSettings{});
+    }
+}
+
+void Renderer::advance_nbody(double delta_seconds)
+{
+    if (spacetime_settings_.mode != spacetime::SpacetimeDemoMode::nbody ||
+        nbody_state_.bodies.empty()) {
+        return;
+    }
+    nbody_accumulator_ += std::clamp(delta_seconds, 0.0, 1.0 / 15.0);
+    for (std::uint32_t steps = 0;
+         steps < 32U && nbody_accumulator_ >= nbody_settings_.time_step;
+         ++steps) {
+        spacetime::step_nbody(nbody_state_, nbody_settings_);
+        nbody_accumulator_ -= nbody_settings_.time_step;
+    }
+}
+
 void Renderer::update_post_process_descriptors()
 {
     bloom_pass_.set_scene_input(hdr_color_image_.view(),
@@ -529,7 +778,6 @@ void Renderer::destroy_frame_contexts() noexcept
 {
     const auto device = device_.logical_device();
     for (auto& frame : frames_) {
-        frame.deferred_deletions.flush();
         if (frame.in_flight != VK_NULL_HANDLE) {
             vkDestroyFence(device, frame.in_flight, nullptr);
             frame.in_flight = VK_NULL_HANDLE;
@@ -566,27 +814,50 @@ void Renderer::recreate_swapchain()
     }
 
     wait_idle();
-    imgui_layer_->release_swapchain_resources();
+    completed_submission_ = last_submission_;
+    deferred_deletions_.collect(completed_submission_);
+    for (std::uint32_t index = 0; index < swapchain_.image_count(); ++index) {
+        image_states_.forget(swapchain_.image(index));
+    }
+    image_states_.forget(depth_image_.handle());
+    image_states_.forget(hdr_color_image_.handle());
+    if (spacetime_pass_) {
+        image_states_.forget(spacetime_scene_color_image_.handle());
+    }
+    if (path_trace_pass_) {
+        image_states_.forget(path_trace_pass_->raw_image());
+        image_states_.forget(path_trace_pass_->denoised_image());
+    }
+    image_states_.forget(bloom_pass_.extract_image());
+    image_states_.forget(bloom_pass_.blur_image());
+    image_states_.forget(compute_image_pass_.image());
+    imgui_layer_->clear_debug_images();
     destroy_swapchain_sync();
     swapchain_.recreate(extent);
     create_depth_resources();
     create_hdr_resources();
-    bloom_pass_.recreate(swapchain_.extent(), render::hdr_scene_color_format);
+    if (spacetime_pass_) {
+        create_spacetime_target();
+    }
+    if (path_trace_pass_) {
+        path_trace_pass_->recreate(swapchain_.extent());
+        path_trace_settings_.accumulated_samples = 0U;
+    }
+    bloom_pass_.recreate(swapchain_.extent(),
+                         render::hdr_scene_color_format,
+                         pipeline_cache_.handle());
     compute_image_pass_.recreate(swapchain_.extent());
-    particle_pass_.recreate(swapchain_.format());
     create_swapchain_sync();
     triangle_pass_.recreate(swapchain_.format(), depth_format_);
     mesh_pass_.recreate(render::hdr_scene_color_format, depth_format_);
-    skybox_pass_.recreate(render::hdr_scene_color_format);
-    tone_map_pass_.recreate(swapchain_.format());
+    tone_map_pass_.recreate(swapchain_.format(), pipeline_cache_.handle());
     update_post_process_descriptors();
-    const auto image_views = swapchain_image_views(swapchain_);
     imgui_layer_->on_swapchain_recreated(
-        static_cast<std::uint32_t>(frames_in_flight),
         swapchain_.format(),
-        swapchain_.extent(),
-        image_views);
-    update_post_process_descriptors();
+        static_cast<std::uint32_t>(swapchain_.image_count()));
+    imgui_layer_->set_shadow_debug_image(shadow_pass_.sampler(),
+                                         shadow_pass_.depth_view(),
+                                         shadow_pass_.descriptor_layout());
     imgui_layer_->set_bloom_debug_image(bloom_pass_.sampler(),
                                         bloom_pass_.bloom_view(),
                                         bloom_pass_.descriptor_layout());
@@ -594,6 +865,13 @@ void Renderer::recreate_swapchain()
         compute_image_pass_.sampler(),
         compute_image_pass_.image_view(),
         compute_image_pass_.descriptor_layout());
+    if (path_trace_pass_) {
+        imgui_layer_->set_path_trace_debug_images(
+            path_trace_pass_->sampler(),
+            path_trace_pass_->raw_view(),
+            path_trace_pass_->denoised_view(),
+            path_trace_pass_->descriptor_layout());
+    }
 }
 
 void Renderer::update_stats(double delta_seconds)
@@ -613,11 +891,12 @@ void Renderer::update_stats(double delta_seconds)
         .instance_count = static_cast<std::uint32_t>(scene.renderable_count()),
         .visible_instance_count =
             static_cast<std::uint32_t>(scene.renderable_count()),
-        .scene_primitive_count = gltf_scene_assets_.stats.primitive_count,
-        .scene_material_count = gltf_scene_assets_.stats.material_count,
-        .scene_texture_count = gltf_scene_assets_.stats.texture_count,
-        .gpu_frame_time_ms = 0.0,
-        .gpu_timed_pass_count = 0,
+        .scene_primitive_count = scene_assets_.stats.primitive_count,
+        .scene_material_count = scene_assets_.stats.material_count,
+        .scene_texture_count = scene_assets_.stats.texture_count,
+        .gpu_frame_time_ms = gpu_profile_.gpu_frame_time_ms,
+        .gpu_timed_pass_count =
+            static_cast<std::uint32_t>(gpu_profile_.passes.size()),
         .directional_light_count =
             static_cast<std::uint32_t>(scene.directional_light_count()),
         .point_light_count =
@@ -637,6 +916,10 @@ void Renderer::update_stats(double delta_seconds)
                 mesh_pass_.obj_mesh().index_count() +
                 mesh_pass_.gltf_mesh().index_count(),
             mesh_pass_.texture_mip_levels()),
+        .gpu_pass_timings = gpu_profile_.passes,
+        .gpu_memory = tools::read_gpu_memory_budget(
+            allocator_, static_cast<std::uint32_t>(last_submission_)),
+        .gpu_timestamps_supported = gpu_profiler_.timestamps_supported(),
     };
 }
 
@@ -650,6 +933,7 @@ void Renderer::frame_camera_to_scene(glm::vec4 bounds_sphere)
     camera_.near_plane = std::max(0.01F, radius / 1000.0F);
     camera_.far_plane = std::max(1000.0F, radius * 8.0F);
     camera_controller_.move_speed = std::max(3.0F, radius * 0.75F);
+    previous_camera_ = camera_;
 }
 
 scene::Scene& Renderer::active_scene()
@@ -670,11 +954,40 @@ const scene::Scene& Renderer::active_scene() const
     return *scene;
 }
 
-CameraGpuData Renderer::update_camera_buffer(vk::FrameContext& frame,
-                                             double delta_seconds)
+spacetime::SpacetimeLensProjection
+Renderer::spacetime_lens_projection(const CameraGpuData& camera_data) const
 {
-    auto& input = window_.input();
-    const auto cursor_delta = input.consume_cursor_delta();
+    const auto settings =
+        spacetime::clamp_spacetime_settings(spacetime_settings_);
+    const bool has_source_scene = scene_assets_.bundle.is_valid();
+    auto world_position = spacetime_black_hole_preset_.black_hole_position;
+    auto horizon_radius =
+        std::max(settings.mode == spacetime::SpacetimeDemoMode::blackhole
+                     ? spacetime_black_hole_preset_.black_hole_world_radius
+                     : settings.radius *
+                           spacetime_black_hole_preset_.black_hole_world_radius,
+                 0.05F);
+    if (has_source_scene) {
+        const auto bounds = scene_assets_.stats.bounds_sphere;
+        const auto radius = std::max(bounds.w, 1.0F);
+        world_position = glm::vec3{bounds};
+        horizon_radius =
+            std::max(radius * settings.radius * 0.12F, radius * 0.02F);
+    }
+    auto lens =
+        spacetime::project_spacetime_lens_object(settings,
+                                                 world_position,
+                                                 horizon_radius,
+                                                 camera_data.view,
+                                                 camera_data.projection,
+                                                 camera_data.view_projection);
+    lens.source_scene_enabled = has_source_scene;
+    return lens;
+}
+
+void Renderer::update_camera(double delta_seconds, const InputTick& input)
+{
+    const auto cursor_delta = input.cursor_delta();
     const bool keyboard_blocked = imgui_layer_->wants_keyboard();
     const bool mouse_blocked = imgui_layer_->wants_mouse();
     const CameraControlState controls{
@@ -694,36 +1007,76 @@ CameraGpuData Renderer::update_camera_buffer(vk::FrameContext& frame,
         .delta_seconds = static_cast<float>(delta_seconds),
     };
     update_fly_camera(camera_, controls, camera_controller_);
+}
+
+CameraGpuData
+Renderer::update_camera_buffer(vk::FrameContext& frame,
+                               double delta_seconds,
+                               std::optional<double> interpolation)
+{
+    if (!interpolation) {
+        update_camera(delta_seconds, window_.input().latch_tick());
+        previous_camera_ = camera_;
+    }
+
+    auto display_camera = camera_;
+    if (spacetime_settings_.mode == spacetime::SpacetimeDemoMode::blackhole) {
+        display_camera.vertical_fov_radians =
+            glm::radians(spacetime_settings_.fov_degrees);
+    }
+    if (interpolation && std::isfinite(*interpolation)) {
+        const auto alpha =
+            static_cast<float>(std::clamp(*interpolation, 0.0, 1.0));
+        display_camera.position =
+            glm::mix(previous_camera_.position, camera_.position, alpha);
+        display_camera.yaw_radians =
+            std::lerp(previous_camera_.yaw_radians, camera_.yaw_radians, alpha);
+        display_camera.pitch_radians = std::lerp(
+            previous_camera_.pitch_radians, camera_.pitch_radians, alpha);
+    }
 
     const auto extent = swapchain_.extent();
     const float aspect_ratio =
         static_cast<float>(extent.width) / static_cast<float>(extent.height);
-    const auto gpu_data = camera_gpu_data(camera_, aspect_ratio);
+    const auto gpu_data = camera_gpu_data(display_camera, aspect_ratio);
     frame.camera_buffer.write(camera_bytes(gpu_data));
     return gpu_data;
 }
 
 void Renderer::update_lighting_buffer(vk::FrameContext& frame)
 {
-    const auto lighting_data = active_scene().lighting_gpu_data();
+    auto lighting_data = active_scene().lighting_gpu_data();
+    lighting_data.ibl_parameters = {
+        environment_settings_.ibl_enabled ? 1.0F : 0.0F,
+        environment_settings_.ibl_intensity,
+        0.0F,
+        0.0F,
+    };
     frame.lighting_buffer.write(lighting_bytes(lighting_data));
 }
 
-render::ShadowGpuData Renderer::update_shadow_buffer(vk::FrameContext& frame)
+render::ShadowGpuData
+Renderer::update_shadow_buffer(vk::FrameContext& frame,
+                               std::span<const render::DrawPacket> draws)
 {
-    const auto shadow_data = render::shadow_gpu_data(
-        active_scene().directional_lights(), shadow_settings_);
+    const auto shadow_data =
+        render::shadow_gpu_data(active_scene().directional_lights(),
+                                shadow_settings_,
+                                draws,
+                                shadow_pass_.resolution());
     frame.shadow_buffer.write(std::as_bytes(std::span{&shadow_data, 1}));
     return shadow_data;
 }
 
-void Renderer::record_command_buffer(
-    VkCommandBuffer command_buffer,
-    std::uint32_t image_index,
-    const vk::FrameContext& frame,
-    const render::ShadowGpuData& shadow_data,
-    const compute::SimulationStep& simulation_step,
-    double elapsed_seconds)
+render::RenderGraphImageStates
+Renderer::record_command_buffer(VkCommandBuffer command_buffer,
+                                std::uint32_t image_index,
+                                const vk::FrameContext& frame,
+                                std::span<const render::DrawPacket> draws,
+                                const render::ShadowGpuData& shadow_data,
+                                const CameraGpuData& camera_data,
+                                const compute::SimulationStep& simulation_step,
+                                double elapsed_seconds)
 {
     const VkCommandBufferBeginInfo begin_info{
         .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
@@ -733,15 +1086,15 @@ void Renderer::record_command_buffer(
     };
     check_vk(vkBeginCommandBuffer(command_buffer, &begin_info),
              "Failed to begin command buffer.");
+    gpu_profiler_.begin_frame(command_buffer, current_frame_);
 
+    const bool spacetime_enabled =
+        spacetime::is_spacetime_enabled(spacetime_settings_.mode);
+    const auto& scene_color_image =
+        spacetime_enabled ? spacetime_scene_color_image_ : hdr_color_image_;
     const auto image = swapchain_.image(image_index);
     const auto image_view = swapchain_.image_view(image_index);
     const auto extent = swapchain_.extent();
-    const auto draws = active_scene().build_draw_packets(
-        [this](render::MeshHandle handle) {
-            return asset_manager_.mesh(handle);
-        },
-        elapsed_seconds);
     render::RenderGraph graph{};
     const auto shadow_depth = graph.add_image("shadow_depth",
                                               shadow_pass_.depth_image(),
@@ -751,6 +1104,13 @@ void Renderer::record_command_buffer(
                                            hdr_color_image_.handle(),
                                            VK_IMAGE_ASPECT_COLOR_BIT,
                                            VK_IMAGE_LAYOUT_UNDEFINED);
+    std::uint32_t scene_color = hdr_color;
+    if (spacetime_enabled) {
+        scene_color = graph.add_image("spacetime_scene_color",
+                                      spacetime_scene_color_image_.handle(),
+                                      VK_IMAGE_ASPECT_COLOR_BIT,
+                                      VK_IMAGE_LAYOUT_UNDEFINED);
+    }
     const auto scene_depth = graph.add_image("scene_depth",
                                              depth_image_.handle(),
                                              VK_IMAGE_ASPECT_DEPTH_BIT,
@@ -767,31 +1127,78 @@ void Renderer::record_command_buffer(
                                                 compute_image_pass_.image(),
                                                 VK_IMAGE_ASPECT_COLOR_BIT,
                                                 VK_IMAGE_LAYOUT_UNDEFINED);
-    const auto gpu_particles =
-        graph.add_buffer("gpu_particles",
-                         particle_pass_.particle_buffer(),
-                         particle_pass_.particle_buffer_size());
+    // The acquire semaphore provides the execution scope for the presented image.
     const auto swapchain_image = graph.add_image("swapchain",
                                                  image,
                                                  VK_IMAGE_ASPECT_COLOR_BIT,
-                                                 VK_IMAGE_LAYOUT_UNDEFINED);
+                                                 VK_IMAGE_LAYOUT_UNDEFINED,
+                                                 render::AccessKind::present);
     const auto shadow_pass = graph.add_pass("Directional Shadow Pass");
     graph.use_image(
         shadow_pass, shadow_depth, render::AccessKind::depth_attachment_write);
-    const auto clear_pass = graph.add_pass("HDR/Depth Clear Pass");
+    std::optional<std::uint32_t> gpu_particles;
+    if (particle_settings_.preview_enabled && !spacetime_enabled) {
+        gpu_particles =
+            graph.add_buffer("gpu_particles",
+                             particle_pass_.particle_buffer(),
+                             particle_pass_.particle_buffer_size(),
+                             render::AccessKind::storage_buffer_read_write,
+                             VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT |
+                                 VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT);
+        if (simulation_step.should_dispatch) {
+            const auto particle_update_pass =
+                graph.add_pass("GPU Particle Update");
+            graph.use_buffer(particle_update_pass,
+                             *gpu_particles,
+                             render::AccessKind::storage_buffer_read_write);
+        }
+    }
+    const auto compute_image_pass = graph.add_pass("Compute Image Pass");
+    graph.use_image(compute_image_pass,
+                    compute_output,
+                    render::AccessKind::storage_image_write);
+    const auto hdr_scene_pass = graph.add_pass("HDR Scene Pass");
     graph.use_image(
-        clear_pass, hdr_color, render::AccessKind::color_attachment_write);
-    graph.use_image(
-        clear_pass, scene_depth, render::AccessKind::depth_attachment_write);
-    const auto skybox_pass = graph.add_pass("Skybox Pass");
-    graph.use_image(
-        skybox_pass, hdr_color, render::AccessKind::color_attachment_write);
-    const auto mesh_pass = graph.add_pass("Mesh Pass");
-    graph.use_image(mesh_pass, shadow_depth, render::AccessKind::sampled_read);
-    graph.use_image(
-        mesh_pass, hdr_color, render::AccessKind::color_attachment_write);
-    graph.use_image(
-        mesh_pass, scene_depth, render::AccessKind::depth_attachment_write);
+        hdr_scene_pass, shadow_depth, render::AccessKind::sampled_read);
+    graph.use_image(hdr_scene_pass,
+                    scene_color,
+                    render::AccessKind::color_attachment_read_write);
+    graph.use_image(hdr_scene_pass,
+                    scene_depth,
+                    render::AccessKind::depth_attachment_write);
+    if (gpu_particles) {
+        graph.use_buffer(hdr_scene_pass,
+                         *gpu_particles,
+                         render::AccessKind::vertex_storage_buffer_read);
+    }
+    std::optional<std::uint32_t> path_trace_raw;
+    std::optional<std::uint32_t> path_trace_denoised;
+    if (path_trace_settings_.enabled) {
+        const auto pass = graph.add_pass("Path Trace Pass");
+        path_trace_raw = graph.add_image("path_trace_raw",
+                                         path_trace_pass_->raw_image(),
+                                         VK_IMAGE_ASPECT_COLOR_BIT,
+                                         VK_IMAGE_LAYOUT_UNDEFINED);
+        graph.use_image(
+            pass, *path_trace_raw, render::AccessKind::storage_image_write);
+        if (path_trace_settings_.denoise_enabled) {
+            path_trace_denoised =
+                graph.add_image("path_trace_denoised",
+                                path_trace_pass_->denoised_image(),
+                                VK_IMAGE_ASPECT_COLOR_BIT,
+                                VK_IMAGE_LAYOUT_UNDEFINED);
+            graph.use_image(pass,
+                            *path_trace_denoised,
+                            render::AccessKind::storage_image_write);
+        }
+    }
+    if (spacetime_enabled) {
+        const auto pass = graph.add_pass("Spacetime Pass");
+        graph.use_image(
+            pass, scene_color, render::AccessKind::compute_sampled_read);
+        graph.use_image(
+            pass, hdr_color, render::AccessKind::storage_image_write);
+    }
     const auto bloom_extract_pass = graph.add_pass("Bloom Extract Pass");
     graph.use_image(
         bloom_extract_pass, hdr_color, render::AccessKind::sampled_read);
@@ -817,92 +1224,145 @@ void Renderer::record_command_buffer(
     graph.use_image(tone_map_pass,
                     swapchain_image,
                     render::AccessKind::color_attachment_write);
-    const auto particle_update_pass = graph.add_pass("GPU Particle Update");
-    graph.use_buffer(particle_update_pass,
-                     gpu_particles,
-                     render::AccessKind::storage_buffer_write);
-    const auto particle_render_pass = graph.add_pass("GPU Particle Render");
-    graph.use_buffer(particle_render_pass,
-                     gpu_particles,
-                     render::AccessKind::vertex_storage_buffer_read);
-    graph.use_image(particle_render_pass,
-                    swapchain_image,
-                    render::AccessKind::color_attachment_write);
-    const auto compute_image_pass = graph.add_pass("Compute Image Pass");
-    graph.use_image(compute_image_pass,
-                    compute_output,
-                    render::AccessKind::storage_image_write);
     const auto imgui_pass = graph.add_pass("Dear ImGui Overlay");
     graph.use_image(imgui_pass,
                     swapchain_image,
-                    render::AccessKind::color_attachment_write);
+                    render::AccessKind::color_attachment_read_write);
     graph.use_image(
         imgui_pass, compute_output, render::AccessKind::sampled_read);
+    graph.use_image(
+        imgui_pass, bloom_extract, render::AccessKind::sampled_read);
+    graph.use_image(imgui_pass, shadow_depth, render::AccessKind::sampled_read);
+    if (path_trace_raw) {
+        graph.use_image(
+            imgui_pass, *path_trace_raw, render::AccessKind::sampled_read);
+    }
+    if (path_trace_denoised) {
+        graph.use_image(
+            imgui_pass, *path_trace_denoised, render::AccessKind::sampled_read);
+    }
     const auto present_pass = graph.add_pass("Present");
     graph.use_image(present_pass, swapchain_image, render::AccessKind::present);
-    const auto compiled_graph = graph.compile();
+    auto compiled_graph = graph.compile(image_states_);
 
     {
         const vk::ScopedCommandLabel frame_label{
             command_buffer, "Frame", 0.1F, 0.4F, 0.9F};
 
         {
+            const auto timing = gpu_profiler_.time_pass(
+                command_buffer, current_frame_, "Directional Shadow Pass");
             compiled_graph.emit_barriers_for_pass(command_buffer,
                                                   "Directional Shadow Pass");
             const vk::ScopedCommandLabel shadow_label{
                 command_buffer, "Directional Shadow Pass", 0.6F, 0.5F, 0.1F};
-            shadow_pass_.record(command_buffer, draws, shadow_data);
+            shadow_pass_.record(
+                command_buffer,
+                draws,
+                shadow_data,
+                [this](render::MaterialHandle handle) {
+                    if (!handle) {
+                        handle = material_viewer_assets_.material;
+                    }
+                    const auto* material = asset_manager_.material_desc(handle);
+                    const auto alpha_mode =
+                        material == nullptr ? render::MaterialAlphaMode::opaque
+                                            : material->alpha_mode;
+                    return passes::ShadowMaterial{
+                        .alpha_mode = alpha_mode,
+                        .descriptor_set =
+                            alpha_mode == render::MaterialAlphaMode::mask
+                                ? mesh_pass_.descriptor_set_for(handle)
+                                : VK_NULL_HANDLE,
+                    };
+                });
+        }
+
+        if (gpu_particles && simulation_step.should_dispatch) {
+            const auto timing = gpu_profiler_.time_pass(
+                command_buffer, current_frame_, "GPU Particle Update");
+            compiled_graph.emit_barriers_for_pass(command_buffer,
+                                                  "GPU Particle Update");
+            const vk::ScopedCommandLabel particle_update_label{
+                command_buffer, "GPU Particle Update", 1.0F, 0.45F, 0.1F};
+            particle_pass_.record_update(
+                command_buffer, particle_settings_, simulation_step);
         }
 
         {
-            const vk::ScopedCommandLabel clear_label{
-                command_buffer, "HDR/Depth Clear Pass", 0.2F, 0.8F, 0.3F};
+            const auto timing = gpu_profiler_.time_pass(
+                command_buffer, current_frame_, "Compute Image Pass");
             compiled_graph.emit_barriers_for_pass(command_buffer,
-                                                  "HDR/Depth Clear Pass");
+                                                  "Compute Image Pass");
+            const vk::ScopedCommandLabel compute_label{
+                command_buffer, "Compute Image Pass", 0.1F, 0.7F, 0.95F};
+            compute_image_pass_.record(
+                command_buffer, elapsed_seconds, compute_image_settings_);
+        }
+
+        {
+            const auto timing = gpu_profiler_.time_pass(
+                command_buffer, current_frame_, "HDR Scene Pass");
+            compiled_graph.emit_barriers_for_pass(command_buffer,
+                                                  "HDR Scene Pass");
+            const vk::ScopedCommandLabel scene_label{
+                command_buffer, "HDR Scene Pass", 0.2F, 0.8F, 0.3F};
             const auto clear_color =
                 imgui_layer_->use_debug_clear_color()
                     ? imgui_layer_->debug_clear_color()
                     : passes::animated_clear_color(elapsed_seconds);
             clear_pass_.begin(command_buffer,
-                              hdr_color_image_.view(),
-                              VK_NULL_HANDLE,
+                              scene_color_image.view(),
+                              depth_image_.view(),
                               extent,
                               clear_color);
-            clear_pass_.end(command_buffer);
-        }
-
-        {
-            compiled_graph.emit_barriers_for_pass(command_buffer,
-                                                  "Skybox Pass");
-            const vk::ScopedCommandLabel skybox_label{
-                command_buffer, "Skybox Pass", 0.15F, 0.3F, 0.95F};
             skybox_pass_.record(command_buffer,
-                                hdr_color_image_.view(),
                                 extent,
                                 frame,
                                 environment_settings_.skybox_enabled);
-        }
-
-        {
-            compiled_graph.emit_barriers_for_pass(command_buffer, "Mesh Pass");
-            const vk::ScopedCommandLabel mesh_label{
-                command_buffer, "Mesh Pass", 0.2F, 0.8F, 0.3F};
-            const auto clear_color =
-                imgui_layer_->use_debug_clear_color()
-                    ? imgui_layer_->debug_clear_color()
-                    : passes::animated_clear_color(elapsed_seconds);
-            clear_pass_.begin(command_buffer,
-                              hdr_color_image_.view(),
-                              depth_image_.view(),
-                              extent,
-                              clear_color,
-                              VK_ATTACHMENT_LOAD_OP_LOAD,
-                              VK_ATTACHMENT_LOAD_OP_CLEAR);
             mesh_pass_.record(command_buffer, extent, frame, draws);
+            if (gpu_particles) {
+                particle_pass_.record_render(
+                    command_buffer, extent, particle_settings_);
+            }
             clear_pass_.end(command_buffer);
         }
 
+        if (path_trace_raw) {
+            const auto timing = gpu_profiler_.time_pass(
+                command_buffer, current_frame_, "Path Trace Pass");
+            compiled_graph.emit_barriers_for_pass(command_buffer,
+                                                  "Path Trace Pass");
+            const vk::ScopedCommandLabel path_trace_label{
+                command_buffer, "Path Trace Pass", 0.8F, 0.25F, 0.95F};
+            path_trace_pass_->record(command_buffer, path_trace_settings_);
+        }
+
+        if (spacetime_enabled) {
+            const auto timing = gpu_profiler_.time_pass(
+                command_buffer, current_frame_, "Spacetime Pass");
+            compiled_graph.emit_barriers_for_pass(command_buffer,
+                                                  "Spacetime Pass");
+            const vk::ScopedCommandLabel spacetime_label{
+                command_buffer, "Spacetime Pass", 0.05F, 0.85F, 0.95F};
+            spacetime_pass_->record(
+                command_buffer,
+                extent,
+                current_frame_,
+                static_cast<std::uint32_t>(last_submission_),
+                elapsed_seconds,
+                glm::inverse(camera_data.view_projection),
+                glm::vec3{camera_data.camera_position},
+                spacetime_settings_,
+                spacetime_black_hole_preset_,
+                spacetime_lens_projection(camera_data),
+                nbody_state_,
+                neutron_profile_);
+        }
+
         {
+            const auto timing = gpu_profiler_.time_pass(
+                command_buffer, current_frame_, "Bloom Extract Pass");
             compiled_graph.emit_barriers_for_pass(command_buffer,
                                                   "Bloom Extract Pass");
             const vk::ScopedCommandLabel bloom_label{
@@ -911,6 +1371,8 @@ void Renderer::record_command_buffer(
         }
 
         {
+            const auto timing = gpu_profiler_.time_pass(
+                command_buffer, current_frame_, "Bloom Blur X Pass");
             compiled_graph.emit_barriers_for_pass(command_buffer,
                                                   "Bloom Blur X Pass");
             const vk::ScopedCommandLabel bloom_label{
@@ -919,6 +1381,8 @@ void Renderer::record_command_buffer(
         }
 
         {
+            const auto timing = gpu_profiler_.time_pass(
+                command_buffer, current_frame_, "Bloom Blur Y Pass");
             compiled_graph.emit_barriers_for_pass(command_buffer,
                                                   "Bloom Blur Y Pass");
             const vk::ScopedCommandLabel bloom_label{
@@ -927,6 +1391,8 @@ void Renderer::record_command_buffer(
         }
 
         {
+            const auto timing = gpu_profiler_.time_pass(
+                command_buffer, current_frame_, "Tone Map Pass");
             compiled_graph.emit_barriers_for_pass(command_buffer,
                                                   "Tone Map Pass");
             const vk::ScopedCommandLabel tone_map_label{
@@ -943,43 +1409,20 @@ void Renderer::record_command_buffer(
         }
 
         {
-            compiled_graph.emit_barriers_for_pass(command_buffer,
-                                                  "GPU Particle Update");
-            const vk::ScopedCommandLabel particle_update_label{
-                command_buffer, "GPU Particle Update", 1.0F, 0.45F, 0.1F};
-            particle_pass_.record_update(
-                command_buffer, particle_settings_, simulation_step);
-        }
-
-        {
-            compiled_graph.emit_barriers_for_pass(command_buffer,
-                                                  "GPU Particle Render");
-            const vk::ScopedCommandLabel particle_render_label{
-                command_buffer, "GPU Particle Render", 1.0F, 0.55F, 0.15F};
-            particle_pass_.record_render(
-                command_buffer, image_view, extent, particle_settings_);
-        }
-
-        {
-            compiled_graph.emit_barriers_for_pass(command_buffer,
-                                                  "Compute Image Pass");
-            const vk::ScopedCommandLabel compute_label{
-                command_buffer, "Compute Image Pass", 0.1F, 0.7F, 0.95F};
-            compute_image_pass_.record(
-                command_buffer, elapsed_seconds, compute_image_settings_);
-        }
-
-        {
+            const auto timing = gpu_profiler_.time_pass(
+                command_buffer, current_frame_, "Dear ImGui Overlay");
             compiled_graph.emit_barriers_for_pass(command_buffer,
                                                   "Dear ImGui Overlay");
-            imgui_layer_->render(command_buffer, image_index);
+            imgui_layer_->render(command_buffer, image_view, extent);
         }
 
         compiled_graph.emit_barriers_for_pass(command_buffer, "Present");
     }
 
+    gpu_profiler_.end_frame(command_buffer, current_frame_);
     check_vk(vkEndCommandBuffer(command_buffer),
              "Failed to end command buffer.");
+    return std::move(compiled_graph.final_image_states);
 }
 
 } // namespace lg

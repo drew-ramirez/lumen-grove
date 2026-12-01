@@ -16,8 +16,8 @@ namespace {
 {
     const auto normal = glm::vec3{plane};
     const float length = glm::length(normal);
-    if (length <= 0.0001F) {
-        return FrustumPlane{};
+    if (length == 0.0F) {
+        return FrustumPlane{.normal = glm::vec3{0.0F}};
     }
     return FrustumPlane{
         .normal = normal / length,
@@ -40,6 +40,7 @@ Frustum frustum_from_view_projection(const glm::mat4& matrix)
                 normalize_plane(w - x),
                 normalize_plane(w + y),
                 normalize_plane(w - y),
+                // Vulkan clip depth is bounded by zero and w.
                 normalize_plane(z),
                 normalize_plane(w - z),
             },

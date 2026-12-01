@@ -1,8 +1,8 @@
 #include "vk/Buffer.hpp"
 
-#include "vk/Commands.hpp"
 #include "vk/DebugUtils.hpp"
 #include "vk/Device.hpp"
+#include "vk/UploadContext.hpp"
 
 #include <cstring>
 #include <stdexcept>
@@ -109,7 +109,9 @@ Buffer::Buffer(Buffer&& other) noexcept
       buffer_{std::exchange(other.buffer_, VK_NULL_HANDLE)},
       allocation_{std::exchange(other.allocation_, VK_NULL_HANDLE)},
       size_{std::exchange(other.size_, 0)},
-      mapped_{std::exchange(other.mapped_, nullptr)}
+      mapped_{std::exchange(other.mapped_, nullptr)},
+      uploads_{std::exchange(other.uploads_, nullptr)},
+      upload_serial_{std::exchange(other.upload_serial_, 0)}
 {
 }
 
@@ -123,6 +125,8 @@ Buffer& Buffer::operator=(Buffer&& other) noexcept
         allocation_ = std::exchange(other.allocation_, VK_NULL_HANDLE);
         size_ = std::exchange(other.size_, 0);
         mapped_ = std::exchange(other.mapped_, nullptr);
+        uploads_ = std::exchange(other.uploads_, nullptr);
+        upload_serial_ = std::exchange(other.upload_serial_, 0);
     }
     return *this;
 }
@@ -144,8 +148,40 @@ void Buffer::write(std::span<const std::byte> data, VkDeviceSize offset)
         "Failed to flush mapped Vulkan buffer allocation.");
 }
 
+void Buffer::read(std::span<std::byte> data, VkDeviceSize offset) const
+{
+    if (mapped_ == nullptr) {
+        throw std::runtime_error("Cannot read from an unmapped Vulkan buffer.");
+    }
+    if (offset > size_ || data.size_bytes() > size_ - offset) {
+        throw std::runtime_error("Vulkan buffer read exceeds buffer size.");
+    }
+    if (data.empty()) {
+        return;
+    }
+
+    check_vk(vmaInvalidateAllocation(
+                 allocator_, allocation_, offset, data.size_bytes()),
+             "Failed to invalidate mapped Vulkan buffer allocation.");
+    const auto* source = static_cast<const std::byte*>(mapped_) +
+                         static_cast<std::size_t>(offset);
+    std::memcpy(data.data(), source, data.size_bytes());
+}
+
+void Buffer::mark_uploaded(UploadContext& uploads,
+                           std::uint64_t serial) noexcept
+{
+    uploads_ = &uploads;
+    upload_serial_ = serial;
+}
+
 void Buffer::destroy() noexcept
 {
+    if (uploads_ != nullptr) {
+        uploads_->wait_for(upload_serial_);
+        uploads_ = nullptr;
+        upload_serial_ = 0;
+    }
     if (buffer_ != VK_NULL_HANDLE) {
         vmaDestroyBuffer(allocator_, buffer_, allocation_);
         buffer_ = VK_NULL_HANDLE;
@@ -165,19 +201,10 @@ Buffer create_gpu_buffer_from_data(const Allocator& allocator,
         throw std::runtime_error("Cannot upload an empty GPU buffer.");
     }
 
-    Buffer staging{
-        allocator,
-        BufferCreateInfo{
-            .size = data.size_bytes(),
-            .usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
-            .memory_usage = VMA_MEMORY_USAGE_AUTO,
-            .allocation_flags =
-                VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT |
-                VMA_ALLOCATION_CREATE_MAPPED_BIT,
-            .debug_name = "Staging Upload Buffer",
-        },
-    };
-    staging.write(data);
+    if (allocator.device() != device.logical_device()) {
+        throw std::invalid_argument(
+            "GPU upload allocator belongs to another device.");
+    }
 
     Buffer destination{
         allocator,
@@ -190,92 +217,55 @@ Buffer create_gpu_buffer_from_data(const Allocator& allocator,
         },
     };
 
-    const auto vk_device = device.logical_device();
-    VkCommandPool command_pool =
-        create_command_pool(vk_device, device.queue_families().graphics);
-
-    try {
-        const VkCommandBuffer command_buffer =
-            allocate_primary_command_buffer(vk_device, command_pool);
-        const VkCommandBufferBeginInfo begin_info{
-            .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO,
-            .pNext = nullptr,
-            .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT,
-            .pInheritanceInfo = nullptr,
-        };
-        check_vk(vkBeginCommandBuffer(command_buffer, &begin_info),
-                 "Failed to begin upload command buffer.");
-
-        copy_buffer(command_buffer,
-                    staging.handle(),
-                    destination.handle(),
-                    data.size_bytes());
-
-        // The upload helper waits for the graphics queue before the staging
-        // buffer leaves scope. This sync2 barrier still makes the transfer
-        // writes visible to later vertex/index/uniform reads on the same queue.
-        const VkMemoryBarrier2 memory_barrier{
-            .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2,
-            .pNext = nullptr,
-            .srcStageMask = VK_PIPELINE_STAGE_2_TRANSFER_BIT,
-            .srcAccessMask = VK_ACCESS_2_MEMORY_WRITE_BIT,
-            .dstStageMask = dst_stage_for_usage(usage),
-            .dstAccessMask = dst_access_for_usage(usage),
-        };
-        const VkDependencyInfo dependency_info{
-            .sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
-            .pNext = nullptr,
-            .dependencyFlags = 0,
-            .memoryBarrierCount = 1,
-            .pMemoryBarriers = &memory_barrier,
-            .bufferMemoryBarrierCount = 0,
-            .pBufferMemoryBarriers = nullptr,
-            .imageMemoryBarrierCount = 0,
-            .pImageMemoryBarriers = nullptr,
-        };
-        vkCmdPipelineBarrier2(command_buffer, &dependency_info);
-
-        check_vk(vkEndCommandBuffer(command_buffer),
-                 "Failed to end upload command buffer.");
-
-        const VkCommandBufferSubmitInfo command_buffer_info{
-            .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO,
-            .pNext = nullptr,
-            .commandBuffer = command_buffer,
-            .deviceMask = 0,
-        };
-        const VkSubmitInfo2 submit_info{
-            .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO_2,
-            .pNext = nullptr,
-            .flags = 0,
-            .waitSemaphoreInfoCount = 0,
-            .pWaitSemaphoreInfos = nullptr,
-            .commandBufferInfoCount = 1,
-            .pCommandBufferInfos = &command_buffer_info,
-            .signalSemaphoreInfoCount = 0,
-            .pSignalSemaphoreInfos = nullptr,
-        };
-        check_vk(vkQueueSubmit2(
-                     device.graphics_queue(), 1, &submit_info, VK_NULL_HANDLE),
-                 "Failed to submit upload command buffer.");
-        check_vk(vkQueueWaitIdle(device.graphics_queue()),
-                 "Failed to wait for upload queue completion.");
-    } catch (...) {
-        vkDestroyCommandPool(vk_device, command_pool, nullptr);
-        throw;
-    }
-
-    vkDestroyCommandPool(vk_device, command_pool, nullptr);
+    auto& uploads = allocator.uploads();
+    const auto serial = uploads.submit(
+        data,
+        [&](VkCommandBuffer command_buffer,
+            VkBuffer source,
+            VkDeviceSize source_offset) {
+            copy_buffer(command_buffer,
+                        source,
+                        destination.handle(),
+                        data.size_bytes(),
+                        source_offset);
+            const VkBufferMemoryBarrier2 buffer_barrier{
+                .sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER_2,
+                .pNext = nullptr,
+                .srcStageMask = VK_PIPELINE_STAGE_2_TRANSFER_BIT,
+                .srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT,
+                .dstStageMask = dst_stage_for_usage(usage),
+                .dstAccessMask = dst_access_for_usage(usage),
+                .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+                .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+                .buffer = destination.handle(),
+                .offset = 0,
+                .size = destination.size(),
+            };
+            const VkDependencyInfo dependency_info{
+                .sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
+                .pNext = nullptr,
+                .dependencyFlags = 0,
+                .memoryBarrierCount = 0,
+                .pMemoryBarriers = nullptr,
+                .bufferMemoryBarrierCount = 1,
+                .pBufferMemoryBarriers = &buffer_barrier,
+                .imageMemoryBarrierCount = 0,
+                .pImageMemoryBarriers = nullptr,
+            };
+            vkCmdPipelineBarrier2(command_buffer, &dependency_info);
+        });
+    destination.mark_uploaded(uploads, serial);
     return destination;
 }
 
 void copy_buffer(VkCommandBuffer command_buffer,
                  VkBuffer source,
                  VkBuffer destination,
-                 VkDeviceSize size)
+                 VkDeviceSize size,
+                 VkDeviceSize source_offset)
 {
     const VkBufferCopy copy_region{
-        .srcOffset = 0,
+        .srcOffset = source_offset,
         .dstOffset = 0,
         .size = size,
     };
